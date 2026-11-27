@@ -710,6 +710,14 @@ public class WebInterfaceTestSuite extends TestSuite {
               }
               const names = want.map(w => row(w.id).querySelector('.name').textContent);
               if (new Set(names).size !== names.length) return 'two markets read the same: ' + names.join(' / ');
+              // SM-407: the button folds every category heading, then opens them all again
+              const fold = document.getElementById('foldAll'), heads = () => [...document.querySelectorAll('#markets details')];
+              if (!fold || fold.textContent !== 'Collapse all') return 'fold button reads ' + (fold && fold.textContent) + ', expected Collapse all';
+              fold.click();
+              if (heads().some(d => d.open) || fold.textContent !== 'Expand all') return `after Collapse all: ${heads().filter(d => d.open).length} open, button reads ${fold.textContent}`;
+              fold.click();
+              if (heads().some(d => !d.open) || fold.textContent !== 'Collapse all') return `after Expand all: ${heads().filter(d => !d.open).length} folded, button reads ${fold.textContent}`;
+              seen.push(`fold all: ${heads().length} categories`);
               return 'ok: ' + seen.join(', ');
             })()""";
 
@@ -718,7 +726,8 @@ public class WebInterfaceTestSuite extends TestSuite {
      * enchantment and the normal and long Swiftness potions read differently. Each row shows the item's picture
      * where the server has its texture: the mod's own items always, vanilla items in singleplayer; on a dedicated
      * server a vanilla item shows its picture only with a texture pack or the opt-in download, else the letter
-     * badge. Skips without Firefox ({@link HeadlessFirefox#PROPERTY}) and on slaves (no web interface there).
+     * badge. SM-407: the fold-all button folds every category heading and opens them again. Skips without Firefox
+     * ({@link HeadlessFirefox#PROPERTY}) and on slaves (no web interface there).
      */
     private TestResult test_iconsAndNamesInBrowser() {
         if (!isMaster())

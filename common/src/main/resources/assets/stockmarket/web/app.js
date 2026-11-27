@@ -139,6 +139,16 @@
   const SHARES = { id: 'shares', name: 'Company shares' };
   const groupOf = m => (m.category === 'shares' ? SHARES.id : m.itemCategory);
   const collapsed = new Set();
+  // SM-407: one button folds or opens every category. It reads "Collapse all" while a shown heading is open, also
+  // after folding by hand. It changes the same fold state as the headings, so a search keeps it as before.
+  const anyOpen = () => [...$('markets').querySelectorAll('details')].some(d => d.open);
+  const updateFoldAll = () => { $('foldAll').textContent = anyOpen() ? 'Collapse all' : 'Expand all'; };
+  function foldAll() {
+    const fold = anyOpen();
+    if (fold) for (const g of [...state.categories, SHARES]) collapsed.add(g.id); else collapsed.clear();
+    for (const d of $('markets').querySelectorAll('details')) d.open = !fold;
+    updateFoldAll();
+  }
   function renderMarkets() {
     const q = $('search').value.trim().toLowerCase();
     const box = $('markets');
@@ -148,7 +158,7 @@
       if (!list.length) continue;
       const group = el('details');
       group.open = !collapsed.has(g.id);
-      group.ontoggle = () => { if (group.open) collapsed.delete(g.id); else collapsed.add(g.id); };
+      group.ontoggle = () => { if (group.open) collapsed.delete(g.id); else collapsed.add(g.id); updateFoldAll(); };
       group.append(el('summary', '', `${g.name} (${list.length})`));
       const ul = el('ul');
       for (const m of list) {
@@ -162,6 +172,7 @@
       group.append(ul);
       box.append(group);
     }
+    updateFoldAll();
   }
   function renderHead() {
     if (state.mode === 'pair') return renderPair();
@@ -496,6 +507,7 @@
   function tickClock() { $('clock').textContent = new Date().toLocaleTimeString(); }
 
   $('search').addEventListener('input', renderMarkets);
+  $('foldAll').addEventListener('click', foldAll);
   tickClock();
   try { // #pair=<have id>,<want id> opens the pair view
     const m = /^#pair=(-?\d+),(-?\d+)$/.exec(location.hash);
