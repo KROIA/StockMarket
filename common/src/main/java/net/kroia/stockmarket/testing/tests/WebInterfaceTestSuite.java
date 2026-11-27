@@ -66,6 +66,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -528,13 +529,15 @@ public class WebInterfaceTestSuite extends TestSuite {
                 {Items.REPEATER, WebMarketCategory.REDSTONE},
         };
         try {
-            // categoryOf builds the creative tabs, so it runs on the server thread
-            List<WebMarketCategory> got = server.submit(() -> {
+            // categoryOf builds the creative tabs, so it must run on the server thread. SERVER tests already run there,
+            // where a submit + get would wait for its own thread (deadlock); submit only from another thread.
+            Supplier<List<WebMarketCategory>> lookup = () -> {
                 List<WebMarketCategory> l = new ArrayList<>();
                 for (Object[] c : cases)
                     l.add(StockMarketWebInterface.categoryOf((Item) c[0]));
                 return l;
-            }).get(WAIT_MS, TimeUnit.MILLISECONDS);
+            };
+            List<WebMarketCategory> got = server.isSameThread() ? lookup.get() : server.submit(lookup).get(WAIT_MS, TimeUnit.MILLISECONDS);
             for (int i = 0; i < cases.length; i++) {
                 TestResult r = assertEquals(cases[i][0] + " category", cases[i][1], got.get(i));
                 if (!r.passed()) return r;
