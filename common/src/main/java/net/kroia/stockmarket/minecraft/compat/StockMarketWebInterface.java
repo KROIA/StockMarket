@@ -51,10 +51,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.concurrent.CompletableFuture;
@@ -117,8 +119,8 @@ public final class StockMarketWebInterface {
     // request many different URIs.
     private static final Map<String, Cached> CACHE = new ConcurrentHashMap<>();
     /**
-     * SM-405: each item's creative inventory position, the market list's sort key, and its first tab (SM-407, for its
-     * category; {@link #creativeOrder}). Built on the first {@code /api/markets} call, dropped by {@link #stop} (so a
+     * SM-405: each item's creative inventory position, the market list's sort key, and the tabs listing it (SM-407, for
+     * its category; {@link #creativeOrder}). Built on the first {@code /api/markets} call, dropped by {@link #stop} (so a
      * new server builds its own); empty when the tabs could not be built.
      */
     private static volatile @Nullable Map<Item, CreativeSlot> creativeOrder;
@@ -522,7 +524,7 @@ public final class StockMarketWebInterface {
      * {@code getDisplayItems}, which 1.21.2+ / 26.x change in places.
      *
      * @param server the running server, or null (no keys)
-     * @return item -> position and first tab; empty when the tabs could not be built (logged once per server start)
+     * @return item -> position and tabs; empty when the tabs could not be built (logged once per server start)
      */
     private static Map<Item, CreativeSlot> creativeOrder(@Nullable MinecraftServer server) {
         Map<Item, CreativeSlot> order = creativeOrder;
@@ -537,8 +539,12 @@ public final class StockMarketWebInterface {
             for (CreativeModeTab tab : CreativeModeTabs.allTabs())
                 if (tab.getType() == CreativeModeTab.Type.CATEGORY) {
                     String tabId = tabId(tab);
-                    for (ItemStack stack : tab.getDisplayItems())
-                        order.putIfAbsent(stack.getItem(), new CreativeSlot(pos++, tabId));
+                    for (ItemStack stack : tab.getDisplayItems()) {
+                        CreativeSlot slot = order.get(stack.getItem());
+                        if (slot == null)
+                            order.put(stack.getItem(), slot = new CreativeSlot(pos++, new LinkedHashSet<>()));
+                        slot.tabs().add(tabId);
+                    }
                 }
         } catch (RuntimeException | LinkageError e) {
             order = Map.of();
@@ -548,8 +554,11 @@ public final class StockMarketWebInterface {
         return order;
     }
 
-    /** SM-405/407: an item's first place in the creative inventory: its position and that tab's registry ID. */
-    private record CreativeSlot(int position, String tab) {}
+    /**
+     * SM-405/407: an item's place in the creative inventory: its first position and the registry IDs of all
+     * {@code CATEGORY} tabs listing it, in tab order (filled while the tabs are read).
+     */
+    private record CreativeSlot(int position, Set<String> tabs) {}
 
     /** @return the tab's registry ID, e.g. {@code minecraft:building_blocks} ({@code "null"} for an unregistered tab) */
     private static String tabId(CreativeModeTab tab) {
@@ -558,7 +567,7 @@ public final class StockMarketWebInterface {
 
     /**
      * SM-407: the heading an item's market is listed under on the web page ({@link WebMarketCategory#of} with the
-     * item's first creative tab), cached per item until {@link #stop}. Server thread (builds the creative tabs once).
+     * creative tabs listing the item), cached per item until {@link #stop}. Server thread (builds the creative tabs once).
      *
      * @param item the market's item
      * @return its category, never null
@@ -567,7 +576,7 @@ public final class StockMarketWebInterface {
         Map<Item, CreativeSlot> order = creativeOrder(UtilitiesPlatform.getServer());
         return ITEM_CATEGORIES.computeIfAbsent(item, i -> {
             CreativeSlot slot = order.get(i);
-            return WebMarketCategory.of(i, slot == null ? null : slot.tab());
+            return WebMarketCategory.of(i, slot == null ? Set.of() : slot.tabs());
         });
     }
 

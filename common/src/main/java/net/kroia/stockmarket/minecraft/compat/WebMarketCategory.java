@@ -2,6 +2,7 @@ package net.kroia.stockmarket.minecraft.compat;
 
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation; // mc<=1.21.10
@@ -17,24 +18,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
+import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
 
 /**
  * SM-407: the fixed item categories of the web interface's market list, declared in their default display order.
  * <p>
  * {@link #of} puts an item into the category of the first matching rule ({@link Rules#RULES}: item checks, then the
- * shared {@code c:} tags and vanilla tags), else into the category of the creative tab it first appears in, else
- * {@link #OTHER}. The tag rules sort other mods' items too when they use the common tags, e.g. Create's zinc ore
- * ({@code c:ores}) into ores and its zinc ingot ({@code c:ingots}) into ingots. The admin's display order is the
- * setting {@code Integrations.WEB_INTERFACE_CATEGORY_ORDER} ({@link #parseOrder}).
+ * shared {@code c:} tags, vanilla tags and the redstone creative tab), else into the category of the creative tab it
+ * first appears in, else {@link #OTHER}. The tag rules sort other mods' items too when they use the common tags, e.g.
+ * Create's zinc ore ({@code c:ores}) into ores and its zinc ingot ({@code c:ingots}) into ingots. The admin's display
+ * order is the setting {@code Integrations.WEB_INTERFACE_CATEGORY_ORDER} ({@link #parseOrder}).
  * <p>
- * Ports: the Mojang-sensitive calls sit in {@link #tag} (ResourceLocation, Identifier from 1.21.11), {@link #isIn}
- * and {@link #hasComponent}; the creative tab IDs come from {@code StockMarketWebInterface#tabId}.
+ * Ports: the Mojang-sensitive calls sit in {@link #tag} (ResourceLocation, Identifier from 1.21.11), {@link #isIn},
+ * {@link #hasComponent} and {@link #itemPath}; the creative tab IDs come from {@code StockMarketWebInterface#tabId}.
  */
 public enum WebMarketCategory {
     ORES("Ores and raw materials"),
     INGOTS("Ingots, gems and nuggets"),
+    MATERIALS("Materials"),
     STORAGE_BLOCKS("Storage blocks"),
     WOOD("Wood"),
     BUILDING_BLOCKS("Building blocks"),
@@ -46,6 +48,7 @@ public enum WebMarketCategory {
     ENCHANTMENTS("Enchantments"),
     TOOLS("Tools"),
     COMBAT("Weapons and armor"),
+    FUNCTIONAL("Functional blocks"),
     REDSTONE("Redstone"),
     OTHER("Other");
 
@@ -75,21 +78,27 @@ public enum WebMarketCategory {
     }
 
     /**
-     * Parses the order setting leniently: IDs are trimmed and case-insensitive, unknown and repeated IDs are dropped,
-     * missing ones are appended in default order. Game-free.
+     * Parses the order setting leniently: IDs are trimmed and case-insensitive, unknown and repeated IDs are dropped.
+     * A missing category (e.g. one added in a later version, absent from a saved order) is inserted right after the
+     * nearest category before it in the default order that is present, or at the front if there is none. Game-free.
      *
      * @param csv comma-separated category IDs, or null
      * @return every category exactly once, in the admin's order
      */
     public static List<WebMarketCategory> parseOrder(@Nullable String csv) {
-        Set<WebMarketCategory> order = new LinkedHashSet<>();
+        Set<WebMarketCategory> given = new LinkedHashSet<>();
         if (csv != null)
             for (String part : csv.split(","))
                 for (WebMarketCategory c : values())
                     if (c.id().equals(part.trim().toLowerCase(Locale.ROOT)))
-                        order.add(c);
-        order.addAll(List.of(values()));
-        return new ArrayList<>(order);
+                        given.add(c);
+        List<WebMarketCategory> order = new ArrayList<>(given);
+        WebMarketCategory[] all = values();
+        // in default order, so the one before a missing category is always in the list already (given or inserted)
+        for (int d = 0; d < all.length; d++)
+            if (!order.contains(all[d]))
+                order.add(d == 0 ? 0 : order.indexOf(all[d - 1]) + 1, all[d]);
+        return order;
     }
 
     /**
@@ -102,18 +111,18 @@ public enum WebMarketCategory {
 
     /**
      * The item's category: the first matching rule, else its first creative tab's category, else {@link #OTHER}.
-     * Decided by the item type and its default components (one result per item, cached by the caller). Needs the
-     * server's tags; server thread.
+     * Decided by the item type, its default components and the creative tabs listing it (one result per item, cached
+     * by the caller). Needs the server's tags; server thread.
      *
-     * @param item     the item
-     * @param firstTab registry ID of the first {@code CATEGORY} creative tab listing the item, or null
+     * @param item the item
+     * @param tabs registry IDs of the {@code CATEGORY} creative tabs listing the item, in tab order (empty: none)
      * @return its category, never null
      */
-    public static WebMarketCategory of(Item item, @Nullable String firstTab) {
+    public static WebMarketCategory of(Item item, Set<String> tabs) {
         for (Rules.Rule rule : Rules.RULES)
-            if (rule.test().test(item))
+            if (rule.test().test(item, tabs))
                 return rule.category();
-        return firstTab == null ? OTHER : Rules.TAB_CATEGORIES.getOrDefault(firstTab, OTHER);
+        return tabs.isEmpty() ? OTHER : Rules.TAB_CATEGORIES.getOrDefault(tabs.iterator().next(), OTHER);
     }
 
     /**
@@ -121,57 +130,81 @@ public enum WebMarketCategory {
      * {@link #DEFAULT_ORDER} at startup.
      * <p>
      * First match wins, so the order matters: an enchanted book is not "other", potions (tipped arrows too) are not
-     * combat, edible crops (carrots, potatoes) are food, axes are tools before the {@code c:tools/melee_weapon} tag
-     * would make them weapons, swords and armor are weapons before {@code c:tools} would make them tools, and
-     * wooden stairs and slabs are wood before the generic stairs / slabs tags. Deliberate choices: raw ore blocks
-     * (raw iron block) are only in {@code c:storage_blocks} (Fabric's {@code c:raw_blocks} is not used), so they are
-     * storage blocks; redstone and glowstone dust are in {@code c:dusts}, so they are ingots, gems and nuggets.
-     * {@code c:seeds} exists on NeoForge only; {@code minecraft:villager_plantable_seeds} covers the vanilla seeds on
-     * both loaders. All tags exist in 1.21.1 vanilla data or in both loaders' convention tags.
+     * combat, edible crops (carrots, potatoes) are food. Ores (redstone ore too) and crafting materials (string,
+     * leather, sticks, dyes) come before the redstone tab, which lists string and redstone ore. Families that the
+     * redstone tab lists only partly stay together: wooden buttons, pressure plates, doors, trapdoors and fence gates
+     * stay with their wood, white wool with the other wool, the oak chest boat and bamboo chest raft with the other
+     * boats, iron doors and trapdoors and the waxed copper bulbs with the copper doors, trapdoors and bulbs in building
+     * blocks (Mojang lists them all there), and the polished blackstone button and pressure plate join the stone ones
+     * in redstone. Everything else listed in the redstone tab is redstone (dust, block, torch, repeater, rails,
+     * chests, furnaces, TNT, minecarts, amethyst, slime and honey blocks), also mod items added to that tab. After
+     * that: axes are tools before {@code c:tools/melee_weapon} would make them weapons, swords and armor are weapons
+     * before {@code c:tools} would make them tools, wooden stairs and slabs are wood before the generic stairs /
+     * slabs. Raw ore blocks (raw iron block) are only in {@code c:storage_blocks} (Fabric's {@code c:raw_blocks} is
+     * not used), so they are storage blocks; glowstone dust is in {@code c:dusts}, so it is ingots, gems and nuggets.
+     * <p>
+     * Tags that exist on one loader only: {@code c:feathers}, {@code c:bones}, {@code c:gunpowders},
+     * {@code c:nether_stars} and {@code c:seeds} (NeoForge). Their vanilla items are in the same category on Fabric
+     * anyway (ingredients tab = materials; {@code minecraft:villager_plantable_seeds} for the seeds). All other tags
+     * exist in 1.21.1 vanilla data or in both loaders' convention tags.
      */
     private static final class Rules {
-        private record Rule(WebMarketCategory category, Predicate<Item> test) {}
+        private record Rule(WebMarketCategory category, BiPredicate<Item, Set<String>> test) {}
 
         static final List<Rule> RULES = List.of(
-                new Rule(ENCHANTMENTS, i -> i == Items.ENCHANTED_BOOK || hasComponent(i, DataComponents.STORED_ENCHANTMENTS)),
-                new Rule(POTIONS, i -> hasComponent(i, DataComponents.POTION_CONTENTS)), // potion, splash, lingering, tipped arrow
-                new Rule(FOOD, i -> hasComponent(i, DataComponents.FOOD)),
+                new Rule(ENCHANTMENTS, (i, t) -> i == Items.ENCHANTED_BOOK || hasComponent(i, DataComponents.STORED_ENCHANTMENTS)),
+                new Rule(POTIONS, (i, t) -> hasComponent(i, DataComponents.POTION_CONTENTS)), // potion, splash, lingering, tipped arrow
+                new Rule(FOOD, (i, t) -> hasComponent(i, DataComponents.FOOD)),
                 tags(ORES, "c:ores", "c:raw_materials"),
-                tags(INGOTS, "c:ingots", "c:gems", "c:nuggets", "c:dusts", "minecraft:coals"),
-                tags(STORAGE_BLOCKS, "c:storage_blocks"),
+                tags(MATERIALS, "c:strings", "c:leathers", "c:slime_balls", "c:dyes", "c:rods", "c:bricks",
+                        "c:feathers", "c:bones", "c:gunpowders", "c:nether_stars"),
                 tags(WOOD, "minecraft:logs", "minecraft:planks", "minecraft:wooden_stairs", "minecraft:wooden_slabs",
                         "minecraft:wooden_fences", "minecraft:fence_gates", "minecraft:wooden_doors", "minecraft:wooden_trapdoors",
                         "minecraft:wooden_buttons", "minecraft:wooden_pressure_plates", "minecraft:signs", "minecraft:hanging_signs",
                         "minecraft:bamboo_blocks", "c:stripped_logs", "c:stripped_woods"),
+                tags(COLORED_BLOCKS, "c:dyed", "minecraft:wool", "minecraft:wool_carpets", "minecraft:terracotta",
+                        "c:concretes", "c:concrete_powders", "c:glazed_terracottas"),
+                tags(TOOLS, "minecraft:boats"), // chest boats included
+                or(tags(BUILDING_BLOCKS, "minecraft:doors", "minecraft:trapdoors"),
+                        // ponytail: no tag for copper bulbs (Items fields change in 26.x); a mod's "*copper_bulb" joins them
+                        (i, t) -> itemPath(i).endsWith("copper_bulb")),
+                or(tags(REDSTONE, "minecraft:buttons"),
+                        (i, t) -> t.contains("minecraft:redstone_blocks") || i == Items.POLISHED_BLACKSTONE_PRESSURE_PLATE),
+                tags(INGOTS, "c:ingots", "c:gems", "c:nuggets", "c:dusts", "minecraft:coals"),
+                tags(STORAGE_BLOCKS, "c:storage_blocks"),
                 tags(TOOLS, "minecraft:pickaxes", "minecraft:axes", "minecraft:shovels", "minecraft:hoes"),
                 tags(COMBAT, "minecraft:swords", "c:armors", "minecraft:arrows", "c:tools/melee_weapon",
                         "c:tools/ranged_weapon", "c:tools/shield"),
                 tags(TOOLS, "c:tools"),
-                tags(COLORED_BLOCKS, "c:dyed", "minecraft:wool", "minecraft:wool_carpets", "minecraft:terracotta",
-                        "c:concretes", "c:concrete_powders", "c:glazed_terracottas"),
                 tags(BUILDING_BLOCKS, "minecraft:stone_bricks", "minecraft:stairs", "minecraft:slabs", "minecraft:walls",
                         "c:stones", "c:cobblestones", "c:glass_blocks", "c:glass_panes"),
                 tags(NATURAL, "minecraft:leaves", "minecraft:saplings", "minecraft:flowers", "minecraft:dirt", "minecraft:sand"),
                 tags(FARMING, "c:crops", "c:seeds", "minecraft:villager_plantable_seeds", "c:fertilizers"));
 
         /**
-         * Vanilla creative tab -> category, for items no rule matched. Functional blocks, ingredients, spawn eggs and
-         * mod tabs are {@link #OTHER}.
+         * Vanilla creative tab -> category, for items no rule matched (the redstone tab is a rule). Spawn eggs, the
+         * operator tab and mod tabs are {@link #OTHER}.
          */
         static final Map<String, WebMarketCategory> TAB_CATEGORIES = Map.of(
                 "minecraft:building_blocks", BUILDING_BLOCKS,
                 "minecraft:colored_blocks", COLORED_BLOCKS,
                 "minecraft:natural_blocks", NATURAL,
-                "minecraft:redstone_blocks", REDSTONE,
+                "minecraft:functional_blocks", FUNCTIONAL,
                 "minecraft:tools_and_utilities", TOOLS,
                 "minecraft:combat", COMBAT,
-                "minecraft:food_and_drinks", FOOD);
+                "minecraft:food_and_drinks", FOOD,
+                "minecraft:ingredients", MATERIALS);
 
         private static Rule tags(WebMarketCategory category, String... ids) {
             List<TagKey<Item>> keys = new ArrayList<>();
             for (String id : ids)
                 keys.add(tag(id));
-            return new Rule(category, item -> keys.stream().anyMatch(k -> isIn(item, k)));
+            return new Rule(category, (item, tabs) -> keys.stream().anyMatch(k -> isIn(item, k)));
+        }
+
+        /** @return the rule, also matching what {@code extra} matches */
+        private static Rule or(Rule rule, BiPredicate<Item, Set<String>> extra) {
+            return new Rule(rule.category(), rule.test().or(extra));
         }
     }
 
@@ -191,5 +224,10 @@ public enum WebMarketCategory {
     /** Whether the item's default components (every stack of it, unless changed) carry {@code type}. */
     private static boolean hasComponent(Item item, DataComponentType<?> type) {
         return item.components().has(type);
+    }
+
+    /** @return the path of the item's registry ID, e.g. {@code waxed_copper_bulb} */
+    private static String itemPath(Item item) {
+        return BuiltInRegistries.ITEM.getKey(item).getPath();
     }
 }

@@ -486,8 +486,10 @@ public class WebInterfaceTestSuite extends TestSuite {
     // ------------------------------------------------------------------ SM-407: categories
 
     /**
-     * SM-407 (game-free): the order setting keeps known IDs in the given order (trimmed, any case), drops unknown and
-     * repeated ones and appends the missing ones in default order; empty or null means the default order.
+     * SM-407 (game-free): the order setting keeps known IDs in the given order (trimmed, any case) and drops unknown
+     * and repeated ones; empty or null means the default order. A missing category goes right after the category
+     * before it in the default order (at the front if none), so a saved order from before materials and functional
+     * blocks existed gets them at their default spots.
      */
     private TestResult test_categoryOrderParsing() {
         List<WebMarketCategory> all = List.of(WebMarketCategory.values());
@@ -498,17 +500,33 @@ public class WebInterfaceTestSuite extends TestSuite {
         r = assertEquals("default round-trip", WebMarketCategory.DEFAULT_ORDER,
                 WebMarketCategory.toSetting(WebMarketCategory.parseOrder(WebMarketCategory.DEFAULT_ORDER)));
         if (!r.passed()) return r;
+        String old15 = "ores,ingots,storage_blocks,wood,building_blocks,colored_blocks,natural,farming,food,potions,"
+                + "enchantments,tools,combat,redstone,other";
+        r = assertEquals("old 15-category default = new default", WebMarketCategory.DEFAULT_ORDER,
+                WebMarketCategory.toSetting(WebMarketCategory.parseOrder(old15)));
+        if (!r.passed()) return r;
+        r = assertEquals("new categories at their default spots in a changed old order",
+                "redstone,ores,ingots,materials,storage_blocks,wood,building_blocks,colored_blocks,natural,farming,food,"
+                        + "potions,enchantments,tools,combat,functional,other",
+                WebMarketCategory.toSetting(WebMarketCategory.parseOrder("redstone," + old15.replace(",redstone", ""))));
+        if (!r.passed()) return r;
+        r = assertEquals("nothing before it: at the front", WebMarketCategory.DEFAULT_ORDER,
+                WebMarketCategory.toSetting(WebMarketCategory.parseOrder("ingots")));
+        if (!r.passed()) return r;
         List<WebMarketCategory> parsed = WebMarketCategory.parseOrder(" Food ,bogus,,ORES,food");
         r = assertEquals("every category once", all.size(), parsed.size());
         if (!r.passed()) return r;
-        r = assertEquals("given ids first, in their order", List.of(WebMarketCategory.FOOD, WebMarketCategory.ORES), parsed.subList(0, 2));
-        if (!r.passed()) return r;
-        List<WebMarketCategory> rest = new ArrayList<>(all);
-        rest.removeAll(List.of(WebMarketCategory.FOOD, WebMarketCategory.ORES));
-        return assertEquals("missing ones appended in default order", rest, parsed.subList(2, parsed.size()));
+        return assertEquals("unknown and repeated dropped, missing after their default predecessor",
+                "food,potions,enchantments,tools,combat,functional,redstone,other,ores,ingots,materials,storage_blocks,"
+                        + "wood,building_blocks,colored_blocks,natural,farming",
+                WebMarketCategory.toSetting(parsed));
     }
 
-    /** SM-407: vanilla items get the category the rules promise (tags, components, creative tab fallback). */
+    /**
+     * SM-407: vanilla items get the category the rules promise (tags, components, the redstone tab, creative tab
+     * fallback), including the redstone items, materials and functional blocks, and wooden buttons stay with their wood
+     * although Mojang lists the oak button in the redstone tab.
+     */
     private TestResult test_vanillaItemsCategorized() {
         MinecraftServer server = getServer();
         if (server == null)
@@ -527,6 +545,12 @@ public class WebInterfaceTestSuite extends TestSuite {
                 {Items.IRON_PICKAXE, WebMarketCategory.TOOLS},
                 {Items.IRON_SWORD, WebMarketCategory.COMBAT}, {Items.IRON_CHESTPLATE, WebMarketCategory.COMBAT},
                 {Items.REPEATER, WebMarketCategory.REDSTONE},
+                {Items.STRING, WebMarketCategory.MATERIALS}, {Items.LEATHER, WebMarketCategory.MATERIALS},
+                {Items.STICK, WebMarketCategory.MATERIALS},
+                {Items.REDSTONE, WebMarketCategory.REDSTONE}, {Items.REDSTONE_BLOCK, WebMarketCategory.REDSTONE},
+                {Items.REDSTONE_TORCH, WebMarketCategory.REDSTONE}, {Items.CHEST, WebMarketCategory.REDSTONE},
+                {Items.CRAFTING_TABLE, WebMarketCategory.FUNCTIONAL}, {Items.TORCH, WebMarketCategory.FUNCTIONAL},
+                {Items.OAK_BUTTON, WebMarketCategory.WOOD}, {Items.SPRUCE_BUTTON, WebMarketCategory.WOOD},
         };
         try {
             // categoryOf builds the creative tabs, so it must run on the server thread. SERVER tests already run there,
