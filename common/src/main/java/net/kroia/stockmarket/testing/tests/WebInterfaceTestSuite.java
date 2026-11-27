@@ -27,6 +27,7 @@ import net.kroia.stockmarket.testing.TestFixture;
 import net.kroia.stockmarket.util.StockMarketPermissions;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -62,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -82,7 +84,8 @@ import java.util.zip.ZipOutputStream;
  * SM-363 (no internet needed): texture lookup through item models in a generated pack, the download's metadata,
  * size and SHA-1 checks (against a local HTTP server), icons over HTTP, and market names with variant details.
  * SM-405: the market list's sort keys follow the creative inventory order. SM-407: the category order setting is
- * parsed leniently (game-free), vanilla items land in the expected categories, and {@code /api/markets} gives each
+ * parsed leniently (game-free), vanilla items land in the expected categories, every vanilla item's category is
+ * written to {@code logs/UnitTests/stockmarket_web_categories.tsv} for review, and {@code /api/markets} gives each
  * market its category and lists the categories in the setting's order.
  * <p>
  * In headless Firefox (skipped without Firefox): SM-363, the market list's icons and variant names as shown;
@@ -148,6 +151,7 @@ public class WebInterfaceTestSuite extends TestSuite {
         addTest("markets_sorted_like_creative_tabs", this::test_marketsSortedLikeCreativeTabs);
         addTest("category_order_parsing", this::test_categoryOrderParsing);
         addTest("vanilla_items_categorized", this::test_vanillaItemsCategorized);
+        addTest("dump_all_item_categories", this::test_dumpAllItemCategories);
         addTest("markets_carry_category_in_setting_order", this::test_marketsCarryCategoryInSettingOrder);
         addTest("icons_served_over_http", this::test_iconsServedOverHttp);
         addTest("chart_view_per_market_in_browser", this::test_chartViewPerMarket);
@@ -567,6 +571,46 @@ public class WebInterfaceTestSuite extends TestSuite {
                 if (!r.passed()) return r;
             }
             return pass(cases.length + " vanilla items categorized");
+        } catch (Exception e) {
+            return fail("unexpected exception: " + e);
+        }
+    }
+
+    /**
+     * SM-407: puts every vanilla item (not air) through {@link StockMarketWebInterface#categoryOf} and writes one line
+     * per item to {@code logs/UnitTests/stockmarket_web_categories.tsv} (next to the suite logs, overwritten each run),
+     * so the rules can be reviewed by hand: {@code <category>\t<item>\t<rule that matched>\t<creative tabs>}, in the
+     * category display order, then creative inventory order. Fails only on an exception or a write error.
+     */
+    private TestResult test_dumpAllItemCategories() {
+        MinecraftServer server = getServer();
+        if (server == null)
+            return skip("no server");
+        List<WebMarketCategory> order = WebMarketCategory.parseOrder(backend == null || backend.SERVER_SETTINGS == null
+                ? null : backend.SERVER_SETTINGS.INTEGRATIONS.WEB_INTERFACE_CATEGORY_ORDER.get());
+        record Row(int rank, int position, String id, String line) {}
+        Supplier<List<String>> dump = () -> {
+            List<Row> rows = new ArrayList<>();
+            for (Item item : BuiltInRegistries.ITEM) {
+                String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                if (item == Items.AIR || !id.startsWith("minecraft:"))
+                    continue;
+                StockMarketWebInterface.CreativeSlot slot = StockMarketWebInterface.creativeSlot(item);
+                Set<String> tabs = slot == null ? Set.of() : slot.tabs();
+                WebMarketCategory category = StockMarketWebInterface.categoryOf(item);
+                rows.add(new Row(order.indexOf(category), slot == null ? Integer.MAX_VALUE : slot.position(), id,
+                        category.id() + "\t" + id + "\t" + WebMarketCategory.explain(item, tabs) + "\t" + String.join(",", tabs)));
+            }
+            rows.sort(Comparator.comparingInt(Row::rank).thenComparingInt(Row::position).thenComparing(Row::id));
+            return rows.stream().map(Row::line).toList();
+        };
+        Path file = Path.of("logs", "UnitTests", "stockmarket_web_categories.tsv");
+        try {
+            // server thread, as in vanilla_items_categorized (a submit + get from there would deadlock)
+            List<String> lines = server.isSameThread() ? dump.get() : server.submit(dump).get(WAIT_MS, TimeUnit.MILLISECONDS);
+            Files.createDirectories(file.getParent());
+            Files.write(file, lines, StandardCharsets.UTF_8);
+            return pass(lines.size() + " vanilla items categorized, written to " + file.toAbsolutePath());
         } catch (Exception e) {
             return fail("unexpected exception: " + e);
         }

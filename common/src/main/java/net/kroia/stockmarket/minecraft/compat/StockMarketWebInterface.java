@@ -558,7 +558,18 @@ public final class StockMarketWebInterface {
      * SM-405/407: an item's place in the creative inventory: its first position and the registry IDs of all
      * {@code CATEGORY} tabs listing it, in tab order (filled while the tabs are read).
      */
-    private record CreativeSlot(int position, Set<String> tabs) {}
+    public record CreativeSlot(int position, Set<String> tabs) {}
+
+    /**
+     * SM-407: where the creative inventory lists the item ({@link #creativeOrder}), e.g. to explain its category with
+     * {@link WebMarketCategory#explain}. Server thread.
+     *
+     * @param item the item
+     * @return its position and tabs, null if no {@code CATEGORY} tab lists it
+     */
+    public static @Nullable CreativeSlot creativeSlot(Item item) {
+        return creativeOrder(UtilitiesPlatform.getServer()).get(item);
+    }
 
     /** @return the tab's registry ID, e.g. {@code minecraft:building_blocks} ({@code "null"} for an unregistered tab) */
     private static String tabId(CreativeModeTab tab) {

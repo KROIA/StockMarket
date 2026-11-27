@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
 
@@ -120,9 +121,27 @@ public enum WebMarketCategory {
      */
     public static WebMarketCategory of(Item item, Set<String> tabs) {
         for (Rules.Rule rule : Rules.RULES)
-            if (rule.test().test(item, tabs))
+            if (rule.match().apply(item, tabs) != null)
                 return rule.category();
         return tabs.isEmpty() ? OTHER : Rules.TAB_CATEGORIES.getOrDefault(tabs.iterator().next(), OTHER);
+    }
+
+    /**
+     * Why {@link #of} picks the item's category, for reviewing the rules: the matched tag ID (e.g. {@code c:ingots}),
+     * an item check ({@code component:food}, {@code item:enchanted_book}, {@code id:*copper_bulb}), {@code redstone_tab},
+     * {@code tab:<id>} for the creative tab fallback, or {@code none} for {@link #OTHER}. Server thread.
+     *
+     * @param item the item
+     * @param tabs as for {@link #of}
+     * @return the label of the rule that decided {@link #of}'s result, never null
+     */
+    public static String explain(Item item, Set<String> tabs) {
+        for (Rules.Rule rule : Rules.RULES) {
+            String label = rule.match().apply(item, tabs);
+            if (label != null)
+                return label;
+        }
+        return of(item, tabs) == OTHER ? "none" : "tab:" + tabs.iterator().next();
     }
 
     /**
@@ -149,12 +168,14 @@ public enum WebMarketCategory {
      * exist in 1.21.1 vanilla data or in both loaders' convention tags.
      */
     private static final class Rules {
-        private record Rule(WebMarketCategory category, BiPredicate<Item, Set<String>> test) {}
+        /** @param match item + creative tab IDs -> the label of what matched ({@link #explain}), null = no match */
+        private record Rule(WebMarketCategory category, BiFunction<Item, Set<String>, String> match) {}
 
         static final List<Rule> RULES = List.of(
-                new Rule(ENCHANTMENTS, (i, t) -> i == Items.ENCHANTED_BOOK || hasComponent(i, DataComponents.STORED_ENCHANTMENTS)),
-                new Rule(POTIONS, (i, t) -> hasComponent(i, DataComponents.POTION_CONTENTS)), // potion, splash, lingering, tipped arrow
-                new Rule(FOOD, (i, t) -> hasComponent(i, DataComponents.FOOD)),
+                or(check(ENCHANTMENTS, "item:enchanted_book", (i, t) -> i == Items.ENCHANTED_BOOK),
+                        "component:stored_enchantments", (i, t) -> hasComponent(i, DataComponents.STORED_ENCHANTMENTS)),
+                check(POTIONS, "component:potion_contents", (i, t) -> hasComponent(i, DataComponents.POTION_CONTENTS)), // potion, splash, lingering, tipped arrow
+                check(FOOD, "component:food", (i, t) -> hasComponent(i, DataComponents.FOOD)),
                 tags(ORES, "c:ores", "c:raw_materials"),
                 tags(MATERIALS, "c:strings", "c:leathers", "c:slime_balls", "c:dyes", "c:rods", "c:bricks",
                         "c:feathers", "c:bones", "c:gunpowders", "c:nether_stars"),
@@ -167,9 +188,9 @@ public enum WebMarketCategory {
                 tags(TOOLS, "minecraft:boats"), // chest boats included
                 or(tags(BUILDING_BLOCKS, "minecraft:doors", "minecraft:trapdoors"),
                         // ponytail: no tag for copper bulbs (Items fields change in 26.x); a mod's "*copper_bulb" joins them
-                        (i, t) -> itemPath(i).endsWith("copper_bulb")),
-                or(tags(REDSTONE, "minecraft:buttons"),
-                        (i, t) -> t.contains("minecraft:redstone_blocks") || i == Items.POLISHED_BLACKSTONE_PRESSURE_PLATE),
+                        "id:*copper_bulb", (i, t) -> itemPath(i).endsWith("copper_bulb")),
+                or(or(tags(REDSTONE, "minecraft:buttons"), "redstone_tab", (i, t) -> t.contains("minecraft:redstone_blocks")),
+                        "item:polished_blackstone_pressure_plate", (i, t) -> i == Items.POLISHED_BLACKSTONE_PRESSURE_PLATE),
                 tags(INGOTS, "c:ingots", "c:gems", "c:nuggets", "c:dusts", "minecraft:coals"),
                 tags(STORAGE_BLOCKS, "c:storage_blocks"),
                 tags(TOOLS, "minecraft:pickaxes", "minecraft:axes", "minecraft:shovels", "minecraft:hoes"),
@@ -195,16 +216,30 @@ public enum WebMarketCategory {
                 "minecraft:food_and_drinks", FOOD,
                 "minecraft:ingredients", MATERIALS);
 
+        /** @return a rule matching items in any of the tags, labelled with the first matching tag's ID */
         private static Rule tags(WebMarketCategory category, String... ids) {
             List<TagKey<Item>> keys = new ArrayList<>();
             for (String id : ids)
                 keys.add(tag(id));
-            return new Rule(category, (item, tabs) -> keys.stream().anyMatch(k -> isIn(item, k)));
+            return new Rule(category, (item, tabs) -> {
+                for (int n = 0; n < keys.size(); n++)
+                    if (isIn(item, keys.get(n)))
+                        return ids[n];
+                return null;
+            });
         }
 
-        /** @return the rule, also matching what {@code extra} matches */
-        private static Rule or(Rule rule, BiPredicate<Item, Set<String>> extra) {
-            return new Rule(rule.category(), rule.test().or(extra));
+        /** @return a rule matching what {@code test} matches, labelled {@code label} */
+        private static Rule check(WebMarketCategory category, String label, BiPredicate<Item, Set<String>> test) {
+            return new Rule(category, (i, t) -> test.test(i, t) ? label : null);
+        }
+
+        /** @return the rule, also matching what {@code extra} matches (labelled {@code label} when only that does) */
+        private static Rule or(Rule rule, String label, BiPredicate<Item, Set<String>> extra) {
+            return new Rule(rule.category(), (i, t) -> {
+                String first = rule.match().apply(i, t);
+                return first != null ? first : extra.test(i, t) ? label : null;
+            });
         }
     }
 
