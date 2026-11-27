@@ -718,6 +718,15 @@ public class WebInterfaceTestSuite extends TestSuite {
               fold.click();
               if (heads().some(d => !d.open) || fold.textContent !== 'Collapse all') return `after Expand all: ${heads().filter(d => !d.open).length} folded, button reads ${fold.textContent}`;
               seen.push(`fold all: ${heads().length} categories`);
+              // SM-407: with every category folded, a search opens the one with the match
+              fold.click();
+              const search = document.getElementById('search'), find = q => { search.value = q; search.dispatchEvent(new Event('input')); };
+              const hit = want[want.length - 1], head = () => row(hit.id) && row(hit.id).closest('details');
+              find(label(hit.id));
+              if (!head() || !head().open || fold.textContent !== 'Collapse all')
+                return `search for '${label(hit.id)}': its category is ${head() ? (head().open ? 'open' : 'folded') : 'missing'}, button reads ${fold.textContent}`;
+              find('');
+              seen.push(`search opened '${head().querySelector('summary').textContent}'`);
               return 'ok: ' + seen.join(', ');
             })()""";
 
@@ -726,8 +735,9 @@ public class WebInterfaceTestSuite extends TestSuite {
      * enchantment and the normal and long Swiftness potions read differently. Each row shows the item's picture
      * where the server has its texture: the mod's own items always, vanilla items in singleplayer; on a dedicated
      * server a vanilla item shows its picture only with a texture pack or the opt-in download, else the letter
-     * badge. SM-407: the fold-all button folds every category heading and opens them again. Skips without Firefox
-     * ({@link HeadlessFirefox#PROPERTY}) and on slaves (no web interface there).
+     * badge. SM-407: the fold-all button folds every category heading and opens them again, and with all folded a
+     * search opens the category of its match. Skips without Firefox ({@link HeadlessFirefox#PROPERTY}) and on slaves
+     * (no web interface there).
      */
     private TestResult test_iconsAndNamesInBrowser() {
         if (!isMaster())

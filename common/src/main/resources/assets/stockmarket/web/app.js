@@ -140,7 +140,7 @@
   const groupOf = m => (m.category === 'shares' ? SHARES.id : m.itemCategory);
   const collapsed = new Set();
   // SM-407: one button folds or opens every category. It reads "Collapse all" while a shown heading is open, also
-  // after folding by hand. It changes the same fold state as the headings, so a search keeps it as before.
+  // after folding by hand. It changes the same fold state as the headings and the search.
   const anyOpen = () => [...$('markets').querySelectorAll('details')].some(d => d.open);
   const updateFoldAll = () => { $('foldAll').textContent = anyOpen() ? 'Collapse all' : 'Expand all'; };
   function foldAll() {
@@ -149,16 +149,29 @@
     for (const d of $('markets').querySelectorAll('details')) d.open = !fold;
     updateFoldAll();
   }
+  const query = () => $('search').value.trim().toLowerCase();
+  const matches = (m, q) => !q || displayName(m).toLowerCase().includes(q) || m.itemId.toLowerCase().includes(q);
+  // SM-407: a changed search text opens every category with a match (taken out of the fold state); clearing it and
+  // the data refreshes open nothing, so a category folded during a search stays folded
+  function search() {
+    const q = query();
+    if (q) for (const m of state.markets) if (matches(m, q)) collapsed.delete(groupOf(m));
+    renderMarkets();
+  }
   function renderMarkets() {
-    const q = $('search').value.trim().toLowerCase();
+    const q = query();
     const box = $('markets');
     box.replaceChildren();
     for (const g of [...state.categories, SHARES]) {
-      const list = state.markets.filter(m => groupOf(m) === g.id && (!q || displayName(m).toLowerCase().includes(q) || m.itemId.toLowerCase().includes(q)));
+      const list = state.markets.filter(m => groupOf(m) === g.id && matches(m, q));
       if (!list.length) continue;
       const group = el('details');
       group.open = !collapsed.has(g.id);
-      group.ontoggle = () => { if (group.open) collapsed.delete(g.id); else collapsed.add(g.id); updateFoldAll(); };
+      group.ontoggle = () => { // the event comes later; a heading replaced since then no longer counts
+        if (!group.isConnected) return;
+        if (group.open) collapsed.delete(g.id); else collapsed.add(g.id);
+        updateFoldAll();
+      };
       group.append(el('summary', '', `${g.name} (${list.length})`));
       const ul = el('ul');
       for (const m of list) {
@@ -506,7 +519,7 @@
 
   function tickClock() { $('clock').textContent = new Date().toLocaleTimeString(); }
 
-  $('search').addEventListener('input', renderMarkets);
+  $('search').addEventListener('input', search);
   $('foldAll').addEventListener('click', foldAll);
   tickClock();
   try { // #pair=<have id>,<want id> opens the pair view
