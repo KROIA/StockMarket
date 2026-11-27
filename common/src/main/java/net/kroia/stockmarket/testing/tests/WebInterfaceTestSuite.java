@@ -527,9 +527,10 @@ public class WebInterfaceTestSuite extends TestSuite {
     }
 
     /**
-     * SM-407: vanilla items get the category the rules promise (tags, components, the redstone tab, creative tab
-     * fallback), including the redstone items, materials and functional blocks, and wooden buttons stay with their wood
-     * although Mojang lists the oak button in the redstone tab.
+     * SM-407: vanilla items get the category the rules promise (tags, components, block classes, creative tabs and
+     * their fallback), including the redstone items, materials and functional blocks; wooden buttons stay with their
+     * wood although Mojang lists the oak button in the redstone tab, and what both the redstone and the functional tab
+     * list is functional unless named "redstone". Melon seeds are farming on Fabric too (no {@code c:seeds} there).
      */
     private TestResult test_vanillaItemsCategorized() {
         MinecraftServer server = getServer();
@@ -552,9 +553,20 @@ public class WebInterfaceTestSuite extends TestSuite {
                 {Items.STRING, WebMarketCategory.MATERIALS}, {Items.LEATHER, WebMarketCategory.MATERIALS},
                 {Items.STICK, WebMarketCategory.MATERIALS},
                 {Items.REDSTONE, WebMarketCategory.REDSTONE}, {Items.REDSTONE_BLOCK, WebMarketCategory.REDSTONE},
-                {Items.REDSTONE_TORCH, WebMarketCategory.REDSTONE}, {Items.CHEST, WebMarketCategory.REDSTONE},
+                {Items.REDSTONE_TORCH, WebMarketCategory.REDSTONE},
                 {Items.CRAFTING_TABLE, WebMarketCategory.FUNCTIONAL}, {Items.TORCH, WebMarketCategory.FUNCTIONAL},
                 {Items.OAK_BUTTON, WebMarketCategory.WOOD}, {Items.SPRUCE_BUTTON, WebMarketCategory.WOOD},
+                {Items.FURNACE, WebMarketCategory.FUNCTIONAL}, {Items.CHEST, WebMarketCategory.FUNCTIONAL},
+                {Items.AMETHYST_BLOCK, WebMarketCategory.NATURAL},
+                {Items.INFESTED_STONE, WebMarketCategory.BUILDING_BLOCKS},
+                {Items.ENDER_PEARL, WebMarketCategory.MATERIALS},
+                {Items.MUSIC_DISC_CAT, WebMarketCategory.OTHER},
+                {Items.EGG, WebMarketCategory.FARMING},
+                {Items.SNOWBALL, WebMarketCategory.NATURAL},
+                {Items.MINECART, WebMarketCategory.TOOLS},
+                {Items.OMINOUS_BOTTLE, WebMarketCategory.POTIONS},
+                {Items.NETHERITE_SCRAP, WebMarketCategory.INGOTS},
+                {Items.MELON_SEEDS, WebMarketCategory.FARMING},
         };
         try {
             // categoryOf builds the creative tabs, so it must run on the server thread. SERVER tests already run there,
