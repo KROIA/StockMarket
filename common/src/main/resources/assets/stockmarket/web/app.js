@@ -6,7 +6,7 @@
   const GAME_HOUR_MS = 50000;
   const WALL_LABELS = { 60000: '1m', 300000: '5m', 900000: '15m', 3600000: '1h', 14400000: '4h', 86400000: '1D' };
 
-  const state = { markets: [], sel: null, tf: null, tfs: [], gameTime: false, candleStart: null, lastBar: null, historyAt: 0,
+  const state = { markets: [], categories: [], sel: null, tf: null, tfs: [], gameTime: false, candleStart: null, lastBar: null, historyAt: 0,
     mode: 'market', have: null, want: null, pairStarts: '', pairAt: 0, pairLast: null, pairOptions: '', startPair: false,
     gameLabels: new Map(), // candle time (s) -> {gd, gh}: in-game day/hour of game-time candles (SM-349)
     pairStyle: (() => { try { return localStorage.getItem('sm.pairStyle') === 'line' ? 'line' : 'candles'; } catch (e) { return 'candles'; } })() };
@@ -135,20 +135,21 @@
     return box;
   }
 
-  // ---- markets, grouped like the in-game trade screen: items and company shares
-  const GROUPS = [['money', 'Items'], ['shares', 'Company shares']];
+  // ---- markets, grouped by item category in the server's order (SM-407), company shares last
+  const SHARES = { id: 'shares', name: 'Company shares' };
+  const groupOf = m => (m.category === 'shares' ? SHARES.id : m.itemCategory);
   const collapsed = new Set();
   function renderMarkets() {
     const q = $('search').value.trim().toLowerCase();
     const box = $('markets');
     box.replaceChildren();
-    for (const [cat, title] of GROUPS) {
-      const list = state.markets.filter(m => m.category === cat && (!q || displayName(m).toLowerCase().includes(q) || m.itemId.toLowerCase().includes(q)));
+    for (const g of [...state.categories, SHARES]) {
+      const list = state.markets.filter(m => groupOf(m) === g.id && (!q || displayName(m).toLowerCase().includes(q) || m.itemId.toLowerCase().includes(q)));
       if (!list.length) continue;
       const group = el('details');
-      group.open = !collapsed.has(cat);
-      group.ontoggle = () => { if (group.open) collapsed.delete(cat); else collapsed.add(cat); };
-      group.append(el('summary', '', `${title} (${list.length})`));
+      group.open = !collapsed.has(g.id);
+      group.ontoggle = () => { if (group.open) collapsed.delete(g.id); else collapsed.add(g.id); };
+      group.append(el('summary', '', `${g.name} (${list.length})`));
       const ul = el('ul');
       for (const m of list) {
         const li = el('li', m.id === state.sel ? 'sel' : '');
@@ -198,9 +199,12 @@
         state.tf = state.tfs.includes(state.tf) ? state.tf : state.tfs[Math.min(1, state.tfs.length - 1)];
         renderTimeframes();
       }
-      // SM-405: creative inventory order (server's sort key), then name; markets without a key go last
+      // SM-407: category in the server's order, then SM-405: creative inventory order (server's sort key), then
+      // name; markets without a key go last in their category
+      state.categories = d.categories || [];
+      const rank = m => { const i = state.categories.findIndex(c => c.id === groupOf(m)); return i < 0 ? state.categories.length : i; };
       const key = m => (m.sort === undefined ? Infinity : m.sort);
-      state.markets = d.markets.sort((a, b) => (key(a) - key(b)) || displayName(a).localeCompare(displayName(b)));
+      state.markets = d.markets.sort((a, b) => (rank(a) - rank(b)) || (key(a) - key(b)) || displayName(a).localeCompare(displayName(b)));
       if (state.sel === null || !state.markets.some(m => m.id === state.sel)) {
         if (state.markets.length) select(state.markets[0].id);
       }

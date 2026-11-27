@@ -25,6 +25,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -116,11 +117,13 @@ public final class StockMarketWebInterface {
     // request many different URIs.
     private static final Map<String, Cached> CACHE = new ConcurrentHashMap<>();
     /**
-     * SM-405: each item's creative inventory position, the market list's sort key ({@link #creativeOrder}). Built on
-     * the first {@code /api/markets} call, dropped by {@link #stop} (so a new server builds its own); empty when the
-     * tabs could not be built.
+     * SM-405: each item's creative inventory position, the market list's sort key, and its first tab (SM-407, for its
+     * category; {@link #creativeOrder}). Built on the first {@code /api/markets} call, dropped by {@link #stop} (so a
+     * new server builds its own); empty when the tabs could not be built.
      */
-    private static volatile @Nullable Map<Item, Integer> creativeOrder;
+    private static volatile @Nullable Map<Item, CreativeSlot> creativeOrder;
+    /** SM-407: each item's market list category ({@link #categoryOf}), filled as items are asked for, cleared by {@link #stop}. */
+    private static final Map<Item, WebMarketCategory> ITEM_CATEGORIES = new ConcurrentHashMap<>();
 
     private static HttpServer httpServer;
     private static ExecutorService executor;
@@ -175,6 +178,7 @@ public final class StockMarketWebInterface {
         runningPort = -1;
         CACHE.clear();
         creativeOrder = null;
+        ITEM_CATEGORIES.clear();
         WebIconTextures.closePacks();
     }
 
@@ -454,8 +458,17 @@ public final class StockMarketWebInterface {
         for (long tf : timeframes(gameTime))
             tfs.add(tf);
         o.add("timeframes", tfs);
+        // SM-407: the category headings in the admin's order, read per request (a settings change shows at once)
+        JsonArray categories = new JsonArray();
+        for (WebMarketCategory c : WebMarketCategory.parseOrder(b.SERVER_SETTINGS.INTEGRATIONS.WEB_INTERFACE_CATEGORY_ORDER.get())) {
+            JsonObject co = new JsonObject();
+            co.addProperty("id", c.id());
+            co.addProperty("name", c.displayName());
+            categories.add(co);
+        }
+        o.add("categories", categories);
         JsonArray list = new JsonArray();
-        Map<Item, Integer> order = creativeOrder(UtilitiesPlatform.getServer());
+        Map<Item, CreativeSlot> order = creativeOrder(UtilitiesPlatform.getServer());
         for (ItemID id : smm.getAvailableMarketIDs()) {
             ServerMarket market = smm.getServerMarket(id);
             if (market == null || id.equals(currency))
@@ -466,9 +479,12 @@ public final class StockMarketWebInterface {
             m.addProperty("itemId", id.getName());
             m.addProperty("name", itemName(id));
             // SM-405: the page sorts by this, then by name; items in no creative tab have none and go last
-            Integer sort = order.get(id.getStackTemplate().getItem());
-            if (sort != null)
-                m.addProperty("sort", sort);
+            Item item = id.getStackTemplate().getItem();
+            CreativeSlot slot = order.get(item);
+            if (slot != null)
+                m.addProperty("sort", slot.position());
+            // SM-407: heading the market is listed under ("category" below already means items vs company shares)
+            m.addProperty("itemCategory", categoryOf(item).id());
             // BankSystem company shares are stamped share stacks; everything else trades against the currency as an item
             m.addProperty("category", id.getStackTemplate().getItem() == BankSystemItems.STAMPED_SHARE.get() ? "shares" : "money");
             m.addProperty("price", real(market.getCurrentMarketPrice()));
@@ -506,10 +522,10 @@ public final class StockMarketWebInterface {
      * {@code getDisplayItems}, which 1.21.2+ / 26.x change in places.
      *
      * @param server the running server, or null (no keys)
-     * @return item -> position; empty when the tabs could not be built (logged once per server start)
+     * @return item -> position and first tab; empty when the tabs could not be built (logged once per server start)
      */
-    private static Map<Item, Integer> creativeOrder(@Nullable MinecraftServer server) {
-        Map<Item, Integer> order = creativeOrder;
+    private static Map<Item, CreativeSlot> creativeOrder(@Nullable MinecraftServer server) {
+        Map<Item, CreativeSlot> order = creativeOrder;
         if (order != null)
             return order;
         if (server == null)
@@ -519,15 +535,40 @@ public final class StockMarketWebInterface {
             CreativeModeTabs.tryRebuildTabContents(server.getWorldData().enabledFeatures(), false, server.registryAccess());
             int pos = 0;
             for (CreativeModeTab tab : CreativeModeTabs.allTabs())
-                if (tab.getType() == CreativeModeTab.Type.CATEGORY)
+                if (tab.getType() == CreativeModeTab.Type.CATEGORY) {
+                    String tabId = tabId(tab);
                     for (ItemStack stack : tab.getDisplayItems())
-                        order.putIfAbsent(stack.getItem(), pos++);
+                        order.putIfAbsent(stack.getItem(), new CreativeSlot(pos++, tabId));
+                }
         } catch (RuntimeException | LinkageError e) {
             order = Map.of();
             StockMarketMod.LOGGER.warn("[StockMarket Web] could not read the creative tabs, the market list is sorted by name: {}", e.toString());
         }
         creativeOrder = order;
         return order;
+    }
+
+    /** SM-405/407: an item's first place in the creative inventory: its position and that tab's registry ID. */
+    private record CreativeSlot(int position, String tab) {}
+
+    /** @return the tab's registry ID, e.g. {@code minecraft:building_blocks} ({@code "null"} for an unregistered tab) */
+    private static String tabId(CreativeModeTab tab) {
+        return String.valueOf(BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab));
+    }
+
+    /**
+     * SM-407: the heading an item's market is listed under on the web page ({@link WebMarketCategory#of} with the
+     * item's first creative tab), cached per item until {@link #stop}. Server thread (builds the creative tabs once).
+     *
+     * @param item the market's item
+     * @return its category, never null
+     */
+    public static WebMarketCategory categoryOf(Item item) {
+        Map<Item, CreativeSlot> order = creativeOrder(UtilitiesPlatform.getServer());
+        return ITEM_CATEGORIES.computeIfAbsent(item, i -> {
+            CreativeSlot slot = order.get(i);
+            return WebMarketCategory.of(i, slot == null ? null : slot.tab());
+        });
     }
 
     /** Candles of one market; close[i] = open[i+1], the newest close is the current price (as in the in-game chart). */

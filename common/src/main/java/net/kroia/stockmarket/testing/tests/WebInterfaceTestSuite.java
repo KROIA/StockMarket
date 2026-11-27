@@ -18,6 +18,7 @@ import net.kroia.stockmarket.data.table.record.MarketPriceStruct;
 import net.kroia.stockmarket.data.table.record.OrderRecordStruct;
 import net.kroia.stockmarket.minecraft.compat.StockMarketWebInterface;
 import net.kroia.stockmarket.minecraft.compat.WebIconTextures;
+import net.kroia.stockmarket.minecraft.compat.WebMarketCategory;
 import net.kroia.stockmarket.minecraft.item.StockMarketItems;
 import net.kroia.stockmarket.networking.request.ModSettingsRequest;
 import net.kroia.stockmarket.testing.HeadlessFirefox;
@@ -64,6 +65,7 @@ import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -78,7 +80,9 @@ import java.util.zip.ZipOutputStream;
  * <p>
  * SM-363 (no internet needed): texture lookup through item models in a generated pack, the download's metadata,
  * size and SHA-1 checks (against a local HTTP server), icons over HTTP, and market names with variant details.
- * SM-405: the market list's sort keys follow the creative inventory order.
+ * SM-405: the market list's sort keys follow the creative inventory order. SM-407: the category order setting is
+ * parsed leniently (game-free), vanilla items land in the expected categories, and {@code /api/markets} gives each
+ * market its category and lists the categories in the setting's order.
  * <p>
  * In headless Firefox (skipped without Firefox): SM-363, the market list's icons and variant names as shown;
  * SM-383, the chart's per-market view, also after a page reload.
@@ -141,6 +145,9 @@ public class WebInterfaceTestSuite extends TestSuite {
         addTest("download_checks_size_and_sha1", this::test_downloadChecksSizeAndSha1);
         addTest("market_names_show_variants", this::test_marketNamesShowVariants);
         addTest("markets_sorted_like_creative_tabs", this::test_marketsSortedLikeCreativeTabs);
+        addTest("category_order_parsing", this::test_categoryOrderParsing);
+        addTest("vanilla_items_categorized", this::test_vanillaItemsCategorized);
+        addTest("markets_carry_category_in_setting_order", this::test_marketsCarryCategoryInSettingOrder);
         addTest("icons_served_over_http", this::test_iconsServedOverHttp);
         addTest("chart_view_per_market_in_browser", this::test_chartViewPerMarket);
         addTest("icons_and_names_in_browser", this::test_iconsAndNamesInBrowser);
@@ -468,6 +475,124 @@ public class WebInterfaceTestSuite extends TestSuite {
         } catch (Exception e) {
             return fail("unexpected exception: " + e);
         } finally {
+            s.WEB_INTERFACE_ENABLED.set(enabledBefore);
+            s.WEB_INTERFACE_PORT.set(portBefore);
+            StockMarketWebInterface.apply(backend);
+            fixture.cleanup();
+        }
+    }
+
+    // ------------------------------------------------------------------ SM-407: categories
+
+    /**
+     * SM-407 (game-free): the order setting keeps known IDs in the given order (trimmed, any case), drops unknown and
+     * repeated ones and appends the missing ones in default order; empty or null means the default order.
+     */
+    private TestResult test_categoryOrderParsing() {
+        List<WebMarketCategory> all = List.of(WebMarketCategory.values());
+        TestResult r = assertEquals("null = default order", all, WebMarketCategory.parseOrder(null));
+        if (!r.passed()) return r;
+        r = assertEquals("empty = default order", all, WebMarketCategory.parseOrder(""));
+        if (!r.passed()) return r;
+        r = assertEquals("default round-trip", WebMarketCategory.DEFAULT_ORDER,
+                WebMarketCategory.toSetting(WebMarketCategory.parseOrder(WebMarketCategory.DEFAULT_ORDER)));
+        if (!r.passed()) return r;
+        List<WebMarketCategory> parsed = WebMarketCategory.parseOrder(" Food ,bogus,,ORES,food");
+        r = assertEquals("every category once", all.size(), parsed.size());
+        if (!r.passed()) return r;
+        r = assertEquals("given ids first, in their order", List.of(WebMarketCategory.FOOD, WebMarketCategory.ORES), parsed.subList(0, 2));
+        if (!r.passed()) return r;
+        List<WebMarketCategory> rest = new ArrayList<>(all);
+        rest.removeAll(List.of(WebMarketCategory.FOOD, WebMarketCategory.ORES));
+        return assertEquals("missing ones appended in default order", rest, parsed.subList(2, parsed.size()));
+    }
+
+    /** SM-407: vanilla items get the category the rules promise (tags, components, creative tab fallback). */
+    private TestResult test_vanillaItemsCategorized() {
+        MinecraftServer server = getServer();
+        if (server == null)
+            return skip("no server");
+        Object[][] cases = {
+                {Items.IRON_ORE, WebMarketCategory.ORES}, {Items.RAW_IRON, WebMarketCategory.ORES},
+                {Items.IRON_INGOT, WebMarketCategory.INGOTS}, {Items.DIAMOND, WebMarketCategory.INGOTS},
+                {Items.IRON_BLOCK, WebMarketCategory.STORAGE_BLOCKS},
+                {Items.OAK_PLANKS, WebMarketCategory.WOOD}, {Items.OAK_STAIRS, WebMarketCategory.WOOD},
+                {Items.STONE_BRICKS, WebMarketCategory.BUILDING_BLOCKS},
+                {Items.WHITE_WOOL, WebMarketCategory.COLORED_BLOCKS},
+                {Items.WHEAT_SEEDS, WebMarketCategory.FARMING},
+                {Items.BREAD, WebMarketCategory.FOOD},
+                {Items.POTION, WebMarketCategory.POTIONS},
+                {Items.ENCHANTED_BOOK, WebMarketCategory.ENCHANTMENTS},
+                {Items.IRON_PICKAXE, WebMarketCategory.TOOLS},
+                {Items.IRON_SWORD, WebMarketCategory.COMBAT}, {Items.IRON_CHESTPLATE, WebMarketCategory.COMBAT},
+                {Items.REPEATER, WebMarketCategory.REDSTONE},
+        };
+        try {
+            // categoryOf builds the creative tabs, so it runs on the server thread
+            List<WebMarketCategory> got = server.submit(() -> {
+                List<WebMarketCategory> l = new ArrayList<>();
+                for (Object[] c : cases)
+                    l.add(StockMarketWebInterface.categoryOf((Item) c[0]));
+                return l;
+            }).get(WAIT_MS, TimeUnit.MILLISECONDS);
+            for (int i = 0; i < cases.length; i++) {
+                TestResult r = assertEquals(cases[i][0] + " category", cases[i][1], got.get(i));
+                if (!r.passed()) return r;
+            }
+            return pass(cases.length + " vanilla items categorized");
+        } catch (Exception e) {
+            return fail("unexpected exception: " + e);
+        }
+    }
+
+    /**
+     * SM-407: {@code /api/markets} lists every category once, with a name, in the order of the setting (parsed per
+     * request, so a raw value with an unknown and a repeated ID works too), and gives each market its category
+     * ({@code itemCategory}; {@code category} still tells items from company shares).
+     */
+    private TestResult test_marketsCarryCategoryInSettingOrder() {
+        if (!isMaster())
+            return skip("master only");
+        StockMarketModSettings.Integrations s = backend.SERVER_SETTINGS.INTEGRATIONS;
+        boolean enabledBefore = Boolean.TRUE.equals(s.WEB_INTERFACE_ENABLED.get());
+        int portBefore = s.WEB_INTERFACE_PORT.get();
+        String orderBefore = s.WEB_INTERFACE_CATEGORY_ORDER.get();
+        TestFixture fixture = new TestFixture("WebCategory");
+        fixture.setBackend(backend);
+        try {
+            int ingot = fixture.createMarket("cat_ingot", new ItemStack(Items.IRON_INGOT)).getItemID().getShort();
+            int bread = fixture.createMarket("cat_bread", new ItemStack(Items.BREAD)).getItemID().getShort();
+            String raw = "food,bogus,ingots,food";
+            s.WEB_INTERFACE_CATEGORY_ORDER.set(raw);
+            int port = freePort();
+            s.WEB_INTERFACE_ENABLED.set(true);
+            s.WEB_INTERFACE_PORT.set(port);
+            StockMarketWebInterface.apply(backend);
+            HttpResponse<String> response = get(port, "/api/markets");
+            TestResult r = assertEquals("markets status", 200, response.statusCode());
+            if (!r.passed()) return r;
+            JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
+            List<String> ids = new ArrayList<>();
+            for (JsonElement e : body.getAsJsonArray("categories")) {
+                JsonObject c = e.getAsJsonObject();
+                r = assertTrue("category " + c + " has a name", !c.get("name").getAsString().isBlank());
+                if (!r.passed()) return r;
+                ids.add(c.get("id").getAsString());
+            }
+            r = assertEquals("categories in setting order", WebMarketCategory.toSetting(WebMarketCategory.parseOrder(raw)), String.join(",", ids));
+            if (!r.passed()) return r;
+            Map<Integer, String> category = new HashMap<>();
+            for (JsonElement e : body.getAsJsonArray("markets")) {
+                JsonObject m = e.getAsJsonObject();
+                category.put(m.get("id").getAsInt(), m.has("itemCategory") ? m.get("itemCategory").getAsString() : null);
+            }
+            r = assertEquals("iron ingot market category", "ingots", category.get(ingot));
+            if (!r.passed()) return r;
+            return assertEquals("bread market category", "food", category.get(bread));
+        } catch (Exception e) {
+            return fail("unexpected exception: " + e);
+        } finally {
+            s.WEB_INTERFACE_CATEGORY_ORDER.set(orderBefore);
             s.WEB_INTERFACE_ENABLED.set(enabledBefore);
             s.WEB_INTERFACE_PORT.set(portBefore);
             StockMarketWebInterface.apply(backend);
