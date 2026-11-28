@@ -23,6 +23,7 @@ import net.kroia.modutilities.setting.SettingsGroup;
 import net.kroia.modutilities.setting.SettingsStore;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModSettings;
+import net.kroia.stockmarket.minecraft.compat.WebMarketCategory;
 import net.kroia.stockmarket.networking.request.ModSettingsRequest;
 import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsDialogScreen;
 import net.kroia.stockmarket.screen.uiElements.ApplyButton;
@@ -351,6 +352,10 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         SettingRow download = new SettingRow(group, group.WEB_INTERFACE_DOWNLOAD_TEXTURES);
         editorValues.add(download::editorValue);
         web.addChild(download);
+        // SM-407: read on every web request, so not restart-required.
+        CategoryOrderEditor categoryOrder = new CategoryOrderEditor(group, group.WEB_INTERFACE_CATEGORY_ORDER);
+        editorValues.add(categoryOrder::editorValue);
+        web.addChild(categoryOrder);
     }
 
     /**
@@ -621,6 +626,85 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 restartMarker.setBounds(padding + w - markerW, padding / 2, markerW, ELEMENT_HEIGHT);
             if (applyAllButton != null)
                 applyAllButton.setBounds(padding + w - markerW, padding / 2, markerW, ELEMENT_HEIGHT);
+        }
+    }
+
+    /**
+     * SM-407: editor of the web interface's category order: the setting's label on the left, one row per category on
+     * the right with its name and ▲/▼ buttons that swap it with its neighbour. Edits a local list; the binding writes
+     * it to the setting as comma-separated IDs.
+     */
+    private final class CategoryOrderEditor extends StockMarketGuiElement {
+        private final Label nameLabel;
+        private final Label[] names = new Label[WebMarketCategory.values().length];
+        private final Button[] upButtons = new Button[names.length];
+        private final Button[] downButtons = new Button[names.length];
+        private List<WebMarketCategory> order = WebMarketCategory.parseOrder(null);
+
+        CategoryOrderEditor(SettingsGroup group, Setting<String> setting) {
+            setEnableBackground(false);
+            setHeight(names.length * (ELEMENT_HEIGHT + spacing) + padding);
+            String tooltip = Texts.settingTooltip(group.getName(), setting.getName()).getString();
+            nameLabel = new Label(Texts.setting(group.getName(), setting.getName()).getString());
+            nameLabel.setAlignment(Label.Alignment.LEFT);
+            nameLabel.setHoverTooltipSupplier(() -> tooltip);
+            nameLabel.setHoverTooltipFontScale(hoverToolTipFontSize);
+            addChild(nameLabel);
+            for (int i = 0; i < names.length; i++) {
+                int row = i;
+                names[i] = new Label("");
+                names[i].setAlignment(Label.Alignment.LEFT);
+                upButtons[i] = new Button("▲", () -> swap(row, row - 1));
+                downButtons[i] = new Button("▼", () -> swap(row, row + 1));
+                addChild(names[i]);
+                addChild(upButtons[i]);
+                addChild(downButtons[i]);
+            }
+            bindings.add(new FieldBinding() {
+                @Override public void loadFromSetting() {
+                    order = WebMarketCategory.parseOrder(setting.get());
+                    refreshNames();
+                }
+                @Override public void storeToSetting() {
+                    setting.set(WebMarketCategory.toSetting(order));
+                }
+            });
+            refreshNames();
+        }
+
+        /** @return the order shown, as the setting value (for the unsaved-changes check) */
+        Object editorValue() {
+            return WebMarketCategory.toSetting(order);
+        }
+
+        private void swap(int a, int b) {
+            if (b < 0 || b >= order.size())
+                return;
+            order.set(a, order.set(b, order.get(a)));
+            refreshNames();
+        }
+
+        private void refreshNames() {
+            for (int i = 0; i < names.length; i++)
+                names[i].setText(order.get(i).displayName());
+        }
+
+        @Override
+        protected void render() {}
+
+        @Override
+        protected void layoutChanged() {
+            int w = getWidth() - 2 * padding;
+            int labelW = (int) (w * 0.45);
+            int editorX = padding + labelW + spacing;
+            int buttonW = ELEMENT_HEIGHT;
+            nameLabel.setBounds(padding, padding / 2, labelW, ELEMENT_HEIGHT);
+            for (int i = 0; i < names.length; i++) {
+                int y = padding / 2 + i * (ELEMENT_HEIGHT + spacing);
+                downButtons[i].setBounds(padding + w - buttonW, y, buttonW, ELEMENT_HEIGHT);
+                upButtons[i].setBounds(downButtons[i].getLeft() - spacing - buttonW, y, buttonW, ELEMENT_HEIGHT);
+                names[i].setBounds(editorX, y, upButtons[i].getLeft() - spacing - editorX, ELEMENT_HEIGHT);
+            }
         }
     }
 
