@@ -2,6 +2,7 @@ package net.kroia.stockmarket.pluginsystem.plugins.screen;
 
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.VerticalListView;
@@ -15,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Small modal dialog screen for the news admin UI (T-085): a title, a scrollable list
@@ -30,7 +32,9 @@ import java.util.List;
  * <ul>
  *   <li>long admin-operation results that would overflow the one-line status label
  *       (e.g. multi-event Stop-all outcomes) — {@link #okDialog},</li>
- *   <li>the trigger-despite-cooldown confirmation — {@link #confirmDialog}.</li>
+ *   <li>the trigger-despite-cooldown confirmation — {@link #confirmDialog},</li>
+ *   <li>confirmations with one extra option checkbox (SM-411 stack reset) —
+ *       {@link #confirmDialogWithOption}.</li>
  * </ul>
  */
 public class NewsDialogScreen extends StockMarketGuiScreen {
@@ -51,6 +55,8 @@ public class NewsDialogScreen extends StockMarketGuiScreen {
     private final VerticalListView linesList = new VerticalListView();
     private final Button primaryButton;
     private final @Nullable Button cancelButton;
+    /** SM-411: optional option checkbox above the buttons (null for plain dialogs). */
+    private final @Nullable CheckBox optionCheckBox;
     /** Runs after the dialog closed when the primary (OK/Confirm) button was pressed. */
     private final @Nullable Runnable onConfirm;
     /** The unwrapped body lines; wrapped to the panel width in {@link #updateLayout}. */
@@ -65,7 +71,7 @@ public class NewsDialogScreen extends StockMarketGuiScreen {
      * @return the dialog screen, ready for {@code GuiScreen.setScreen}
      */
     public static NewsDialogScreen okDialog(Screen parent, Component title, List<String> lines) {
-        return new NewsDialogScreen(parent, title, lines, Texts.OK, null);
+        return new NewsDialogScreen(parent, title, lines, Texts.OK, null, null);
     }
 
     /**
@@ -80,13 +86,37 @@ public class NewsDialogScreen extends StockMarketGuiScreen {
      */
     public static NewsDialogScreen confirmDialog(Screen parent, Component title, List<String> lines,
                                                  Component confirmLabel, Runnable onConfirm) {
-        return new NewsDialogScreen(parent, title, lines, confirmLabel, onConfirm);
+        return new NewsDialogScreen(parent, title, lines, confirmLabel, onConfirm, null);
+    }
+
+    /**
+     * SM-411: a confirmation dialog with one option checkbox above Confirm/Cancel.
+     *
+     * @param parent         the screen to return to on close/cancel
+     * @param title          the dialog title
+     * @param lines          the body lines (the question / context)
+     * @param confirmLabel   the label of the confirm button
+     * @param optionLabel    the label of the option checkbox
+     * @param defaultChecked the initial state of the checkbox
+     * @param onConfirm      runs after the dialog closed when the user confirmed, with the
+     *                       checkbox state
+     * @return the dialog screen, ready for {@code GuiScreen.setScreen}
+     */
+    public static NewsDialogScreen confirmDialogWithOption(Screen parent, Component title, List<String> lines,
+                                                           Component confirmLabel, Component optionLabel,
+                                                           boolean defaultChecked, Consumer<Boolean> onConfirm) {
+        CheckBox option = new CheckBox(optionLabel.getString());
+        option.setChecked(defaultChecked);
+        return new NewsDialogScreen(parent, title, lines, confirmLabel,
+                () -> onConfirm.accept(option.isChecked()), option);
     }
 
     private NewsDialogScreen(Screen parent, Component title, List<String> lines,
-                             Component primaryLabel, @Nullable Runnable onConfirm) {
+                             Component primaryLabel, @Nullable Runnable onConfirm,
+                             @Nullable CheckBox optionCheckBox) {
         super(title, parent);
         this.onConfirm = onConfirm;
+        this.optionCheckBox = optionCheckBox;
         this.rawLines = new ArrayList<>(lines);
 
         titleLabel = new Label(title.getString());
@@ -103,6 +133,9 @@ public class NewsDialogScreen extends StockMarketGuiScreen {
         panel.addChild(primaryButton);
         if (cancelButton != null) {
             panel.addChild(cancelButton);
+        }
+        if (optionCheckBox != null) {
+            panel.addChild(optionCheckBox);
         }
         addElement(panel);
     }
@@ -142,14 +175,18 @@ public class NewsDialogScreen extends StockMarketGuiScreen {
             }
         }
 
+        int optionH = optionCheckBox != null ? eh + s : 0;
         int maxPanelH = Math.max(100, h - 2 * p);
-        int panelH = Math.min(eh + s + contentH + s + eh + 3 * p, maxPanelH);
+        int panelH = Math.min(eh + s + contentH + s + optionH + eh + 3 * p, maxPanelH);
         panel.setBounds((w - panelW) / 2, (h - panelH) / 2, panelW, panelH);
 
         titleLabel.setBounds(p, p, panelW - 2 * p, eh);
         int buttonsY = panelH - p - eh;
+        if (optionCheckBox != null) {
+            optionCheckBox.setBounds(p, buttonsY - optionH, panelW - 2 * p, eh);
+        }
         linesList.setBounds(p, titleLabel.getBottom() + s,
-                panelW - 2 * p, buttonsY - s - titleLabel.getBottom() - s);
+                panelW - 2 * p, buttonsY - optionH - s - titleLabel.getBottom() - s);
         if (cancelButton != null) {
             int halfW = (panelW - 2 * p - s) / 2;
             primaryButton.setBounds(p, buttonsY, halfW, eh);
