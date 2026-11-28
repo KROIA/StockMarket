@@ -128,7 +128,7 @@ public class NewsChainsTestSuite extends TestSuite {
         addTest("stack_reset_drops_running_counterpart", this::test_stackReset_dropsRunningCounterpart);
         addTest("stack_reset_already_closed_market", this::test_stackReset_alreadyClosedMarket);
         addTest("stack_reset_auto_reopen_settle_and_cap", this::test_stackReset_autoReopenSettleAndCap);
-        addTest("stack_reset_no_reopen_if_reason_changed", this::test_stackReset_noReopenIfReasonChanged);
+        addTest("stack_reset_no_reopen_after_admin_reopen", this::test_stackReset_noReopenAfterAdminReopen);
         addTest("stack_reset_pending_reopen_survives_save_load", this::test_stackReset_pendingReopenSurvivesSaveLoad);
     }
 
@@ -1487,8 +1487,7 @@ public class NewsChainsTestSuite extends TestSuite {
             if (!r.passed()) return r;
             r = assertEquals("normal price kept for the last stack", 100.0, registry.getNormalPrice(M1));
             if (!r.passed()) return r;
-            r = assertEquals("market closed with the stack-reset reason",
-                    NewsPlugin.STACK_RESET_CLOSE_REASON, plugin.closedMarkets.get(M1));
+            r = assertEquals("market closed without a reason", "", plugin.closedMarkets.get(M1));
             if (!r.passed()) return r;
             r = assertTrue("no reopen scheduled without the option",
                     registry.getPendingStackResetReopen(M1) == null);
@@ -1637,8 +1636,11 @@ public class NewsChainsTestSuite extends TestSuite {
         }
     }
 
-    /** No auto-reopen when someone changed the close reason; the pending entry is dropped. */
-    private TestResult test_stackReset_noReopenIfReasonChanged() {
+    /**
+     * An admin reopen (market open on a tick) drops the pending entry; a later re-close is
+     * never reopened by the stack reset.
+     */
+    private TestResult test_stackReset_noReopenAfterAdminReopen() {
         Path dir = null;
         try {
             dir = createTempDir();
@@ -1648,11 +1650,13 @@ public class NewsChainsTestSuite extends TestSuite {
             TestResult r = stack(plugin, PERM, 3, mkts);
             if (!r.passed()) return r;
             plugin.resetStackedShifts(true);
-            plugin.closedMarkets.put(M1, "some.other.reason");
-            plugin.advanceTime(NewsPlugin.STACK_RESET_MAX_CLOSED_MS + 1_000L, mkts);
-            r = assertEquals("still closed with the other reason", "some.other.reason", plugin.closedMarkets.get(M1));
+            plugin.closedMarkets.remove(M1); // admin reopens
+            plugin.advanceTime(1_000L, mkts);
+            r = assertTrue("pending entry dropped", registry.getPendingStackResetReopen(M1) == null);
             if (!r.passed()) return r;
-            return assertTrue("pending entry dropped", registry.getPendingStackResetReopen(M1) == null);
+            plugin.closedMarkets.put(M1, ""); // admin re-closes, no reason
+            plugin.advanceTime(NewsPlugin.STACK_RESET_MAX_CLOSED_MS + 1_000L, mkts);
+            return assertEquals("re-closed market stays closed", "", plugin.closedMarkets.get(M1));
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {

@@ -250,7 +250,7 @@ public class NewsPluginTestSuite extends TestSuite {
         final Map<ItemID, String> closedMarkets = new HashMap<>();
 
         @Override protected void closeMarketForStackReset(ItemID marketID) {
-            closedMarkets.put(marketID, STACK_RESET_CLOSE_REASON);
+            closedMarkets.put(marketID, "");
         }
         @Override protected void reopenMarketForStackReset(ItemID marketID) { closedMarkets.remove(marketID); }
         @Override protected boolean isMarketOpenForStackReset(ItemID marketID) {

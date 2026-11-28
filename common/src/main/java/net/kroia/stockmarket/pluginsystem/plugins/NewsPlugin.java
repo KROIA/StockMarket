@@ -2500,8 +2500,6 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
 
     /** SM-411: a counted permanent event stacked at least this often on a market gets reset. */
     public static final int STACK_RESET_MIN_STACKS = 3;
-    /** SM-411: translation key of the close reason shown in the maintenance banner. */
-    public static final String STACK_RESET_CLOSE_REASON = "gui.stockmarket.news_plugin.stack_reset_close_reason";
     // ponytail: settle rule as constants; make them settings if admins ask for other values.
     /** SM-411: running time a reset market stays closed at least before it may reopen. */
     public static final long STACK_RESET_MIN_CLOSED_MS = 60_000L;
@@ -2579,8 +2577,11 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
      * SM-411: ticks the scheduled reopens of reset markets down by the running time and reopens
      * a market once it was closed {@link #STACK_RESET_MIN_CLOSED_MS} and its price is within
      * {@link #STACK_RESET_SETTLE_LOG_TOLERANCE} of its target, or at the
-     * {@link #STACK_RESET_MAX_CLOSED_MS} cap. An entry is dropped without reopening when the
-     * market's close reason is no longer ours (an admin reopened or re-closed it).
+     * {@link #STACK_RESET_MAX_CLOSED_MS} cap. The reset closes without a reason (default
+     * maintenance banner), so a market counts as closed by us while it has a pending entry and
+     * is still closed. An admin reopen is detected by the market being open on the next tick;
+     * the entry is then dropped and the market is never touched again, even if re-closed later.
+     * A close reason on the market (an admin re-closed it with one) drops the entry too.
      *
      * @param elapsedMs running time since the last tick
      * @param markets   the subscribed markets; entries of absent markets wait
@@ -2598,7 +2599,7 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
             ItemID marketID = entry.getKey();
             IPluginMarket market = byId.get(marketID);
             if (market == null) continue;
-            if (!STACK_RESET_CLOSE_REASON.equals(closeReasonForStackReset(marketID))) {
+            if (isMarketOpenForStackReset(marketID) || closeReasonForStackReset(marketID) != null) {
                 iterator.remove();
                 continue;
             }
@@ -2626,13 +2627,14 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
     }
 
     /**
-     * SM-411 seam: closes a market with the stack-reset reason. Protected so tests can stub it.
+     * SM-411 seam: closes a market without a reason (default maintenance banner). Protected so
+     * tests can stub it.
      *
      * @param marketID the market to close
      */
     protected void closeMarketForStackReset(ItemID marketID) {
         IStockMarketIntegration integration = StockMarketMod.getAPI().getIntegration();
-        if (integration != null) integration.setMarketOpen(marketID, false, STACK_RESET_CLOSE_REASON);
+        if (integration != null) integration.setMarketOpen(marketID, false);
     }
 
     /**
