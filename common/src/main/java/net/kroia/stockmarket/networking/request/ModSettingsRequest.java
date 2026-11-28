@@ -7,6 +7,7 @@ import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.modutilities.setting.SettingsStore;
 import net.kroia.stockmarket.StockMarketModSettings;
 import net.kroia.stockmarket.minecraft.compat.StockMarketWebInterface;
+import net.kroia.stockmarket.minecraft.compat.WebMarketCategory;
 import net.kroia.stockmarket.networking.NetworkGate;
 import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.kroia.stockmarket.util.StockMarketGenericRequest;
@@ -393,6 +394,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         //   - WEB_INTERFACE_DOWNLOAD_TEXTURES (SM-363, on by default since SM-404): read by the same apply() (starts
         //     the client jar download on a dedicated master); slaves never run the web interface, so no
         //     propagation needed.
+        //   - WEB_INTERFACE_CATEGORY_ORDER (SM-407): read on every /api/markets request of the master's web
+        //     interface; slaves never run it, so no propagation needed.
         StockMarketWebInterface.apply(BACKEND_INSTANCES);
         if (Boolean.TRUE.equals(settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get()) && StockMarketWebInterface.getRunningPort() == -1) {
             String msg = "saved, but the web interface could not start (see server log)";
@@ -448,6 +451,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
      *       NaN/Infinite values fall back to the setting's default</li>
      *   <li>{@code Integrations.WEB_INTERFACE_PORT}: null = default (range and conflicts are checked in the SET
      *       path by {@code StockMarketWebInterface.checkPort})</li>
+     *   <li>{@code Integrations.WEB_INTERFACE_CATEGORY_ORDER}: normalized to every category ID once
+     *       ({@code WebMarketCategory.parseOrder}); null = default order</li>
      * </ul>
      * Static and side-effect free apart from the settings object itself, so the
      * in-game test suite can verify the bounds without a running request.
@@ -522,6 +527,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.set(false);
         if (settings.INTEGRATIONS.WEB_INTERFACE_DOWNLOAD_TEXTURES.get() == null)
             settings.INTEGRATIONS.WEB_INTERFACE_DOWNLOAD_TEXTURES.set(settings.INTEGRATIONS.WEB_INTERFACE_DOWNLOAD_TEXTURES.getDefaultValue());
+        settings.INTEGRATIONS.WEB_INTERFACE_CATEGORY_ORDER.set(WebMarketCategory.toSetting(
+                WebMarketCategory.parseOrder(settings.INTEGRATIONS.WEB_INTERFACE_CATEGORY_ORDER.get())));
     }
 
     /** Clamps a Float setting value into [min, max]; null, NaN and Infinite fall back to {@code fallback}. */
