@@ -120,6 +120,16 @@ public class NewsChainsTestSuite extends TestSuite {
         addTest("migration_counts_unreverted_firings", this::test_migration_countsUnrevertedFirings);
         addTest("permanent_without_counterpart_fires_once", this::test_permanentWithoutCounterpart_firesOnce);
         addTest("shipped_permanent_events_have_counterparts", this::test_shippedPermanentEvents_haveCounterparts);
+
+        // SM-411: "Reset stacked news" admin action
+        addTest("stack_reset_two_stacks_untouched", this::test_stackReset_twoStacksUntouched);
+        addTest("stack_reset_three_stacks_keep_one", this::test_stackReset_threeStacksKeepOne);
+        addTest("stack_reset_mixed_events_only_stacked_one", this::test_stackReset_mixedEventsOnlyStackedOne);
+        addTest("stack_reset_drops_running_counterpart", this::test_stackReset_dropsRunningCounterpart);
+        addTest("stack_reset_already_closed_market", this::test_stackReset_alreadyClosedMarket);
+        addTest("stack_reset_auto_reopen_settle_and_cap", this::test_stackReset_autoReopenSettleAndCap);
+        addTest("stack_reset_no_reopen_if_reason_changed", this::test_stackReset_noReopenIfReasonChanged);
+        addTest("stack_reset_pending_reopen_survives_save_load", this::test_stackReset_pendingReopenSurvivesSaveLoad);
     }
 
     // ========================================================================
@@ -1401,6 +1411,282 @@ public class NewsChainsTestSuite extends TestSuite {
                     library.getDefinition("luxury_tax_repealed").getUndoesEventId());
             if (!r.passed()) return r;
             return assertEquals("11 shipped permanent events", 11, permanent);
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    // ========================================================================
+    // SM-411: "Reset stacked news" admin action
+    // ========================================================================
+
+    private static final String PERM_B = "perm_event_b";
+
+    /** Fires {@code eventId} {@code times} times on M1 (admin trigger, so the counter gate is bypassed). */
+    private TestResult stack(NewsPluginTestSuite.TestNewsPlugin plugin, String eventId, int times,
+                             List<MarketInterface> mkts) {
+        for (int i = 0; i < times; i++) {
+            TestResult r = fireAndBake(plugin, eventId, mkts);
+            if (!r.passed()) return r;
+        }
+        return pass("stacked");
+    }
+
+    /** Two stacks are below the threshold: nothing is reverted or closed. */
+    private TestResult test_stackReset_twoStacksUntouched() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var market = new NewsPluginTestSuite.TestMarket(M1, 100);
+            var mkts = markets(market);
+            TestResult r = stack(plugin, PERM, 2, mkts);
+            if (!r.passed()) return r;
+            double before = market.defaultPrice;
+            r = assertTrue("nothing reset", plugin.resetStackedShifts(true).isEmpty());
+            if (!r.passed()) return r;
+            r = assertEquals("count stays 2", 2, registry.shiftCount(PERM, M1));
+            if (!r.passed()) return r;
+            r = assertEquals("default price unchanged", before, market.defaultPrice);
+            if (!r.passed()) return r;
+            return assertTrue("market stays open", plugin.closedMarkets.isEmpty());
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /**
+     * Three stacks drop to one; the default price equals two sequential reversal steps; the
+     * market is closed with the stack-reset reason; the counterpart timer is re-armed.
+     */
+    private TestResult test_stackReset_threeStacksKeepOne() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var market = new NewsPluginTestSuite.TestMarket(M1, 100);
+            var mkts = markets(market);
+            TestResult r = stack(plugin, PERM, 3, mkts);
+            if (!r.passed()) return r;
+            double expected = NewsPlugin.reversalTarget(market.defaultPrice, 100.0, 3);
+            expected = NewsPlugin.reversalTarget(expected, 100.0, 2);
+            plugin.epochMs = 5_000_000L;
+            List<String> report = plugin.resetStackedShifts(false);
+            r = assertEquals("one report line", 1, report.size());
+            if (!r.passed()) return r;
+            r = assertEquals("one stack kept", 1, registry.shiftCount(PERM, M1));
+            if (!r.passed()) return r;
+            r = assertTrue("default price after two reversal steps: expected " + expected + ", got "
+                    + market.defaultPrice, Math.abs(market.defaultPrice - expected) < 1e-9);
+            if (!r.passed()) return r;
+            r = assertEquals("normal price kept for the last stack", 100.0, registry.getNormalPrice(M1));
+            if (!r.passed()) return r;
+            r = assertEquals("market closed with the stack-reset reason",
+                    NewsPlugin.STACK_RESET_CLOSE_REASON, plugin.closedMarkets.get(M1));
+            if (!r.passed()) return r;
+            r = assertTrue("no reopen scheduled without the option",
+                    registry.getPendingStackResetReopen(M1) == null);
+            if (!r.passed()) return r;
+            return assertEquals("counterpart timer re-armed with the repeat delay", 5_000_000L + 50_000L,
+                    registry.getUndoEligibleAtMs(PERM));
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /** A x3 and B x1 on the same market: only A's two extra stacks are reverted, B is untouched. */
+    private TestResult test_stackReset_mixedEventsOnlyStackedOne() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson(),
+                    permanentEventJson(PERM_B));
+            var market = new NewsPluginTestSuite.TestMarket(M1, 100);
+            var mkts = markets(market);
+            TestResult r = stack(plugin, PERM, 3, mkts);
+            if (!r.passed()) return r;
+            r = stack(plugin, PERM_B, 1, mkts);
+            if (!r.passed()) return r;
+            double expected = NewsPlugin.reversalTarget(market.defaultPrice, 100.0, 4);
+            expected = NewsPlugin.reversalTarget(expected, 100.0, 3);
+            r = assertEquals("one report line (A only)", 1, plugin.resetStackedShifts(false).size());
+            if (!r.passed()) return r;
+            r = assertTrue("A at 1, B at 1",
+                    registry.shiftCount(PERM, M1) == 1 && registry.shiftCount(PERM_B, M1) == 1);
+            if (!r.passed()) return r;
+            return assertTrue("only A's share reverted: expected " + expected + ", got " + market.defaultPrice,
+                    Math.abs(market.defaultPrice - expected) < 1e-9);
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /** A running counterpart loses the reset market and does not revert the kept stack. */
+    private TestResult test_stackReset_dropsRunningCounterpart() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var market = new NewsPluginTestSuite.TestMarket(M1, 100);
+            var mkts = markets(market);
+            TestResult r = stack(plugin, PERM, 3, mkts);
+            if (!r.passed()) return r;
+            r = assertNotNull("counterpart activates",
+                    plugin.activate(plugin.getLibrary().getDefinition(UNDO), NewsPluginTestSuite.weights(M1, 1.0f)));
+            if (!r.passed()) return r;
+            plugin.advanceTime(1_000L, mkts);
+            plugin.resetStackedShifts(false);
+            r = assertFalse("counterpart without markets is retired", plugin.isEventActive(UNDO));
+            if (!r.passed()) return r;
+            double after = market.defaultPrice;
+            plugin.advanceTime(BAKE_ADVANCE_MS, mkts);
+            r = assertEquals("kept stack not reverted", 1, registry.shiftCount(PERM, M1));
+            if (!r.passed()) return r;
+            return assertEquals("nothing re-baked", after, market.defaultPrice);
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /** An already closed market is reverted but not closed again and gets no reopen. */
+    private TestResult test_stackReset_alreadyClosedMarket() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var mkts = markets(new NewsPluginTestSuite.TestMarket(M1, 100));
+            TestResult r = stack(plugin, PERM, 3, mkts);
+            if (!r.passed()) return r;
+            plugin.closedMarkets.put(M1, ""); // closed by an admin, no reason
+            plugin.resetStackedShifts(true);
+            r = assertEquals("reverted to one stack", 1, registry.shiftCount(PERM, M1));
+            if (!r.passed()) return r;
+            r = assertEquals("close reason untouched", "", plugin.closedMarkets.get(M1));
+            if (!r.passed()) return r;
+            return assertTrue("no reopen scheduled", registry.getPendingStackResetReopen(M1) == null);
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /**
+     * Auto-reopen: waits while the price is off target, reopens within tolerance after 60 s;
+     * a second market reopens at the 10-min cap without settling.
+     */
+    private TestResult test_stackReset_autoReopenSettleAndCap() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var m1 = new NewsPluginTestSuite.TestMarket(M1, 100);
+            var m2 = new NewsPluginTestSuite.TestMarket(M2, 100);
+            var mkts = markets(m1, m2);
+            Map<ItemID, Float> both = new LinkedHashMap<>();
+            both.put(M1, 1.0f);
+            both.put(M2, 1.0f);
+            for (int i = 0; i < 3; i++) {
+                if (plugin.activate(plugin.getLibrary().getDefinition(PERM), both) == null) return fail("no activation");
+                plugin.advanceTime(BAKE_ADVANCE_MS, mkts);
+            }
+            TestResult r = assertTrue("both stacked 3x",
+                    registry.shiftCount(PERM, M1) == 3 && registry.shiftCount(PERM, M2) == 3);
+            if (!r.passed()) return r;
+            plugin.resetStackedShifts(true);
+            r = assertEquals("reopen scheduled with the 10-min cap", NewsPlugin.STACK_RESET_MAX_CLOSED_MS,
+                    registry.getPendingStackResetReopen(M1));
+            if (!r.passed()) return r;
+            m1.price = m1.targetPrice * 1.5;
+            m2.price = m2.targetPrice * 1.5;
+            plugin.advanceTime(70_000L, mkts);
+            r = assertTrue("off target: both stay closed after 70 s",
+                    plugin.closedMarkets.containsKey(M1) && plugin.closedMarkets.containsKey(M2));
+            if (!r.passed()) return r;
+            m1.price = m1.targetPrice * 1.01;
+            plugin.advanceTime(1_000L, mkts);
+            r = assertTrue("M1 within tolerance after 60 s reopens", !plugin.closedMarkets.containsKey(M1)
+                    && registry.getPendingStackResetReopen(M1) == null);
+            if (!r.passed()) return r;
+            plugin.advanceTime(NewsPlugin.STACK_RESET_MAX_CLOSED_MS - 72_000L, mkts);
+            r = assertTrue("M2 still closed just before the cap", plugin.closedMarkets.containsKey(M2));
+            if (!r.passed()) return r;
+            plugin.advanceTime(1_000L, mkts);
+            return assertTrue("M2 reopens at the cap", !plugin.closedMarkets.containsKey(M2)
+                    && registry.getPendingStackResetReopen(M2) == null);
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /** No auto-reopen when someone changed the close reason; the pending entry is dropped. */
+    private TestResult test_stackReset_noReopenIfReasonChanged() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var mkts = markets(new NewsPluginTestSuite.TestMarket(M1, 100));
+            TestResult r = stack(plugin, PERM, 3, mkts);
+            if (!r.passed()) return r;
+            plugin.resetStackedShifts(true);
+            plugin.closedMarkets.put(M1, "some.other.reason");
+            plugin.advanceTime(NewsPlugin.STACK_RESET_MAX_CLOSED_MS + 1_000L, mkts);
+            r = assertEquals("still closed with the other reason", "some.other.reason", plugin.closedMarkets.get(M1));
+            if (!r.passed()) return r;
+            return assertTrue("pending entry dropped", registry.getPendingStackResetReopen(M1) == null);
+        } catch (IOException e) {
+            return fail("setup failed: " + e);
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    /** A scheduled reopen (with its remaining time) survives a registry save/load; clearAll drops it. */
+    private TestResult test_stackReset_pendingReopenSurvivesSaveLoad() {
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            NewsWorldRegistry registry = new NewsWorldRegistry();
+            var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
+            var market = new NewsPluginTestSuite.TestMarket(M1, 100);
+            var mkts = markets(market);
+            TestResult r = stack(plugin, PERM, 3, mkts);
+            if (!r.passed()) return r;
+            plugin.resetStackedShifts(true);
+            market.price = market.targetPrice * 2; // off target
+            plugin.advanceTime(10_000L, mkts);
+            CompoundTag saved = new CompoundTag();
+            registry.save(saved);
+            NewsWorldRegistry reloaded = new NewsWorldRegistry();
+            reloaded.load(saved);
+            r = assertEquals("remaining time survives save/load", NewsPlugin.STACK_RESET_MAX_CLOSED_MS - 10_000L,
+                    reloaded.getPendingStackResetReopen(M1));
+            if (!r.passed()) return r;
+            NewsWorldRegistry old = new NewsWorldRegistry();
+            old.load(new CompoundTag());
+            r = assertTrue("a file without the key loads empty", old.pendingStackResetReopens().isEmpty());
+            if (!r.passed()) return r;
+            reloaded.clearAll();
+            return assertTrue("clearAll drops it", reloaded.getPendingStackResetReopen(M1) == null);
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {
