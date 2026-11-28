@@ -95,6 +95,9 @@ import java.util.concurrent.CompletableFuture;
  *       ({@code eventId = "all"}), one event's fire record, or one custom key
  *       ({@code market = }{@value #REGISTRY_CLEAR_KEY_MODE}). Audited like TRIGGER
  *       when something was actually cleared.</li>
+ *   <li>{@link Op#RESET_STACKED_SHIFTS} — SM-411: reverts news events stacked 3+ times on a
+ *       market down to one stack (markets closed meanwhile, optional auto-reopen). Audited
+ *       when something was reset.</li>
  * </ul>
  * <p>
  * <b>Structured GUI payload:</b> every successful response additionally carries
@@ -228,7 +231,15 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
          * when something was actually cleared. Appended at the enum end — wire
          * ordinal 11 (see the append-only caveat above).
          */
-        REGISTRY_CLEAR;
+        REGISTRY_CLEAR,
+        /**
+         * SM-411 "Reset stacked news" ({@link NewsPlugin#resetStackedShifts}): every counted
+         * permanent event stacked 3+ times on a market is reverted at once down to one stack,
+         * its markets are closed meanwhile; {@link InputData#enabled()} = reopen them
+         * automatically once settled. Audited when something was reset. Appended at the enum
+         * end — wire ordinal 12 (see the append-only caveat above).
+         */
+        RESET_STACKED_SHIFTS;
 
         /** Wire codec: encoded as the ordinal byte (same shape as ModSettingsRequest.Action). */
         public static final StreamCodec<RegistryFriendlyByteBuf, Op> STREAM_CODEC =
@@ -875,6 +886,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
             case SKIP_PHASE -> handleSkipPhase(plugin, input, actor);
             case REGISTRY_LIST -> handleRegistryList(plugin);
             case REGISTRY_CLEAR -> handleRegistryClear(plugin, input, actor);
+            case RESET_STACKED_SHIFTS -> handleResetStackedShifts(plugin, input, actor);
         };
         return CompletableFuture.completedFuture(result);
     }
@@ -1318,6 +1330,29 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
             info(audit);
         }
         return success(plugin, result.message(), List.of());
+    }
+
+    /**
+     * RESET_STACKED_SHIFTS (SM-411): runs {@link NewsPlugin#resetStackedShifts} and returns its
+     * report lines; only an actual reset is audited to the other admins.
+     *
+     * @param plugin the news plugin
+     * @param input  the request; {@link InputData#enabled()} is the auto-reopen flag
+     * @param actor  the acting admin
+     * @return the wire response
+     */
+    private OutputData handleResetStackedShifts(NewsPlugin plugin, InputData input, UUID actor) {
+        List<String> lines = plugin.resetStackedShifts(input.enabled());
+        if (lines.isEmpty()) {
+            return success(plugin, "Nothing to reset: no news event is stacked "
+                    + NewsPlugin.STACK_RESET_MIN_STACKS + "+ times on a market", List.of());
+        }
+        String message = "reset " + lines.size() + " stacked news shift(s)"
+                + (input.enabled() ? ", markets reopen when settled" : ", markets stay closed");
+        String audit = getPlayerName(actor) + " " + message;
+        broadcastToAdmins(actor, audit);
+        info(audit);
+        return success(plugin, "Reset " + lines.size() + " stacked news shift(s)", lines);
     }
 
     /** Formats an epoch-ms wall-clock timestamp as {@code yyyy-MM-dd HH:mm:ss} UTC. */
