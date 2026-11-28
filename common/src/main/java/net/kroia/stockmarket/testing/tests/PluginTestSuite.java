@@ -164,6 +164,12 @@ public class PluginTestSuite extends TestSuite {
         addTest("targetPriceBot_noOvershootAfterWindup", this::test_targetPriceBot_noOvershootAfterWindup);
         addTest("targetPriceBot_priceJump_noMirroredBidWall_converges", this::test_targetPriceBot_priceJump_noMirroredBidWall_converges);
         addTest("targetPriceBot_orderVolumeLimit", this::test_targetPriceBot_orderVolumeLimit);
+        // SM-412: order volume boost against the book refill
+        addTest("targetPriceBot_volumeBoost_math", this::test_targetPriceBot_volumeBoost_math);
+        addTest("targetPriceBot_refillStall_catchesUp", this::test_targetPriceBot_refillStall_catchesUp);
+        addTest("targetPriceBot_volumeBoost_wallStops_noOvershoot", this::test_targetPriceBot_volumeBoost_wallStops_noOvershoot);
+        addTest("targetPriceBot_volumeBoost_noBuyBackAfterDump", this::test_targetPriceBot_volumeBoost_noBuyBackAfterDump);
+        addTest("targetPriceBot_volumeBoost_steadySeller_stays1", this::test_targetPriceBot_volumeBoost_steadySeller_stays1);
 
         // #89 bot pump mitigations
         addTest("netFlow_fadeHalfLife", this::test_netFlow_fadeHalfLife);
@@ -586,10 +592,15 @@ public class PluginTestSuite extends TestSuite {
      * Trading exploit fix: a bot order never exceeds {@code maxOrderVolumeFactor x} the market's player
      * order limit, the limit is off when the player limit is 0 (unlimited), and settings saved before the
      * factor existed (4 PID floats) decode with the default factor.
+     * <p>
+     * SM-412: the fixed proxy price (100 against a target of 1000) is a stall, so the bot boosts its limit: the first
+     * order stays within the plain cap, every order within cap x {@link TargetPriceBot#MAX_VOLUME_BOOST}, and with the
+     * boost switched off every order within the plain cap.
      */
     private TestResult test_targetPriceBot_orderVolumeLimit() {
         final double playerLimit = 5;
         final double[] maxOrder = {0};
+        final double[] firstOrder = {0};
         IPluginMarket market = (IPluginMarket) Proxy.newProxyInstance(IPluginMarket.class.getClassLoader(),
                 new Class<?>[]{IPluginMarket.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getMarketID" -> itemID;
@@ -599,7 +610,9 @@ public class PluginTestSuite extends TestSuite {
                     case "getPrice" -> 100.0; // far below target, huge depth -> PID wants a big buy
                     case "getNetPlayerItemFlow" -> 0.0; // no player fills: T-208 reference stays idle
                     case "placeOrder" -> {
-                        maxOrder[0] = Math.max(maxOrder[0], Math.abs((Double) args[0]));
+                        double a = Math.abs((Double) args[0]);
+                        if (firstOrder[0] == 0) firstOrder[0] = a;
+                        maxOrder[0] = Math.max(maxOrder[0], a);
                         yield 0L;
                     }
                     default -> throw new UnsupportedOperationException(method.getName());
@@ -612,13 +625,28 @@ public class PluginTestSuite extends TestSuite {
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
         try {
+            double cap = playerLimit * TargetPriceBot.DEFAULT_MAX_ORDER_VOLUME_FACTOR;
+            List<MarketInterface> markets = List.of(new MarketInterface(market, book));
             TargetPriceBot bot = new TargetPriceBot();
             bot.onMarketSubscribed(itemID);
-            List<MarketInterface> markets = List.of(new MarketInterface(market, book));
             for (int t = 0; t < 50; t++) bot.update(markets);
-            double cap = playerLimit * TargetPriceBot.DEFAULT_MAX_ORDER_VOLUME_FACTOR;
+            double boosted = maxOrder[0], boost = bot.test_getVolumeBoost(itemID);
+            if (firstOrder[0] <= 0 || firstOrder[0] > cap + 1e-6)
+                return fail("First bot order " + firstOrder[0] + ", expected in (0, " + cap + "]");
+            if (boosted > cap * TargetPriceBot.MAX_VOLUME_BOOST + 1e-6)
+                return fail("Largest bot order " + boosted + " above cap x max boost " + cap * TargetPriceBot.MAX_VOLUME_BOOST);
+            // SM-412 off: every order within the plain cap
+            maxOrder[0] = 0;
+            TargetPriceBot.test_setVolumeBoostEnabled(false);
+            try {
+                TargetPriceBot plain = new TargetPriceBot();
+                plain.onMarketSubscribed(itemID);
+                for (int t = 0; t < 50; t++) plain.update(markets);
+            } finally {
+                TargetPriceBot.test_setVolumeBoostEnabled(true);
+            }
             if (maxOrder[0] <= 0 || maxOrder[0] > cap + 1e-6)
-                return fail("Largest bot order " + maxOrder[0] + ", expected in (0, " + cap + "]");
+                return fail("Boost off: largest bot order " + maxOrder[0] + ", expected in (0, " + cap + "]");
             if (TargetPriceBot.botOrderVolumeLimit(0, 10) != Double.POSITIVE_INFINITY
                     || TargetPriceBot.botOrderVolumeLimit(5, 0) != Double.POSITIVE_INFINITY)
                 return fail("Limit must be off for player limit 0 or factor 0");
@@ -629,9 +657,267 @@ public class PluginTestSuite extends TestSuite {
             legacy.release();
             if (decoded.maxOrderVolumeFactor() != TargetPriceBot.DEFAULT_MAX_ORDER_VOLUME_FACTOR || decoded.pidP() != 0.5f)
                 return fail("Legacy settings decoded as " + decoded);
-            return pass("Largest bot order " + maxOrder[0] + " <= " + cap + ", legacy settings load with the default factor");
+            return pass(String.format(Locale.ROOT, "First order %.2f <= %.0f, largest boosted %.2f (boost %.2f) <= %.0f,"
+                    + " boost off %.2f <= %.0f; legacy settings load with the default factor", firstOrder[0], cap, boosted, boost,
+                    cap * TargetPriceBot.MAX_VOLUME_BOOST, maxOrder[0], cap));
         } catch (Exception e) {
             return fail("Exception: " + e);
+        }
+    }
+
+    // ── SM-412: order volume boost against the book refill ───────────────────
+
+    /** SM-412: pure bounds of {@link TargetPriceBot#nextVolumeBoost}. */
+    private TestResult test_targetPriceBot_volumeBoost_math() {
+        double max = TargetPriceBot.MAX_VOLUME_BOOST, full = TargetPriceBot.BOOST_FULL_GAP;
+        if (TargetPriceBot.nextVolumeBoost(5, true, 0) != 1 || TargetPriceBot.nextVolumeBoost(5, true, Double.NaN) != 1)
+            return fail("cap(0) / cap(NaN) must be 1");
+        double halfCap = 1 + (max - 1) * 0.5;
+        if (Math.abs(TargetPriceBot.nextVolumeBoost(9, true, full / 2) - halfCap) > 1e-12)
+            return fail("Half the full gap must cap at " + halfCap);
+        double grown = TargetPriceBot.nextVolumeBoost(1, true, 1);
+        if (!(grown > 1) || Math.abs(grown - TargetPriceBot.BOOST_GROWTH) > 1e-12) return fail("Stalled boost must grow: " + grown);
+        double b = 1;
+        for (int i = 0; i < 1000; i++) {
+            b = TargetPriceBot.nextVolumeBoost(b, true, 1);
+            if (b < 1 || b > max) return fail("Boost " + b + " outside [1, " + max + "] at stalled step " + i);
+        }
+        if (b != max) return fail("1000 stalled steps must reach the max boost, got " + b);
+        for (int i = 0; i < 1000; i++) {
+            b = TargetPriceBot.nextVolumeBoost(b, false, 1);
+            if (b < 1) return fail("Decayed boost below 1: " + b);
+        }
+        if (b != 1) return fail("Not stalled must decay to 1, got " + b);
+        if (TargetPriceBot.nextVolumeBoost(1, false, 1) != 1) return fail("Boost must never drop below 1");
+        return pass("cap(0) = 1, cap(gap/2) = " + halfCap + ", grows x" + TargetPriceBot.BOOST_GROWTH
+                + " when stalled, max " + max + " after 1000 steps, decays back to 1");
+    }
+
+    /** SM-412: dirt-like default price of the stall scenarios. */
+    private static final double SM412_PRICE = 0.1;
+    /** SM-412: bot target of the stall scenarios (two price steps above {@link #SM412_PRICE}). */
+    private static final double SM412_TARGET = 0.12;
+
+    /**
+     * SM-412: dense dirt-like market (0.1, abundance 2000, book refill on, {@link #harnessRefill} must be set) whose
+     * player max order is sized so the plain bot limit (10 max orders per step, 40 per second) drains about half of
+     * what the refill puts back into an emptied level: 40 x maxOrder = 0.5 x k x V_level with k = 0.005 per second
+     * (trend factor 1, the start: the price sits at its moving average; a rising price only refills the asks faster,
+     * up to 4x). So the plain bot can't empty the next level, while 10x the limit (5 x k x V_level) beats even the
+     * full trend factor. The NetFlowPlugin doesn't run; {@link #sm412Tick} pins the target.
+     */
+    private T207Env sm412Env() {
+        T207Env env = new T207Env(SM412_PRICE, 2000, MarketSettings.defaultMaxOrderVolume(2000), 2000, 3);
+        long raw = env.market.getCurrentMarketPrice();
+        double level = Math.abs(env.cache.getPluginOrderBook().getRealVirtualVolume(raw + 1));
+        env.settings.maxOrderVolume = Math.max(1, Math.round(0.5 * 0.005 * level / 40));
+        return env;
+    }
+
+    /** SM-412: one tick of {@link #sm412Env}: refill (if {@code refill}), bot with a pinned target, apply, market. */
+    private static void sm412Tick(T207Env env, double target, boolean refill) {
+        if (refill && env.refill != null) env.refill.update(env.markets);
+        env.cache.getPluginMarket().setTargetPrice(target);
+        env.bot.update(env.markets);
+        env.cache.apply();
+        env.market.update();
+    }
+
+    /** SM-412: the price step the book rounds {@code target} to (real). */
+    private static double nearestStep(double target) {
+        return MarketManager.convertToRealAmountStatic(Math.max(1, MarketManager.convertToRawAmountStatic(target)));
+    }
+
+    /**
+     * SM-412 repro and fix: on the dense book of {@link #sm412Env} the plain bot limit loses against the refill and
+     * the price stays more than a step below the target for 2,400 ticks. With the boost the bot reaches the target's
+     * nearest step within 120 s, never ends a tick above it, and no order exceeds the limit x the max boost.
+     */
+    private TestResult test_targetPriceBot_refillStall_catchesUp() {
+        StringBuilder out = new StringBuilder();
+        harnessRefill = true;
+        double step = MarketManager.convertToRealAmountStatic(1), nearest = nearestStep(SM412_TARGET);
+        try {
+            for (boolean boost : new boolean[]{false, true}) {
+                TargetPriceBot.test_setVolumeBoostEnabled(boost);
+                try (T207Env env = sm412Env()) {
+                    double cap = env.settings.maxOrderVolume * TargetPriceBot.DEFAULT_MAX_ORDER_VOLUME_FACTOR;
+                    TargetPriceBot.StepInfo last = null;
+                    double maxOrder = 0, maxPrice = 0, maxBoost = 1;
+                    int reached = -1, orders = 0;
+                    for (int t = 0; t < 2400; t++) {
+                        sm412Tick(env, SM412_TARGET, true);
+                        TargetPriceBot.StepInfo s = env.bot.test_getLastStep(itemID);
+                        if (s != null && s != last) {
+                            last = s;
+                            orders++;
+                            maxOrder = Math.max(maxOrder, Math.abs(s.amount()));
+                        }
+                        maxPrice = Math.max(maxPrice, env.price());
+                        maxBoost = Math.max(maxBoost, env.bot.test_getVolumeBoost(itemID));
+                        if (reached < 0 && env.price() >= nearest - 1e-9) reached = t;
+                    }
+                    out.append(String.format(Locale.ROOT, "\n boost %s: max order %d, cap %.0f, end %.4f, max %.4f, reached %d,"
+                                    + " %d orders (largest %.1f), max boost %.2f; %s", boost ? "on" : "off",
+                            env.settings.maxOrderVolume, cap, env.price(), maxPrice, reached, orders, maxOrder, maxBoost,
+                            env.bot.test_describeState(itemID)));
+                    if (!boost) {
+                        if (env.price() >= nearest - step + 1e-9 || orders == 0)
+                            return fail("Harness: the plain bot did not stall more than a step below the target" + out);
+                    } else {
+                        if (reached < 0 || reached >= 2400) return fail("Boosted bot did not reach the target's nearest step in 120 s" + out);
+                        if (maxPrice > nearest + 1e-9) return fail("Boosted bot pushed the price past the target's nearest step" + out);
+                        if (maxOrder > cap * TargetPriceBot.MAX_VOLUME_BOOST + 1e-6) return fail("Order above limit x max boost" + out);
+                    }
+                }
+            }
+            return pass(out.toString());
+        } catch (Exception e) {
+            return fail("Exception: " + e + out);
+        } finally {
+            TargetPriceBot.test_setVolumeBoostEnabled(true);
+            harnessRefill = false;
+        }
+    }
+
+    /**
+     * SM-412: a grown boost never carries the price past the target. The bot stalls on {@link #sm412Env} until its
+     * boost is above 2, then the refill stops (the wall it fought is gone). The price never passes the target's
+     * nearest step, the boost is 1 again after the arrival, and the bot places no opposite-direction (sell) order
+     * in the 60 s after it.
+     */
+    private TestResult test_targetPriceBot_volumeBoost_wallStops_noOvershoot() {
+        StringBuilder out = new StringBuilder();
+        harnessRefill = true;
+        double nearest = nearestStep(SM412_TARGET);
+        try (T207Env env = sm412Env()) {
+            int t = 0;
+            while (env.bot.test_getVolumeBoost(itemID) < 2 && t < 2400) {
+                sm412Tick(env, SM412_TARGET, true);
+                t++;
+            }
+            double grown = env.bot.test_getVolumeBoost(itemID);
+            out.append(String.format(Locale.ROOT, "\n boost %.2f after %d ticks at %.4f", grown, t, env.price()));
+            if (grown < 2) return fail("Harness: the boost did not grow on the stalled book" + out);
+            TargetPriceBot.StepInfo last = env.bot.test_getLastStep(itemID);
+            double maxPrice = 0;
+            int arrived = -1, sells = 0;
+            for (int i = 0; i < 2400 && (arrived < 0 || i < arrived + 1200); i++) {
+                sm412Tick(env, SM412_TARGET, false);
+                maxPrice = Math.max(maxPrice, env.price());
+                TargetPriceBot.StepInfo s = env.bot.test_getLastStep(itemID);
+                if (s != null && s != last) {
+                    last = s;
+                    if (s.amount() < 0) sells++;
+                }
+                if (arrived < 0 && env.price() >= nearest - 1e-9) arrived = i;
+            }
+            double after = env.bot.test_getVolumeBoost(itemID);
+            out.append(String.format(Locale.ROOT, "\n refill off: arrived after %d ticks, max %.4f (nearest %.4f), boost %.2f, %d sells; %s",
+                    arrived, maxPrice, nearest, after, sells, env.bot.test_describeState(itemID)));
+            if (arrived < 0) return fail("Bot did not reach the target once the refill stopped" + out);
+            if (maxPrice > nearest + 1e-9) return fail("Boosted bot overshot the target's nearest step" + out);
+            if (after != 1) return fail("Boost not back to 1 after the arrival" + out);
+            if (sells > 0) return fail("Bot sold back after the arrival" + out);
+            return pass(out.toString());
+        } catch (Exception e) {
+            return fail("Exception: " + e + out);
+        } finally {
+            harnessRefill = false;
+        }
+    }
+
+    /**
+     * SM-412: one run of {@link #test_targetPriceBot_volumeBoost_noBuyBackAfterDump}: stall until the boost is above
+     * 2, a player market-sells one max order, tick until the bot saw the fill (boost back to 1), then switch the boost
+     * off if {@code offAfterFill} and record 180 s of prices and bot orders.
+     *
+     * @return "price/order" per tick after the fill, or a line starting with "FAIL" on a harness problem
+     */
+    private String sm412DumpRun(boolean offAfterFill) {
+        try (T207Env env = sm412Env()) {
+            int t = 0;
+            while (env.bot.test_getVolumeBoost(itemID) < 2 && t < 2400) {
+                sm412Tick(env, SM412_TARGET, true);
+                t++;
+            }
+            if (env.bot.test_getVolumeBoost(itemID) < 2) return "FAIL: the boost did not grow (" + env.bot.test_describeState(itemID) + ")";
+            env.items.setBalance(1000L * env.settings.maxOrderVolume * env.sf);
+            env.marketOrder(-env.settings.maxOrderVolume);
+            int seen = 0;
+            while (env.bot.test_getVolumeBoost(itemID) != 1 && seen < 5) {
+                sm412Tick(env, SM412_TARGET, true);
+                seen++;
+            }
+            if (env.bot.test_getVolumeBoost(itemID) != 1)
+                return "FAIL: boost " + env.bot.test_getVolumeBoost(itemID) + " 5 ticks after the player's sell";
+            if (offAfterFill) TargetPriceBot.test_setVolumeBoostEnabled(false);
+            StringBuilder path = new StringBuilder();
+            TargetPriceBot.StepInfo last = env.bot.test_getLastStep(itemID);
+            for (int i = 0; i < 3600; i++) {
+                sm412Tick(env, SM412_TARGET, true);
+                TargetPriceBot.StepInfo s = env.bot.test_getLastStep(itemID);
+                double amount = s != null && s != last ? s.amount() : 0;
+                last = s;
+                path.append(env.market.getCurrentMarketPrice()).append('/').append(amount).append(' ');
+            }
+            return path.toString();
+        } finally {
+            TargetPriceBot.test_setVolumeBoostEnabled(true);
+        }
+    }
+
+    /**
+     * SM-412: a player fill ends the boost, so a dump never meets a boosted buy-back. From a boosted stall a player
+     * market-sells; the boost is 1 at the bot's next step, and with the seeded gap guard the next 180 s (the SM-334
+     * ramp window, in which the boost can't grow) give the same prices and bot orders with the boost on and off.
+     */
+    private TestResult test_targetPriceBot_volumeBoost_noBuyBackAfterDump() {
+        harnessRefill = true;
+        try {
+            String on = sm412DumpRun(false), off = sm412DumpRun(true);
+            if (on.startsWith("FAIL")) return fail("Boost on: " + on);
+            if (off.startsWith("FAIL")) return fail("Boost off: " + off);
+            if (!on.equals(off)) {
+                String[] a = on.split(" "), b = off.split(" ");
+                int i = 0;
+                while (i < Math.min(a.length, b.length) && a[i].equals(b[i])) i++;
+                return fail("Paths differ at tick " + i + " after the fill: on " + (i < a.length ? a[i] : "-")
+                        + ", off " + (i < b.length ? b[i] : "-"));
+            }
+            return pass("Boost 1 right after the sell; 3600 ticks identical with the boost on and off");
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            harnessRefill = false;
+        }
+    }
+
+    /**
+     * SM-412: a steady seller keeps the boost at 1. While the bot is below its target on {@link #sm412Env}, a
+     * player sells one max order every 30 s (first after the bot's first step, which seeds the fill counter); every
+     * fill restarts the SM-334 ramp, so the bot never counts as stalled.
+     */
+    private TestResult test_targetPriceBot_volumeBoost_steadySeller_stays1() {
+        harnessRefill = true;
+        try (T207Env env = sm412Env()) {
+            env.items.setBalance(1000L * env.settings.maxOrderVolume * env.sf);
+            double maxBoost = 1, nearest = nearestStep(SM412_TARGET);
+            int below = 0;
+            for (int t = 0; t < 4000; t++) {
+                if (t >= 5 && (t - 5) % 600 == 0) env.marketOrder(-env.settings.maxOrderVolume);
+                sm412Tick(env, SM412_TARGET, true);
+                maxBoost = Math.max(maxBoost, env.bot.test_getVolumeBoost(itemID));
+                if (env.price() < nearest - 1e-9) below++;
+            }
+            String msg = String.format(Locale.ROOT, "max boost %.3f over 4000 ticks, price below the target's step in %d ticks, end %.4f; %s",
+                    maxBoost, below, env.price(), env.bot.test_describeState(itemID));
+            if (below == 0) return fail("Harness: the price never was below the target: " + msg);
+            return maxBoost == 1 ? pass(msg) : fail("Boost grew despite a player trade every 30 s: " + msg);
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            harnessRefill = false;
         }
     }
 

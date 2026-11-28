@@ -85,6 +85,8 @@ public class NewsWorldRegistry implements ServerSaveable {
     private static final String KEY_NORMAL_PRICE = "price";
     private static final String KEY_UNDO_AT = "undoEligibleAt";
     private static final String KEY_SHIFTS_MIGRATED = "permanentShiftsMigrated";
+    private static final String KEY_STACK_RESET_REOPEN = "stackResetReopen";
+    private static final String KEY_REOPEN_REMAINING_MS = "remainingMs";
 
     /**
      * Immutable per-event fire record — the auto-recorded side of the registry.
@@ -129,6 +131,44 @@ public class NewsWorldRegistry implements ServerSaveable {
 
     /** MU-181: true once the one-time migration from the fire records has run. */
     private boolean shiftsMigrated;
+
+    /**
+     * SM-411: markets the "Reset stacked news" admin action closed and should reopen on
+     * their own, each with the running time (ms) left until the hard reopen cap.
+     */
+    private final Map<ItemID, Long> pendingStackResetReopen = new LinkedHashMap<>();
+
+    // ── Stack reset auto-reopen (SM-411) ─────────────────────────────────
+
+    /**
+     * SM-411: schedules the automatic reopen of a market closed by a stack reset.
+     *
+     * @param marketID    the closed market (null ignored)
+     * @param remainingMs running time (ms) left until the hard reopen cap
+     */
+    public void putPendingStackResetReopen(@Nullable ItemID marketID, long remainingMs) {
+        if (marketID != null) pendingStackResetReopen.put(marketID, remainingMs);
+    }
+
+    /**
+     * SM-411: the running time left until the hard reopen cap of a scheduled reopen.
+     *
+     * @param marketID the market
+     * @return the remaining ms, or null when no reopen is scheduled for it
+     */
+    public @Nullable Long getPendingStackResetReopen(@Nullable ItemID marketID) {
+        return marketID == null ? null : pendingStackResetReopen.get(marketID);
+    }
+
+    /**
+     * SM-411: the live map of scheduled reopens (market → ms left until the cap); the plugin
+     * ticks it down and removes entries while iterating.
+     *
+     * @return the mutable map (main server thread only)
+     */
+    public @NotNull Map<ItemID, Long> pendingStackResetReopens() {
+        return pendingStackResetReopen;
+    }
 
     // ── Permanent shifts (MU-181) ────────────────────────────────────────
 
@@ -419,6 +459,7 @@ public class NewsWorldRegistry implements ServerSaveable {
         shiftCounts.clear();
         normalPrices.clear();
         undoEligibleAtMs.clear();
+        pendingStackResetReopen.clear();
         shiftsMigrated = false;
     }
 
@@ -483,6 +524,15 @@ public class NewsWorldRegistry implements ServerSaveable {
         undoEligibleAtMs.forEach(undoAtTag::putLong);
         tag.put(KEY_UNDO_AT, undoAtTag);
         tag.putBoolean(KEY_SHIFTS_MIGRATED, shiftsMigrated);
+
+        ListTag reopenTag = new ListTag();
+        for (Map.Entry<ItemID, Long> entry : pendingStackResetReopen.entrySet()) {
+            CompoundTag one = new CompoundTag();
+            entry.getKey().save(one);
+            one.putLong(KEY_REOPEN_REMAINING_MS, entry.getValue());
+            reopenTag.add(one);
+        }
+        tag.put(KEY_STACK_RESET_REOPEN, reopenTag);
         return true;
     }
 
@@ -557,6 +607,16 @@ public class NewsWorldRegistry implements ServerSaveable {
             }
         }
         shiftsMigrated = NbtCompat.getBoolean(tag, KEY_SHIFTS_MIGRATED);
+        // SM-411: absent in files from before the stack reset.
+        if (NbtCompat.contains(tag, KEY_STACK_RESET_REOPEN, Tag.TAG_LIST)) {
+            ListTag reopenTag = NbtCompat.getList(tag, KEY_STACK_RESET_REOPEN, Tag.TAG_COMPOUND);
+            for (int i = 0; i < reopenTag.size(); i++) {
+                CompoundTag one = NbtCompat.getCompound(reopenTag, i);
+                ItemID marketID = ItemID.createFromTag(one);
+                if (marketID == null || marketID.getShort() == 0) continue;
+                pendingStackResetReopen.put(marketID, NbtCompat.getLong(one, KEY_REOPEN_REMAINING_MS));
+            }
+        }
         return true;
     }
 }
