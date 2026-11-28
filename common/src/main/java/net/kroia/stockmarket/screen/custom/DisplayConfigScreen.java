@@ -257,7 +257,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     }
 
     /**
-     * SM-413: creates a selectable market icon (no close button) with the item's name as hover tooltip.
+     * SM-413: creates a selectable market icon (no close button) with the item's full vanilla tooltip on hover.
      *
      * @param itemID     the market the icon stands for
      * @param selected   whether it starts highlighted
@@ -265,12 +265,9 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
      * @return the icon
      */
     private static MarketItemButton createMarketIcon(ItemID itemID, boolean selected, Consumer<ItemID> onSelected) {
+        // getStack() is the registered template with its components, so ItemView's default hover tooltip is the
+        // full vanilla one (name, enchantments, potion effects, ...) like in an inventory
         MarketItemButton icon = new MarketItemButton(itemID.getStack(), itemID, onSelected, null);
-        String name = itemID.getStack().getHoverName().getString();
-        icon.setShowTooltip(false); // the name tooltip replaces the vanilla item tooltip
-        icon.setHoverTooltipSupplier(() -> name);
-        icon.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
-        icon.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         icon.setSelected(selected);
         return icon;
     }

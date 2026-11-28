@@ -345,6 +345,11 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         List<GuiNode> icons = shownTopFirst(MarketItemButton.class, null);
         icons.removeIf(n -> !market.equals(((MarketItemButton) n.handle()).getMarketID()));
         if (icons.isEmpty()) return "no '" + name + "' icon in the setup screen's market grid after searching for it";
+        MarketItemButton icon = (MarketItemButton) icons.get(0).handle();
+        // SM-413: the icon shows the full vanilla item tooltip of the market's exact stack (enchantments etc.)
+        if (Gui.onClient(() -> !icon.isShowTooltip() || icon.getHoverTooltipSupplier() != null
+                || !ItemStack.isSameItemSameComponents(icon.getItemStack(), market.getStack())))
+            return "the '" + name + "' icon does not show the market item's full vanilla tooltip";
         Gui.click(icons.get(0)); // the market grid; the pair grid is further down
         return clickShown(Button.class, Gui.onClient(() -> Component.translatable("gui.stockmarket.display_config_screen.apply").getString()));
     }
