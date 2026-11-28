@@ -542,7 +542,8 @@ public class WebInterfaceTestSuite extends TestSuite {
                 {Items.IRON_BLOCK, WebMarketCategory.STORAGE_BLOCKS},
                 {Items.OAK_PLANKS, WebMarketCategory.WOOD}, {Items.OAK_STAIRS, WebMarketCategory.WOOD},
                 {Items.STONE_BRICKS, WebMarketCategory.BUILDING_BLOCKS},
-                {Items.WHITE_WOOL, WebMarketCategory.COLORED_BLOCKS},
+                //{Items.WHITE_WOOL, WebMarketCategory.COLORED_BLOCKS}, // mc<=26.1
+                {Items.WOOL.white(), WebMarketCategory.COLORED_BLOCKS}, // mc>=26.2
                 {Items.WHEAT_SEEDS, WebMarketCategory.FARMING},
                 {Items.BREAD, WebMarketCategory.FOOD},
                 {Items.POTION, WebMarketCategory.POTIONS},
