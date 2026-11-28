@@ -535,11 +535,11 @@ public class NewsAdminTestSuite extends TestSuite {
     /**
      * Guards the append-only wire contract of {@link NewsAdminRequest.Op} (ordinal-byte
      * codec): RESET_COOLDOWN(7), STOP_EVENT(8), SKIP_PHASE(9), REGISTRY_LIST(10) and
-     * REGISTRY_CLEAR(11) must be appended at the enum end and every pre-existing op
+     * REGISTRY_CLEAR(11) and RESET_STACKED_SHIFTS(12, SM-411) must be appended at the enum end and every pre-existing op
      * must keep its ordinal — reordering would silently remap old ops on the wire.
      */
     private TestResult test_adminOp_wireOrdinalsAreAppended() {
-        TestResult r = assertEquals("op count", 12, NewsAdminRequest.Op.values().length);
+        TestResult r = assertEquals("op count", 13, NewsAdminRequest.Op.values().length);
         if (!r.passed()) return r;
         NewsAdminRequest.Op[] expected = {
                 NewsAdminRequest.Op.RELOAD, NewsAdminRequest.Op.TRIGGER,
@@ -547,13 +547,14 @@ public class NewsAdminTestSuite extends TestSuite {
                 NewsAdminRequest.Op.INFO, NewsAdminRequest.Op.SET_ENABLED,
                 NewsAdminRequest.Op.SET_SCHEDULER, NewsAdminRequest.Op.RESET_COOLDOWN,
                 NewsAdminRequest.Op.STOP_EVENT, NewsAdminRequest.Op.SKIP_PHASE,
-                NewsAdminRequest.Op.REGISTRY_LIST, NewsAdminRequest.Op.REGISTRY_CLEAR};
+                NewsAdminRequest.Op.REGISTRY_LIST, NewsAdminRequest.Op.REGISTRY_CLEAR,
+                NewsAdminRequest.Op.RESET_STACKED_SHIFTS};
         for (int ordinal = 0; ordinal < expected.length; ordinal++) {
             r = assertEquals("ordinal of " + expected[ordinal].name(),
                     ordinal, expected[ordinal].ordinal());
             if (!r.passed()) return r;
         }
-        return pass("all 12 op ordinals stable, REGISTRY_LIST/REGISTRY_CLEAR appended at 10/11");
+        return pass("all 13 op ordinals stable, REGISTRY_LIST/REGISTRY_CLEAR/RESET_STACKED_SHIFTS appended at 10/11/12");
     }
 
     // ========================================================================

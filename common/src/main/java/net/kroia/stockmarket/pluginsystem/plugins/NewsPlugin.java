@@ -8,6 +8,7 @@ import net.kroia.modutilities.TimerMillis;
 import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.api.integration.IStockMarketIntegration;
 import net.kroia.stockmarket.api.plugin.interaction.IPluginMarket;
 import net.kroia.stockmarket.news.ActiveNewsEvent;
 import net.kroia.stockmarket.news.NewsEventDefinition;
@@ -749,6 +750,7 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
     public void advanceTime(long elapsedMs, List<MarketInterface> markets) {
         lastAdvanceMarkets = markets;
         migratePermanentShifts(markets); // MU-181, once per world
+        tickStackResetReopens(elapsedMs, markets); // SM-411
 
         // T-098: capture pre-advance step indices for step-start chain detection.
         Map<Long, Integer> preAdvanceSteps = new HashMap<>();
@@ -2492,6 +2494,179 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
         registry.removeShift(undoes, marketID);
         info("Reverted one permanent news shift of event '" + undoes + "' on market " + marketID
                 + " (default price " + base + " -> " + target + ", " + (remaining - 1) + " left on the market)");
+    }
+
+    // ── Stack reset (SM-411) ─────────────────────────────────────────────
+
+    /** SM-411: a counted permanent event stacked at least this often on a market gets reset. */
+    public static final int STACK_RESET_MIN_STACKS = 3;
+    // ponytail: settle rule as constants; make them settings if admins ask for other values.
+    /** SM-411: running time a reset market stays closed at least before it may reopen. */
+    public static final long STACK_RESET_MIN_CLOSED_MS = 60_000L;
+    /** SM-411: running time after which a reset market reopens even if not settled (warning logged). */
+    public static final long STACK_RESET_MAX_CLOSED_MS = 600_000L;
+    /** SM-411: the market counts as settled when |ln(price / target)| is at most this. */
+    public static final double STACK_RESET_SETTLE_LOG_TOLERANCE = 0.02;
+
+    /**
+     * SM-411 "Reset stacked news": for every counted permanent event stacked
+     * {@link #STACK_RESET_MIN_STACKS}+ times on a market, closes the market (unless it is
+     * already closed), reverts all stacks but one at once with the counterpart's own math
+     * ({@link #revertOneShift}), drops the market from running counterparts of the event and
+     * re-arms the counterpart timer for the one remaining stack. Markets it closed itself are
+     * reopened automatically once settled when {@code autoReopen} is set.
+     * Reads the markets of the last {@link #advanceTime} call.
+     *
+     * @param autoReopen true to reopen the markets this call closed once their price settled
+     *                   (see {@link #tickStackResetReopens}); false leaves them closed
+     * @return one report line per reset (event, market) pair; empty when nothing was stacked
+     */
+    public List<String> resetStackedShifts(boolean autoReopen) {
+        List<String> report = new ArrayList<>();
+        NewsWorldRegistry registry = getNewsWorldRegistry();
+        if (registry == null) return report;
+        Map<ItemID, IPluginMarket> byId = new LinkedHashMap<>();
+        for (MarketInterface marketInterface : lastAdvanceMarkets) {
+            byId.put(marketInterface.market.getMarketID(), marketInterface.market);
+        }
+        Set<ItemID> closedByUs = new LinkedHashSet<>();
+        for (NewsEventDefinition definition : library.getDefinitions().values()) {
+            if (!definition.isCountedPermanent()) continue;
+            String eventId = definition.getId();
+            boolean anyReset = false;
+            for (Map.Entry<ItemID, IPluginMarket> entry : byId.entrySet()) {
+                ItemID marketID = entry.getKey();
+                IPluginMarket market = entry.getValue();
+                int before = registry.shiftCount(eventId, marketID);
+                if (before < STACK_RESET_MIN_STACKS) continue;
+                boolean wasOpen = !closedByUs.contains(marketID) && isMarketOpenForStackReset(marketID);
+                if (wasOpen) {
+                    closeMarketForStackReset(marketID);
+                    closedByUs.add(marketID);
+                }
+                double oldDefault = market.getDefaultRealPrice();
+                for (int i = 1; i < before; i++) revertOneShift(market, eventId, registry);
+                for (ActiveNewsEvent running : activeEvents) {
+                    NewsEventDefinition runningDef = library.getDefinition(running.getDefinitionId());
+                    if (runningDef != null && eventId.equals(runningDef.getUndoesEventId())) running.dropMarket(marketID);
+                }
+                anyReset = true;
+                String state = !closedByUs.contains(marketID) ? "was already closed, stays closed"
+                        : autoReopen ? "closed, reopens when settled" : "closed, stays closed";
+                report.add("'" + eventId + "' on market " + marketID + ": " + before + " -> "
+                        + registry.shiftCount(eventId, marketID) + " stacks, default price " + oldDefault
+                        + " -> " + market.getDefaultRealPrice() + " (" + state + ")");
+            }
+            if (!anyReset) continue;
+            // One stack is left: its counterpart may only revert it after the normal repeat delay.
+            List<NewsEventDefinition> counterparts = library.getCounterparts(eventId);
+            if (!counterparts.isEmpty()) {
+                NewsEventDefinition.AnnounceDelayRange delay = counterparts.get(0).getUndoRepeatDelayMs();
+                registry.setUndoEligibleAtMs(eventId, currentEpochMs() + sampleUniformMs(delay.minMs(), delay.maxMs()));
+            }
+        }
+        activeEvents.removeIf(ActiveNewsEvent::hasNoMarkets);
+        if (autoReopen) {
+            for (ItemID marketID : closedByUs) registry.putPendingStackResetReopen(marketID, STACK_RESET_MAX_CLOSED_MS);
+        }
+        for (String line : report) info("Stack reset: " + line);
+        return report;
+    }
+
+    /**
+     * SM-411: ticks the scheduled reopens of reset markets down by the running time and reopens
+     * a market once it was closed {@link #STACK_RESET_MIN_CLOSED_MS} and its price is within
+     * {@link #STACK_RESET_SETTLE_LOG_TOLERANCE} of its target, or at the
+     * {@link #STACK_RESET_MAX_CLOSED_MS} cap. The reset closes without a reason (default
+     * maintenance banner), so a market counts as closed by us while it has a pending entry and
+     * is still closed. An admin reopen is detected by the market being open on the next tick;
+     * the entry is then dropped and the market is never touched again, even if re-closed later.
+     * A close reason on the market (an admin re-closed it with one) drops the entry too.
+     *
+     * @param elapsedMs running time since the last tick
+     * @param markets   the subscribed markets; entries of absent markets wait
+     */
+    private void tickStackResetReopens(long elapsedMs, List<MarketInterface> markets) {
+        NewsWorldRegistry registry = getNewsWorldRegistry();
+        if (registry == null || registry.pendingStackResetReopens().isEmpty()) return;
+        Map<ItemID, IPluginMarket> byId = new HashMap<>();
+        for (MarketInterface marketInterface : markets) {
+            byId.put(marketInterface.market.getMarketID(), marketInterface.market);
+        }
+        Iterator<Map.Entry<ItemID, Long>> iterator = registry.pendingStackResetReopens().entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<ItemID, Long> entry = iterator.next();
+            ItemID marketID = entry.getKey();
+            IPluginMarket market = byId.get(marketID);
+            if (market == null) continue;
+            if (isMarketOpenForStackReset(marketID) || closeReasonForStackReset(marketID) != null) {
+                iterator.remove();
+                continue;
+            }
+            long remaining = entry.getValue() - Math.max(0, elapsedMs);
+            entry.setValue(remaining);
+            boolean settled = STACK_RESET_MAX_CLOSED_MS - remaining >= STACK_RESET_MIN_CLOSED_MS
+                    && isSettled(market.getPrice(), market.getPreviousTargetPrice());
+            if (!settled && remaining > 0) continue;
+            if (settled) {
+                info("Stack reset: market " + marketID + " settled, reopened");
+            } else {
+                warn("Stack reset: market " + marketID + " reopened after "
+                        + STACK_RESET_MAX_CLOSED_MS / 60_000 + " min without settling (price "
+                        + market.getPrice() + ", target " + market.getPreviousTargetPrice() + ")");
+            }
+            reopenMarketForStackReset(marketID);
+            iterator.remove();
+        }
+    }
+
+    /** @return true if {@code price} is within the settle tolerance of {@code target} (log distance) */
+    private static boolean isSettled(double price, double target) {
+        return price > 0 && target > 0
+                && Math.abs(Math.log(price / target)) <= STACK_RESET_SETTLE_LOG_TOLERANCE;
+    }
+
+    /**
+     * SM-411 seam: closes a market without a reason (default maintenance banner). Protected so
+     * tests can stub it.
+     *
+     * @param marketID the market to close
+     */
+    protected void closeMarketForStackReset(ItemID marketID) {
+        IStockMarketIntegration integration = StockMarketMod.getAPI().getIntegration();
+        if (integration != null) integration.setMarketOpen(marketID, false);
+    }
+
+    /**
+     * SM-411 seam: reopens a market closed by the stack reset. Protected so tests can stub it.
+     *
+     * @param marketID the market to reopen
+     */
+    protected void reopenMarketForStackReset(ItemID marketID) {
+        IStockMarketIntegration integration = StockMarketMod.getAPI().getIntegration();
+        if (integration != null) integration.setMarketOpen(marketID, true);
+    }
+
+    /**
+     * SM-411 seam: whether a market is open (not under maintenance). Protected for tests.
+     *
+     * @param marketID the market
+     * @return true if it is open
+     */
+    protected boolean isMarketOpenForStackReset(ItemID marketID) {
+        IStockMarketIntegration integration = StockMarketMod.getAPI().getIntegration();
+        return integration != null && integration.isMarketOpen(marketID);
+    }
+
+    /**
+     * SM-411 seam: a market's close reason key. Protected for tests.
+     *
+     * @param marketID the market
+     * @return the reason key, or null when open or closed without a reason
+     */
+    protected @Nullable String closeReasonForStackReset(ItemID marketID) {
+        IStockMarketIntegration integration = StockMarketMod.getAPI().getIntegration();
+        return integration != null ? integration.getMarketCloseReason(marketID) : null;
     }
 
     /**
