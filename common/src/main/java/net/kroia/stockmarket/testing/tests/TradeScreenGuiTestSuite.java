@@ -19,6 +19,7 @@ import net.kroia.stockmarket.screen.ManagementScreen;
 import net.kroia.stockmarket.screen.TradeScreen;
 import net.kroia.stockmarket.screen.custom.DisplayChartScreen;
 import net.kroia.stockmarket.screen.custom.DisplayConfigScreen;
+import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
 import net.kroia.stockmarket.screen.uiElements.trading_panel.InterMarketTradingPanel;
 import net.kroia.stockmarket.screen.uiElements.trading_panel.TradingPanel;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
@@ -329,8 +330,8 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     }
 
     /**
-     * In the open display setup screen: clicks the market search box, types the market's name, clicks its row in
-     * the market list, then Apply, like a player choosing a market.
+     * In the open display setup screen: clicks the market search box, types the market's name, clicks its icon in
+     * the market grid (SM-413: icons only, no name rows), then Apply, like a player choosing a market.
      *
      * @return null, or what was missing
      */
@@ -341,9 +342,10 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         if (boxes.isEmpty()) return "no search box on the display setup screen";
         Gui.click(boxes.get(0)); // the market search; the pair search is further down
         Gui.type(name);
-        List<GuiNode> rows = shownTopFirst(Button.class, name);
-        if (rows.isEmpty()) return "no '" + name + "' row in the setup screen's market list after searching for it";
-        Gui.click(rows.get(0)); // the market list; the pair list is further down
+        List<GuiNode> icons = shownTopFirst(MarketItemButton.class, null);
+        icons.removeIf(n -> !market.equals(((MarketItemButton) n.handle()).getMarketID()));
+        if (icons.isEmpty()) return "no '" + name + "' icon in the setup screen's market grid after searching for it";
+        Gui.click(icons.get(0)); // the market grid; the pair grid is further down
         return clickShown(Button.class, Gui.onClient(() -> Component.translatable("gui.stockmarket.display_config_screen.apply").getString()));
     }
 
@@ -449,6 +451,14 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             if (!r.passed()) return r;
             Gui.click(buttons.get(0));
             Gui.waitForScreen(DisplayConfigScreen.class, OPEN_TICKS);
+            Gui.waitTicks(1); // first layout
+            // SM-413: the setup screen's two market icon grids fit at Full HD @2 and @3
+            List<Layout.Problem> setup2 = Gui.layoutProblems(1920, 1080, 2);
+            r = assertTrue("setup screen 1920x1080 @2: " + setup2, setup2.isEmpty());
+            if (!r.passed()) return r;
+            List<Layout.Problem> setup3 = Gui.layoutProblems(1920, 1080, 3);
+            r = assertTrue("setup screen 1920x1080 @3: " + setup3, setup3.isEmpty());
+            if (!r.passed()) return r;
             return assertSetupPreselects(id);
         });
     }
