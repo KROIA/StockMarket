@@ -128,6 +128,13 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         public static final Component TRIGGER = Component.translatable(PREFIX + "trigger");
         public static final Component RELOAD = Component.translatable(PREFIX + "reload");
         public static final Component STOP_ALL = Component.translatable(PREFIX + "stop_all");
+        // SM-411: reset stacked permanent news
+        public static final Component RESET_STACKED = Component.translatable(PREFIX + "reset_stacked");
+        public static final Component RESET_STACKED_TOOLTIP = Component.translatable(PREFIX + "reset_stacked.tooltip");
+        public static final Component RESET_STACKED_TITLE = Component.translatable(PREFIX + "reset_stacked_title");
+        public static final Component RESET_STACKED_MESSAGE = Component.translatable(PREFIX + "reset_stacked_message");
+        public static final Component RESET_STACKED_CONFIRM = Component.translatable(PREFIX + "reset_stacked_confirm");
+        public static final Component RESET_STACKED_AUTO_REOPEN = Component.translatable(PREFIX + "reset_stacked_auto_reopen");
         public static final Component REQUEST_FAILED = Component.translatable(PREFIX + "request_failed");
         /** T-227: no answer in time or connection lost; the master may still have applied the operation. */
         public static final Component REQUEST_OUTCOME_UNKNOWN = Component.translatable(PREFIX + "request_outcome_unknown");
@@ -404,6 +411,8 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     // ── Elements ─────────────────────────────────────────────────────────
     private final Button reloadButton;
     private final Button stopAllButton;
+    /** SM-411: "Reset stacked news" admin button next to Stop all. */
+    private final Button resetStackedButton;
     private final Label adminStatusLabel;
     private final VerticalListView eventListView;
     private final Label emptyLabel;
@@ -472,6 +481,9 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         // buttons go through the shared NewsAdminRequest (server-side admin gating).
         reloadButton = new Button(Texts.RELOAD.getString(), this::onReloadClicked);
         stopAllButton = new Button(Texts.STOP_ALL.getString(), this::onStopAllClicked);
+        resetStackedButton = new Button(Texts.RESET_STACKED.getString(), this::onResetStackedClicked);
+        resetStackedButton.setHoverTooltipSupplier(Texts.RESET_STACKED_TOOLTIP::getString);
+        resetStackedButton.setHoverTooltipFontScale(hoverToolTipFontSize);
 
         adminStatusLabel = new Label("");
         adminStatusLabel.setTextColor(COLOR_NEUTRAL_GRAY);
@@ -556,6 +568,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
 
         addChild(reloadButton);
         addChild(stopAllButton);
+        addChild(resetStackedButton);
         addChild(adminStatusLabel);
         addChild(tabElement);
         addChild(settingsTitle);
@@ -792,6 +805,21 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     }
 
     /**
+     * SM-411 "Reset stacked news": asks for confirmation (with the auto-reopen option, unticked
+     * by default), then sends {@link NewsAdminRequest.Op#RESET_STACKED_SHIFTS} with the option
+     * in {@link NewsAdminRequest.InputData#enabled()}. The per-market report opens in the
+     * result dialog.
+     */
+    private void onResetStackedClicked() {
+        Screen current = net.kroia.modutilities.gui.client.ClientCompat.screen();
+        List<String> lines = List.of(Texts.RESET_STACKED_MESSAGE.getString().split("\n"));
+        GuiScreen.setScreen(NewsDialogScreen.confirmDialogWithOption(current, Texts.RESET_STACKED_TITLE, lines,
+                Texts.RESET_STACKED_CONFIRM, Texts.RESET_STACKED_AUTO_REOPEN, false,
+                autoReopen -> sendAdminRequest(new NewsAdminRequest.InputData(
+                        NewsAdminRequest.Op.RESET_STACKED_SHIFTS, "", "", null, autoReopen), false, true)));
+    }
+
+    /**
      * Per-row Trigger (T-085/T-100): fires the definition on all its matched markets.
      * A confirmation dialog is shown first when
      * <ul>
@@ -982,7 +1010,8 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                     // (permission refused, AlreadyStopped, slave routing lag, …).
                     // The top-level Stop-all (Op.STOP) status dialog is untouched — it
                     // summarizes cross-event outcomes and is genuinely useful.
-                    boolean multiLineStop = input.op() == NewsAdminRequest.Op.STOP
+                    boolean multiLineStop = (input.op() == NewsAdminRequest.Op.STOP
+                            || input.op() == NewsAdminRequest.Op.RESET_STACKED_SHIFTS) // SM-411: per-market report
                             && response.lines().size() > 1;
                     boolean silentPerEventOnSuccess = response.success()
                             && (input.op() == NewsAdminRequest.Op.STOP_EVENT
@@ -1220,8 +1249,9 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         int btnW = Math.max(60, leftW * 18 / 100);
         reloadButton.setBounds(0, 0, btnW, eh);
         stopAllButton.setBounds(reloadButton.getRight() + spacing, 0, btnW, eh);
-        adminStatusLabel.setBounds(stopAllButton.getRight() + spacing, 0,
-                leftW - 2 * btnW - 2 * spacing, eh);
+        resetStackedButton.setBounds(stopAllButton.getRight() + spacing, 0, btnW, eh);
+        adminStatusLabel.setBounds(resetStackedButton.getRight() + spacing, 0,
+                leftW - 3 * btnW - 3 * spacing, eh);
         fitStatusText(); // SM-365: the first reply can arrive before this layout, at the default label width
 
         // Left column, row 2: the tab area (Active / All events / Scheduler)

@@ -237,6 +237,14 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         long lastEndPrice = -1;
         /** SM-399: the bot ordered at its last step, so {@link #lastEndPrice} is read at the next one. */
         boolean endPricePending = false;
+        /**
+         * SM-412: multiplier of the bot's order volume limit, in [1, {@link #MAX_VOLUME_BOOST}]. Grows while the bot
+         * is stalled against a book refill far from its target (see {@link #nextVolumeBoost}), decays otherwise, and
+         * is 1 again after every player fill and at the target. Memory only (no NBT): 1 again after a restart.
+         */
+        double volumeBoost = 1;
+        /** SM-412: |ln(target / price)| at the previous bot step; NaN = none (start, or reset by a player fill). */
+        double lastGap = Double.NaN;
         /** SM-334: rolls {@link #guardBlockSeconds}; seeded by {@link #test_setGapGuardSeed} in tests. */
         final Random rng = guardSeed != null ? new Random(guardSeed) : new Random();
         float pidP, pidI, pidD, pidRate;
@@ -282,9 +290,19 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
     public String test_describeState(ItemID marketID) {
         RuntimeData data = marketData.get(marketID);
         if (data == null) return "not subscribed";
-        return String.format(java.util.Locale.ROOT, "lastDir %d, extreme %.4f, end price %d, reference %s, guard window %s",
+        return String.format(java.util.Locale.ROOT, "lastDir %d, extreme %.4f, end price %d, reference %s, guard window %s, volume boost %.3f",
                 data.lastDir, data.extremeTarget, data.lastEndPrice, data.ref.active() ? "active" : "idle",
-                data.stepsSinceFill * STEP_SECONDS < data.guardBlockSeconds ? "open" : "closed");
+                data.stepsSinceFill * STEP_SECONDS < data.guardBlockSeconds ? "open" : "closed", data.volumeBoost);
+    }
+
+    /**
+     * Test hook (SM-412): the bot's current order volume boost on {@code marketID}.
+     *
+     * @return the boost (1 = none), NaN if not subscribed
+     */
+    public double test_getVolumeBoost(ItemID marketID) {
+        RuntimeData data = marketData.get(marketID);
+        return data == null ? Double.NaN : data.volumeBoost;
     }
 
     /**
@@ -581,6 +599,45 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         return Math.min(max, RAMP_START_FRACTION + (max - RAMP_START_FRACTION) * steps * STEP_SECONDS / RAMP_SECONDS);
     }
 
+    /**
+     * SM-412: highest multiplier of the bot's order volume limit. On a dense book the limit alone can't beat the
+     * volume distribution refill of the level the bot eats, so the price stalls far below the target; the boost lets
+     * the bot outrun the refill. The order still never exceeds the volume to the target's nearest step.
+     */
+    public static final double MAX_VOLUME_BOOST = 10;
+    /** SM-412: factor the boost grows by per stalled bot step (x10 in about 6 s). */
+    public static final double BOOST_GROWTH = 1.10;
+    /** SM-412: factor the boost decays by per bot step that is not stalled. */
+    public static final double BOOST_DECAY = 0.9;
+    /** SM-412: |ln(target / price)| from which the full {@link #MAX_VOLUME_BOOST} is allowed; less = a lower cap. */
+    public static final double BOOST_FULL_GAP = 0.05;
+
+    /** SM-412: volume boost switch, only turned off by tests to compare against the unboosted bot. */
+    private static boolean volumeBoostEnabled = true;
+
+    /**
+     * Test hook (SM-412): turns the order volume boost on or off for all bots.
+     *
+     * @param enabled false = the order limit is never boosted (the boost is still tracked)
+     */
+    public static void test_setVolumeBoostEnabled(boolean enabled) { volumeBoostEnabled = enabled; }
+
+    /**
+     * SM-412: the order volume boost of the next bot step. Pure.
+     * {@code max(1, min(cap, stalled ? boost x BOOST_GROWTH : boost x BOOST_DECAY))} with
+     * {@code cap = 1 + (MAX_VOLUME_BOOST - 1) x min(1, lnGap / BOOST_FULL_GAP)}, so close to the target the boost
+     * shrinks back towards 1.
+     *
+     * @param boost   the current boost (&gt;= 1)
+     * @param stalled true if the bot was stalled at this step (limit binding, fully urgent, gap not closing)
+     * @param lnGap   |ln(target / price)| now; not positive or NaN = cap 1
+     * @return the new boost in [1, cap]
+     */
+    public static double nextVolumeBoost(double boost, boolean stalled, double lnGap) {
+        double cap = lnGap > 0 ? 1 + (MAX_VOLUME_BOOST - 1) * Math.min(1, lnGap / BOOST_FULL_GAP) : 1;
+        return Math.max(1, Math.min(cap, stalled ? boost * BOOST_GROWTH : boost * BOOST_DECAY));
+    }
+
     /** T-207: default of {@link #gapMinFill}. */
     public static final double DEFAULT_GAP_MIN_FILL = 0.25;
     /**
@@ -681,6 +738,9 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         if (!Double.isNaN(data.refLastRaw) && raw != data.refLastRaw) {
             data.stepsSinceFill = 0;
             data.rampSteps = 0;
+            // SM-412: a player fill ends any stall; the boost starts over (no boosted buy-back after a dump)
+            data.volumeBoost = 1;
+            data.lastGap = Double.NaN;
             data.guardBlockSeconds = GAP_GUARD_MIN_BLOCK_SECONDS
                     + data.rng.nextDouble() * (GAP_GUARD_MAX_BLOCK_SECONDS - GAP_GUARD_MIN_BLOCK_SECONDS);
         }
@@ -708,7 +768,12 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         // Cap the order: an oversized bot order walks the price through the whole virtual book in one
         // tick and can fill a far-away player limit order at its price (trading exploit).
         float factor = settings != null ? settings.maxOrderVolumeFactor() : DEFAULT_MAX_ORDER_VOLUME_FACTOR;
-        double limit = botOrderVolumeLimit(market.market.getMaxRealOrderVolume(), factor);
+        double baseLimit = botOrderVolumeLimit(market.market.getMaxRealOrderVolume(), factor);
+        // SM-412: boosted while the bot is stalled against the book refill far from its target (no boost without a
+        // limit). The boosted limit caps both scans below; the SM-334 ramp share itself is not boosted.
+        boolean boostable = !Double.isInfinite(baseLimit);
+        double limit = baseLimit * (volumeBoostEnabled ? data.volumeBoost : 1);
+        double lnGap = currentPrice > 0 && data.targetPrice > 0 ? Math.abs(Math.log(data.targetPrice / currentPrice)) : Double.NaN;
         // T-200: size from the exact one-sided virtual depth between the price and the target, read the
         // way the matching walk reads it (incl. the depth memory). A market order of that size ends at or
         // before the target's nearest price step (the book rounds the target, SM-398), so the bot never walks
@@ -734,6 +799,11 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         if (dir == 0 || (dir == -holdDir && Math.abs(data.targetPrice - currentPrice) < step
                 && Math.abs(data.targetPrice - data.extremeTarget) < step / 2)) {
             data.ref = next;
+            // SM-412: at the target the boost drops to 1 at once; a held reversal only decays it
+            if (boostable) {
+                if (dir == 0) data.volumeBoost = 1;
+                updateVolumeBoost(data, false, lnGap);
+            }
             return;
         }
         // T-207: don't trade into an empty price gap (e.g. right after a big player order swept the
@@ -748,6 +818,7 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         if (gapGuardEnabled && guardWindow && crossesEmptyGap(market.oderBook, currentPrice, guardTarget)) {
             // T-208: the reference freezes while the bot can't trade, so it doesn't run ahead of the price.
             if (data.ref.active()) data.targetPrice = Math.exp(data.ref.y());
+            if (boostable) updateVolumeBoost(data, false, lnGap); // SM-412: no stall while the guard holds the bot
             return;
         }
         data.ref = next;
@@ -756,6 +827,7 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         // the pause the bot sold the whole (thin, barely refilled) range between a pumped price and its target in
         // one go. An empty stretch before the first volume is still crossed in one step.
         double ramp = rampFraction(data.rampSteps, s.maxRampFraction());
+        boolean rampDone = data.rampSteps >= RAMP_SECONDS / STEP_SECONDS; // SM-412 stall condition (b)
         if (data.rampSteps < Integer.MAX_VALUE) data.rampSteps++;
         double available = Math.abs(market.oderBook.getRealVirtualAvailableVolume(data.targetPrice, s.availableVolumeLevels(), limit));
         // At least 0.01 (the smallest order) once any volume is available, so a small share of a thin book doesn't
@@ -769,6 +841,15 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
         double urgency = Math.max(0, pidFraction * direction);
         // Truncate (not round) to 0.01 so the order never exceeds the measured volume.
         double marketOrderAmount = direction * Math.floor(urgency * absVolumeToTarget * 100) / 100;
+        if (boostable) {
+            // SM-412 stall: fully ramped and fully urgent, the (boosted) limit is the binding cap, and the gap to the
+            // target shrank by less than half the target's max move this step. Else the boost decays.
+            float mm = maxMove > 0 ? maxMove : DEFAULT_MAX_TARGET_MOVE_PER_SECOND;
+            boolean stalled = rampDone && urgency >= 0.999
+                    && Math.abs(volumeToTarget) >= 0.999 * limit && ramp * available >= limit
+                    && data.lastGap - lnGap < 0.5 * mm * STEP_SECONDS; // NaN lastGap = false
+            updateVolumeBoost(data, stalled, lnGap);
+        }
         if(marketOrderAmount != 0)
         {
             market.market.placeOrder(marketOrderAmount);
@@ -778,6 +859,18 @@ public class TargetPriceBot extends ServerPlugin<TargetPriceBot.Settings, Target
             data.lastStep = new StepInfo(data.targetPrice, currentPrice, volumeToTarget, marketOrderAmount);
             info("Placing order: " + marketOrderAmount + " (PID-OUT: " + output + ", fraction: " + pidFraction + ", volumeToTarget: " + volumeToTarget + ")");
         }
+    }
+
+    /**
+     * SM-412: advances the market's volume boost by one bot step ({@link #nextVolumeBoost}) and remembers the gap.
+     *
+     * @param data    the market's bot state
+     * @param stalled true if the bot was stalled at this step
+     * @param lnGap   |ln(target / price)| at this step (NaN = unknown)
+     */
+    private static void updateVolumeBoost(RuntimeData data, boolean stalled, double lnGap) {
+        data.volumeBoost = nextVolumeBoost(data.volumeBoost, stalled, lnGap);
+        data.lastGap = lnGap;
     }
 
     @Override
