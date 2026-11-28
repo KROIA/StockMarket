@@ -8,6 +8,7 @@ import net.kroia.modutilities.setting.ModSettings;
 import net.kroia.modutilities.setting.Setting;
 import net.kroia.modutilities.setting.SettingsGroup;
 import net.kroia.modutilities.setting.parser.ItemStackJsonParser;
+import net.kroia.stockmarket.minecraft.compat.WebMarketCategory;
 import net.kroia.stockmarket.util.ClientSettings;
 import net.kroia.stockmarket.util.SlaveTrustCache;
 import net.minecraft.world.item.ItemStack;
@@ -437,6 +438,15 @@ public class StockMarketModSettings extends ModSettings {
          * Master only, never propagated. Default on (SM-404).
          */
         public final Setting<Boolean> WEB_INTERFACE_DOWNLOAD_TEXTURES = registerSetting("WEB_INTERFACE_DOWNLOAD_TEXTURES", true, Boolean.class);
+
+        /**
+         * SM-407: display order of the web interface's item categories, comma-separated category IDs
+         * ({@code WebMarketCategory}, e.g. {@code ores,ingots,...}). Read leniently on every {@code /api/markets}
+         * request ({@code WebMarketCategory.parseOrder}: unknown and repeated IDs are dropped, a missing one goes
+         * right after the category before it in the default order), so not restart-required. Master only, never propagated. Edited with ▲/▼ in the Mod Settings
+         * screen; the default is every category in its declaration order.
+         */
+        public final Setting<String> WEB_INTERFACE_CATEGORY_ORDER = registerSetting("WEB_INTERFACE_CATEGORY_ORDER", WebMarketCategory.DEFAULT_ORDER, String.class);
 
         public Integrations() { super("Integrations"); }
     }
