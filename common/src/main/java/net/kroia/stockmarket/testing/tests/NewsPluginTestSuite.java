@@ -148,7 +148,9 @@ public class NewsPluginTestSuite extends TestSuite {
         @Override public @NotNull ItemID getMarketID() { return id; }
         @Override public void setDefaultRealPrice(double v) { defaultPrice = v; }
         @Override public double getDefaultRealPrice() { return defaultPrice; }
-        @Override public double getPrice() { return targetPrice; }
+        /** SM-411: the current price when it differs from the target (NaN = same as the target). */
+        double price = Double.NaN;
+        @Override public double getPrice() { return Double.isNaN(price) ? targetPrice : price; }
         @Override public double convertBackendPriceToRealPrice(long backendPrice) { return backendPrice / 100.0; }
         @Override public long convertRealPriceToBackendPrice(double realPrice) { return (long) (realPrice * 100.0); }
         @Override public double getPreviousTargetPrice() { return targetPrice; }
@@ -243,6 +245,21 @@ public class NewsPluginTestSuite extends TestSuite {
 
         @Override protected long currentEpochMs() { return epochMs; }
         @Override protected long currentGameDay() { return 42L; }
+
+        /** SM-411 market-state stub: close reason per closed market ("" = closed without a reason). */
+        final Map<ItemID, String> closedMarkets = new HashMap<>();
+
+        @Override protected void closeMarketForStackReset(ItemID marketID) {
+            closedMarkets.put(marketID, "");
+        }
+        @Override protected void reopenMarketForStackReset(ItemID marketID) { closedMarkets.remove(marketID); }
+        @Override protected boolean isMarketOpenForStackReset(ItemID marketID) {
+            return !closedMarkets.containsKey(marketID);
+        }
+        @Override protected String closeReasonForStackReset(ItemID marketID) {
+            String reason = closedMarkets.get(marketID);
+            return reason == null || reason.isEmpty() ? null : reason;
+        }
     }
 
     // ========================================================================
