@@ -616,7 +616,7 @@
   "gui.stockmarket.target_price_bot.i_gain.tooltip": "Integral gain: accumulates the price gap over time to\nremove a persistent offset from the target.\nToo high causes overshoot and oscillation. Default: 0.1",
   "gui.stockmarket.target_price_bot.d_gain.tooltip": "Derivative gain: reacts to how fast the price gap\nchanges and dampens overshoot.\nDefault: 0 (off)",
   "gui.stockmarket.target_price_bot.rate.tooltip": "Limit of the integral term (anti-windup): caps how much\nthe accumulated price gap can add to the bot output.\nDefault: 0.1",
-  "gui.stockmarket.target_price_bot.max_order_factor.tooltip": "Largest order the bot may place in one step, as a multiple\nof this market's max player order size.\nLimits how far one bot order can move the price.\n0 = unlimited (also when the market has no player limit).\nDefault: 10",
+  "gui.stockmarket.target_price_bot.max_order_factor.tooltip": "Largest order the bot may place in one step, as a multiple\nof this market's max player order size.\nLimits how far one bot order can move the price.\n0 = unlimited (also when the market has no player limit).\nWhile the price stalls far from the bot's target, the bot raises\nthis up to 10x (resets on every player trade).\nDefault: 10",
   "gui.stockmarket.target_price_bot.max_target_move": "Max Target Move (%/s)",
   "gui.stockmarket.target_price_bot.max_target_move.tooltip": "How fast the target price the bot chases may move, in\npercent per second (compounding). A sudden jump of the\ntarget (e.g. heavy player buying) is then followed slowly.\n0 = no limit. Default: 0.5",
   "gui.stockmarket.target_price_bot.reversion_time": "Reversion Time (s)",
