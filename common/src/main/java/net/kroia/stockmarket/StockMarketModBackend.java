@@ -759,22 +759,21 @@ public class StockMarketModBackend implements StockMarketAPI {
 
         int marketsDeleted = 0;
         int ordersCancelled = 0;
-        List<CompletableFuture<Void>> deletes = new ArrayList<>();
+        List<Short> removedShorts = new ArrayList<>();
         for (ItemID id : removed) {
             var market = smm.getServerMarket(id);
             if (market != null) {
                 ordersCancelled += market.cancelAllPlayerOrdersAndBuffers(); // SM-269: book + buffers, real count
                 if (smm.deleteMarket(id)) marketsDeleted++;
             }
-            Optional<EqualityFilter> byMarket = Optional.of(new EqualityFilter(id.getShort()));
-            if (SERVER_INSTANCES.MARKET_PRICE_HISTORY_MANAGER != null)
-                deletes.add(SERVER_INSTANCES.MARKET_PRICE_HISTORY_MANAGER.removeHistory(Optional.empty(), byMarket));
-            if (SERVER_INSTANCES.ORDER_RECORD_MANAGER != null)
-                deletes.add(SERVER_INSTANCES.ORDER_RECORD_MANAGER.removeHistory(Optional.empty(), Optional.empty(), Optional.empty(), byMarket));
+            removedShorts.add(id.getShort());
         }
 
-        // SM-414: report the progress of the queued history deletes (console, and chat to SM admins)
-        MarketHistoryCleanupProgress.start(removed.size(), deletes);
+        // SM-414: one db-worker job deletes all their history in one transaction and reports a row-weighted progress
+        // (console, and chat to SM admins). Queued after the order records of the cancels above.
+        CompletableFuture<Void> deletes = SERVER_INSTANCES.DATABASE_MANAGER == null
+                ? CompletableFuture.completedFuture(null)
+                : MarketHistoryCleanupProgress.run(SERVER_INSTANCES.DATABASE_MANAGER, removedShorts);
 
         if (SERVER_INSTANCES.VILLAGER_TRADE_MANAGER != null)
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER.recomputeTable();
@@ -789,7 +788,7 @@ public class StockMarketModBackend implements StockMarketAPI {
         SERVER_INSTANCES.LOGGER.info("[StockMarketModBackend] Removed items of missing mods: " + removed.size()
                 + " ItemID(s), " + marketsDeleted + " market(s) deleted, " + ordersCancelled
                 + " player order(s) cancelled (locked money refunded, items not refunded), price and order history dropped");
-        return CompletableFuture.allOf(deletes.toArray(new CompletableFuture[0]));
+        return deletes;
     }
 
     private static void onItemIDsMerged(Map<ItemID, ItemID> aliasToCanonical) {

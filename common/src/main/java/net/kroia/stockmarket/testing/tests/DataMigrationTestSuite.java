@@ -293,26 +293,29 @@ public class DataMigrationTestSuite extends TestSuite {
     }
 
     /**
-     * SM-414: the progress counter of the startup history cleanup of removed ItemIDs reports each 10% step once,
-     * 100 on the last job, and the step logic also works for fewer than 10 jobs.
+     * SM-414: the row-weighted progress of the startup history cleanup of removed ItemIDs. Many empty or tiny
+     * deletes move it little, each heavy delete reports the highest 10% step it crosses, the last delete reaches
+     * 100, and a total of 0 rows never reports a step.
      */
     private TestResult test_historyCleanupProgress() {
-        MarketHistoryCleanupProgress p = new MarketHistoryCleanupProgress(2000);
+        // 100 tiny markets of 1 row, then 4 heavy ones of 24_975 rows: 100_000 rows in all
+        MarketHistoryCleanupProgress p = new MarketHistoryCleanupProgress(100_000);
         List<Integer> steps = new java.util.ArrayList<>();
-        for (int i = 0; i < 2000; i++) {
-            int step = p.onJobDone();
+        for (int i = 0; i < 100; i++) {
+            int step = p.onRowsDeleted(1);
             if (step > 0) steps.add(step);
-            if (i == 799 && p.percent() != 40) return fail("40% expected after 800/2000 jobs, got " + p.percent());
         }
-        if (!steps.equals(List.of(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)))
-            return fail("steps for 2000 jobs: " + steps);
-        if (p.done() != 2000 || p.percent() != 100) return fail("done " + p.done() + ", percent " + p.percent());
-        // 3 jobs: 1/3 crosses 10, 20 and 30 -> highest (30); 2/3 -> 60
+        if (!steps.isEmpty() || p.percent() != 0) return fail("tiny deletes moved the progress: " + steps + ", " + p.percent() + "%");
+        for (int i = 0; i < 4; i++) steps.add(p.onRowsDeleted(24_975));
+        // 25_075 -> 20 (crosses 10 and 20, reports the highest); 50_050 -> 50; 75_025 -> 70; 100_000 -> 100
+        if (!steps.equals(List.of(20, 50, 70, 100))) return fail("steps of the heavy deletes: " + steps);
+        if (p.done() != 100_000 || p.percent() != 100) return fail("done " + p.done() + ", percent " + p.percent());
         if (MarketHistoryCleanupProgress.stepReached(0, 1, 3) != 30
                 || MarketHistoryCleanupProgress.stepReached(1, 2, 3) != 60
+                || MarketHistoryCleanupProgress.stepReached(0, 3_000_000_000L, 3_000_000_000L) != 100
                 || MarketHistoryCleanupProgress.stepReached(5, 6, 2000) != -1
                 || MarketHistoryCleanupProgress.stepReached(0, 0, 0) != -1)
             return fail("stepReached edge cases");
-        return pass("history cleanup progress: 10 steps for 2000 jobs, small-count and zero edge cases");
+        return pass("history cleanup progress: row-weighted steps 20/50/70/100, small-count, long and zero edge cases");
     }
 }
