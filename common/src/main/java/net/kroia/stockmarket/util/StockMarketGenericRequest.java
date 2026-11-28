@@ -122,7 +122,7 @@ public abstract class StockMarketGenericRequest<IN, OUT> extends GenericRequest<
      * @param excludePlayer UUID of the player to exclude from the broadcast (the one who made the change), or null to send to all admins
      * @param message       the message text (will be prefixed with [StockMarket] and colored gold)
      */
-    protected void broadcastToAdmins(@Nullable UUID excludePlayer, String message) {
+    protected static void broadcastToAdmins(@Nullable UUID excludePlayer, String message) {
         broadcastToAdmins(excludePlayer, Component.literal(message));
     }
 
@@ -135,7 +135,7 @@ public abstract class StockMarketGenericRequest<IN, OUT> extends GenericRequest<
      * @param message       message body, usually {@code Component.translatable(key, args)};
      *                      prefixed with a literal "[StockMarket] " and colored gold
      */
-    protected void broadcastToAdmins(@Nullable UUID excludePlayer, Component message) {
+    public static void broadcastToAdmins(@Nullable UUID excludePlayer, Component message) {
         MinecraftServer server = UtilitiesPlatform.getServer();
         if (server == null) return;
 

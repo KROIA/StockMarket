@@ -13,6 +13,7 @@ import net.kroia.stockmarket.data.StockMarketDataMigration;
 import net.kroia.stockmarket.news.NewsHistory;
 import net.kroia.stockmarket.news.NewsRecord;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.stockmarket.util.MarketHistoryCleanupProgress;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -55,6 +56,7 @@ public class DataMigrationTestSuite extends TestSuite {
         addTest("half_life_marker_keeps_10", this::test_halfLifeMarkerKeeps10);
         addTest("fresh_world_marker_only", this::test_freshWorld);
         addTest("newer_save_refused_untouched", this::test_newerSave);
+        addTest("history_cleanup_progress_steps", this::test_historyCleanupProgress); // SM-414
     }
 
     private static final String OLD_SETTINGS =
@@ -288,5 +290,29 @@ public class DataMigrationTestSuite extends TestSuite {
             walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         } catch (Exception ignored) {
         }
+    }
+
+    /**
+     * SM-414: the progress counter of the startup history cleanup of removed ItemIDs reports each 10% step once,
+     * 100 on the last job, and the step logic also works for fewer than 10 jobs.
+     */
+    private TestResult test_historyCleanupProgress() {
+        MarketHistoryCleanupProgress p = new MarketHistoryCleanupProgress(2000);
+        List<Integer> steps = new java.util.ArrayList<>();
+        for (int i = 0; i < 2000; i++) {
+            int step = p.onJobDone();
+            if (step > 0) steps.add(step);
+            if (i == 799 && p.percent() != 40) return fail("40% expected after 800/2000 jobs, got " + p.percent());
+        }
+        if (!steps.equals(List.of(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)))
+            return fail("steps for 2000 jobs: " + steps);
+        if (p.done() != 2000 || p.percent() != 100) return fail("done " + p.done() + ", percent " + p.percent());
+        // 3 jobs: 1/3 crosses 10, 20 and 30 -> highest (30); 2/3 -> 60
+        if (MarketHistoryCleanupProgress.stepReached(0, 1, 3) != 30
+                || MarketHistoryCleanupProgress.stepReached(1, 2, 3) != 60
+                || MarketHistoryCleanupProgress.stepReached(5, 6, 2000) != -1
+                || MarketHistoryCleanupProgress.stepReached(0, 0, 0) != -1)
+            return fail("stepReached edge cases");
+        return pass("history cleanup progress: 10 steps for 2000 jobs, small-count and zero edge cases");
     }
 }

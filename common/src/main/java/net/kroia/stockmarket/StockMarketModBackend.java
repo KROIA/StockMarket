@@ -773,6 +773,9 @@ public class StockMarketModBackend implements StockMarketAPI {
                 deletes.add(SERVER_INSTANCES.ORDER_RECORD_MANAGER.removeHistory(Optional.empty(), Optional.empty(), Optional.empty(), byMarket));
         }
 
+        // SM-414: report the progress of the queued history deletes (console, and chat to SM admins)
+        MarketHistoryCleanupProgress.start(removed.size(), deletes);
+
         if (SERVER_INSTANCES.VILLAGER_TRADE_MANAGER != null)
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER.recomputeTable();
         // BankSystem first: if the server dies between the two saves, a stale StockMarket order
@@ -966,6 +969,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             SERVER_INSTANCES.DATABASE_MANAGER.close();
             SERVER_INSTANCES.DATABASE_MANAGER = null;
         }
+        MarketHistoryCleanupProgress.onServerStop(); // SM-414: after the db-worker drain
         OrderOriginLog.close(); // no-op on slaves
 
         // SM-249: no MultiServerManager.stop()/cleanup() here. BankSystem owns the MultiServerManager lifecycle
@@ -981,6 +985,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             return;
         sendJoinToMaster(player);
         PlayerJoinSyncPacket.send(player);
+        MarketHistoryCleanupProgress.onPlayerJoin(player); // SM-414
     }
 
     /**
