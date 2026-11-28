@@ -57,6 +57,7 @@ public class DataMigrationTestSuite extends TestSuite {
         addTest("fresh_world_marker_only", this::test_freshWorld);
         addTest("newer_save_refused_untouched", this::test_newerSave);
         addTest("history_cleanup_progress_steps", this::test_historyCleanupProgress); // SM-414
+        addTest("history_cleanup_pending_list", this::test_historyCleanupPendingList); // SM-415
     }
 
     private static final String OLD_SETTINGS =
@@ -317,5 +318,34 @@ public class DataMigrationTestSuite extends TestSuite {
                 || MarketHistoryCleanupProgress.stepReached(0, 0, 0) != -1)
             return fail("stepReached edge cases");
         return pass("history cleanup progress: row-weighted steps 20/50/70/100, small-count, long and zero edge cases");
+    }
+
+    /**
+     * SM-415: the pending list of the resumable history cleanup. A missing file is empty; adds merge without
+     * duplicates (sorted, negative shorts kept); a garbage line is skipped; removing a part keeps the rest; removing
+     * the last ID deletes the file.
+     */
+    private TestResult test_historyCleanupPendingList() {
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_cleanup_pending");
+            Path file = dir.resolve("Database").resolve(MarketHistoryCleanupProgress.PENDING_FILE);
+            if (!MarketHistoryCleanupProgress.loadPending(file).isEmpty()) return fail("missing file not empty");
+            MarketHistoryCleanupProgress.addPending(file, List.of((short) 7, (short) 3));
+            MarketHistoryCleanupProgress.addPending(file, List.of((short) 3, (short) -5));
+            if (!MarketHistoryCleanupProgress.loadPending(file).equals(List.of((short) -5, (short) 3, (short) 7)))
+                return fail("after adds: " + MarketHistoryCleanupProgress.loadPending(file));
+            Files.writeString(file, Files.readString(file) + "garbage\n");
+            MarketHistoryCleanupProgress.removePending(file, List.of((short) 3, (short) 99));
+            if (!MarketHistoryCleanupProgress.loadPending(file).equals(List.of((short) -5, (short) 7)))
+                return fail("after remove: " + MarketHistoryCleanupProgress.loadPending(file));
+            MarketHistoryCleanupProgress.removePending(file, List.of((short) -5, (short) 7));
+            if (Files.exists(file)) return fail("empty list left the file behind");
+            return pass("pending list: add/merge/sort, garbage line skipped, partial remove, file deleted when empty");
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            deleteRecursive(dir);
+        }
     }
 }

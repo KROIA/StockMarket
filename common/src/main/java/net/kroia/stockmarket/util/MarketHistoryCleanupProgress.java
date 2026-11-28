@@ -8,8 +8,15 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -19,8 +26,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 
 /**
  * SM-414: deletes the price and order history of the ItemIDs that
@@ -40,6 +49,11 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>an admin who joins while it runs gets one line with the current progress ({@link #onPlayerJoin});</li>
  *   <li>a server stop before the end logs how far it got ({@link #onServerStop}).</li>
  * </ul>
+ * SM-415: the cleanup is resumable. {@link #run} first adds the IDs to a small pending file next to the database
+ * ({@link #PENDING_FILE}) and the job removes them only after its commit; {@link #resume} runs the rest again on the
+ * next start. A stop before the end (job dropped from the queue, or interrupted and partly committed by
+ * {@link DatabaseManager#close()}) therefore only delays the cleanup: the deletes are idempotent, markets already
+ * deleted simply count 0 rows.
  * The counter is advanced on the db-worker; chat hops to the server thread.
  */
 public final class MarketHistoryCleanupProgress {
@@ -58,6 +72,13 @@ public final class MarketHistoryCleanupProgress {
     private static final String[][] TABLES = {{"MarketPrice", "marketid"}, {"OrderHistory", "itemid"}};
 
     private static final String KEY = "message.stockmarket.admin_broadcast.history_cleanup_";
+
+    /**
+     * SM-415: file name of the pending list in {@link DatabaseManager#DATABASE_PATH}: the ItemID shorts whose history
+     * still has to be deleted, one per line. Next to {@code stockdata.db} because it describes rows of that file
+     * (a deleted database folder takes it along); master only. Deleted when the list becomes empty.
+     */
+    public static final String PENDING_FILE = "history_cleanup_pending.txt";
 
     /** The running cleanup (master only), or null. Cleared when it finishes or the server stops. */
     private static volatile @Nullable MarketHistoryCleanupProgress current;
@@ -80,20 +101,29 @@ public final class MarketHistoryCleanupProgress {
      * in {@code MarketPrice} and {@code OrderHistory}, deletes market by market (markets without rows are skipped)
      * and commits once at the end. On an error the transaction is rolled back and logged. Server thread.
      *
+     * <p>
+     * SM-415: before queuing, the IDs are added to {@code pendingFile}; the job removes them after its commit
+     * succeeded (or when there was nothing to delete). On a rollback, a dropped job or a stop they stay pending
+     * and {@link #resume} deletes the rest on the next start.
+     *
      * @param db             the open StockMarket database
      * @param removedMarkets ItemID shorts of the removed markets
+     * @param pendingFile    the pending list ({@link #pendingFile}), or null to not persist (no resume)
      * @return completes (never exceptionally) when the job has finished, failed or could not be queued
      */
-    public static CompletableFuture<Void> run(DatabaseManager db, List<Short> removedMarkets) {
+    public static CompletableFuture<Void> run(DatabaseManager db, List<Short> removedMarkets, @Nullable Path pendingFile) {
         CompletableFuture<Void> finished = new CompletableFuture<>();
         if (removedMarkets.isEmpty()) {
             finished.complete(null);
             return finished;
         }
+        if (pendingFile != null)
+            addPending(pendingFile, removedMarkets);
         try {
             db.getDatabaseThread().execute((DatabaseManager.SelfTimedJob) () -> {
                 try {
-                    runJob(db, removedMarkets);
+                    if (runJob(db, removedMarkets) && pendingFile != null)
+                        removePending(pendingFile, removedMarkets);
                 } finally {
                     finished.complete(null);
                 }
@@ -104,8 +134,116 @@ public final class MarketHistoryCleanupProgress {
         return finished;
     }
 
-    /** The db-worker job of {@link #run}. */
-    private static void runJob(DatabaseManager db, List<Short> ids) {
+    /**
+     * SM-415: on server start (master, database open, markets loaded) queues the cleanup of the IDs a previous
+     * start did not finish. An ID that is in use again ({@code inUse}: it has a market or resolves to an item) is
+     * not touched, only dropped from the list with a WARN; BankSystem keeps removed shorts reserved
+     * (monotonic {@code nextShortCounter}), so this should never happen. Server thread.
+     *
+     * @param db          the open StockMarket database
+     * @param pendingFile the pending list ({@link #pendingFile})
+     * @param inUse       true for an ItemID short that must keep its history
+     * @return completes (never exceptionally) when the resumed job has finished; already complete when nothing is pending
+     */
+    public static CompletableFuture<Void> resume(DatabaseManager db, Path pendingFile, Predicate<Short> inUse) {
+        List<Short> pending = loadPending(pendingFile);
+        if (pending.isEmpty())
+            return CompletableFuture.completedFuture(null);
+        List<Short> skipped = pending.stream().filter(inUse).toList();
+        if (!skipped.isEmpty()) {
+            StockMarketMod.LOGGER.warn("[StockMarket] Market history cleanup: ItemID(s) {} are in use again, their history is kept and they leave the pending cleanup",
+                    skipped);
+            removePending(pendingFile, skipped);
+        }
+        List<Short> ids = pending.stream().filter(inUse.negate()).toList();
+        if (!ids.isEmpty())
+            StockMarketMod.LOGGER.info("[StockMarket] Resuming the unfinished price/order history cleanup of {} removed markets", ids.size());
+        return run(db, ids, pendingFile);
+    }
+
+    /**
+     * SM-415: the pending list of this world, next to the database.
+     *
+     * @param server the running server
+     * @return {@code <world>/data/StockMarket/Database/}{@value #PENDING_FILE}
+     */
+    public static Path pendingFile(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve(DatabaseManager.DATABASE_PATH).resolve(PENDING_FILE);
+    }
+
+    /**
+     * SM-415: reads the pending list. A missing file is an empty list; unreadable lines are skipped with a WARN.
+     *
+     * @param file the pending list
+     * @return the pending ItemID shorts, ascending, no duplicates
+     */
+    public static synchronized List<Short> loadPending(Path file) {
+        if (!Files.isRegularFile(file))
+            return List.of();
+        TreeSet<Short> ids = new TreeSet<>();
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                line = line.strip();
+                if (line.isEmpty()) continue;
+                try {
+                    ids.add(Short.parseShort(line));
+                } catch (NumberFormatException e) {
+                    StockMarketMod.LOGGER.warn("[StockMarket] {}: skipping invalid line '{}'", file.getFileName(), line);
+                }
+            }
+        } catch (IOException e) {
+            StockMarketMod.LOGGER.error("[StockMarket] Failed to read the pending history cleanup list {}", file, e);
+        }
+        return new ArrayList<>(ids);
+    }
+
+    /**
+     * SM-415: adds IDs to the pending list (synced to disk before it returns). Server thread.
+     *
+     * @param file the pending list
+     * @param ids  ItemID shorts to add
+     */
+    public static synchronized void addPending(Path file, List<Short> ids) {
+        TreeSet<Short> all = new TreeSet<>(loadPending(file));
+        if (all.addAll(ids)) writePending(file, all);
+    }
+
+    /**
+     * SM-415: removes IDs from the pending list; deletes the file when the list becomes empty. Any thread (db-worker).
+     *
+     * @param file the pending list
+     * @param ids  ItemID shorts whose cleanup is done
+     */
+    public static synchronized void removePending(Path file, List<Short> ids) {
+        TreeSet<Short> all = new TreeSet<>(loadPending(file));
+        if (all.removeAll(ids)) writePending(file, all);
+    }
+
+    /** SM-415: writes the list to a temp file with SYNC and moves it over the old one; deletes the file when empty. */
+    private static void writePending(Path file, TreeSet<Short> ids) {
+        try {
+            if (ids.isEmpty()) {
+                Files.deleteIfExists(file);
+                return;
+            }
+            Files.createDirectories(file.getParent());
+            StringBuilder sb = new StringBuilder();
+            for (short id : ids) sb.append(id).append('\n');
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(tmp, sb, StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, StandardOpenOption.SYNC);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            StockMarketMod.LOGGER.error("[StockMarket] Failed to write the pending history cleanup list {}", file, e);
+        }
+    }
+
+    /**
+     * The db-worker job of {@link #run}.
+     *
+     * @return true when the deletes are committed or there was nothing to delete (SM-415: the IDs leave the pending list)
+     */
+    private static boolean runJob(DatabaseManager db, List<Short> ids) {
         Connection c = db.getConnection();
         MarketHistoryCleanupProgress p = null;
         try {
@@ -119,7 +257,7 @@ public final class MarketHistoryCleanupProgress {
             if (totalRows == 0) {
                 StockMarketMod.LOGGER.info("[StockMarket] Market history cleanup: {} removed markets have no price/order history, nothing to delete",
                         ids.size());
-                return;
+                return true;
             }
             p = new MarketHistoryCleanupProgress(totalRows);
             current = p;
@@ -141,9 +279,10 @@ public final class MarketHistoryCleanupProgress {
             }
             if (!db.commitTransaction()) { // rolled back and logged by commitTransaction
                 p.abort("the commit failed, all deletes were rolled back");
-                return;
+                return false;
             }
             p.finish();
+            return true;
         } catch (SQLException | RuntimeException e) {
             try {
                 c.rollback();
@@ -152,6 +291,7 @@ public final class MarketHistoryCleanupProgress {
             }
             StockMarketMod.LOGGER.error("[StockMarket] Market history cleanup failed, rolled back", e);
             if (p != null) p.abort("it failed, all deletes were rolled back");
+            return false;
         }
     }
 
@@ -203,7 +343,7 @@ public final class MarketHistoryCleanupProgress {
 
     /** SM-414: ends the tracking of a failed cleanup with one WARN line. */
     private void abort(String why) {
-        StockMarketMod.LOGGER.warn("[StockMarket] Market history cleanup stopped at {}% ({}/{} rows): {}; the history rows stay in the database",
+        StockMarketMod.LOGGER.warn("[StockMarket] Market history cleanup stopped at {}% ({}/{} rows): {}; the history rows stay pending and are deleted on the next start",
                 percent(), done(), total, why);
         if (current == this) current = null;
     }
@@ -248,13 +388,13 @@ public final class MarketHistoryCleanupProgress {
 
     /**
      * SM-414: call after the database is closed (queued jobs drained or dropped). Logs how far an unfinished
-     * cleanup got; rows it did not delete and commit stay in the database (SM-415).
+     * cleanup got. SM-415: the rest is deleted on the next start ({@link #resume}).
      */
     public static void onServerStop() {
         MarketHistoryCleanupProgress p = current;
         current = null;
         if (p == null) return;
-        StockMarketMod.LOGGER.warn("[StockMarket] Server stopped before the market history cleanup finished: {}% ({}/{} rows); the history rows it did not delete and commit stay in the database",
+        StockMarketMod.LOGGER.warn("[StockMarket] Server stopped before the market history cleanup finished: {}% ({}/{} rows); the cleanup continues on the next start",
                 p.percent(), p.done(), p.total);
     }
 
