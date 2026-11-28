@@ -4,15 +4,21 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -22,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -35,6 +42,12 @@ public final class HeadlessFirefox {
 
     /** System property with the Firefox executable; default its Windows install path. */
     public static final String PROPERTY = "stockmarket.firefox";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(HeadlessFirefox.class);
+    /** SM-409: seconds each startup command (session.new, tab, viewport, first load) may take before Firefox is relaunched once. */
+    private static final int STARTUP_TIMEOUT_S = 15;
+    /** SM-409: seconds to wait for another JVM's Firefox startup before starting anyway. */
+    private static final int LOCK_WAIT_S = 30;
 
     private HeadlessFirefox() {
     }
@@ -97,61 +110,119 @@ public final class HeadlessFirefox {
         T run(Bidi bidi, String context) throws Exception;
     }
 
-    /** Loads {@code url} in the page and waits until it has loaded. */
+    /** Loads {@code url} in the page and waits until it has loaded (at most 60 s). */
     private static void navigate(Bidi bidi, String context, String url) throws Exception {
-        bidi.call("browsingContext.navigate", json("context", context, "url", url, "wait", "complete"));
+        navigate(bidi, context, url, 60);
+    }
+
+    /**
+     * Loads {@code url} in the page and waits until it has loaded.
+     *
+     * @param timeoutSeconds how long Firefox may take to answer
+     */
+    private static void navigate(Bidi bidi, String context, String url, int timeoutSeconds) throws Exception {
+        bidi.call("browsingContext.navigate", json("context", context, "url", url, "wait", "complete"), timeoutSeconds);
     }
 
     private static JsonObject evaluate(Bidi bidi, String context, String script) throws Exception {
         return bidi.call("script.evaluate", json("expression", script, "target", json("context", context), "awaitPromise", true));
     }
 
-    /** Opens a new tab and returns its browsing context id. */
-    private static String createTab(Bidi bidi) throws Exception {
-        // SM-400: right after session.new, Firefox may still be replacing its startup context and discard the call
+    /**
+     * SM-409: whether a startup command failed in a way a fresh Firefox fixes: no answer in time (seen when two test
+     * JVMs start Firefox at once), or the startup context was discarded right after session.new (SM-400).
+     */
+    private static boolean isStartupGlitch(IOException e) {
+        String msg = String.valueOf(e.getMessage());
+        return msg.contains(Bidi.NO_ANSWER) || msg.contains("no such frame") || msg.contains("DiscardedBrowsingContext");
+    }
+
+    /**
+     * Starts Firefox, opens {@code url} in a 1920x1080 tab and runs {@code action} on it. The startup (launch up to the
+     * first page load) holds {@link #startupLock()} and is tried twice (SM-409): on a startup glitch
+     * ({@link #isStartupGlitch}) that Firefox and its child processes are ended and a fresh one (new port, new
+     * profile) is started.
+     */
+    private static <T> T withPage(Path firefox, String url, PageAction<T> action) throws Exception {
         for (int attempt = 1; ; attempt++) {
+            Path profile = Files.createTempDirectory("sm-firefox");
+            Process process = null;
+            Bidi bidi = null;
             try {
-                return bidi.call("browsingContext.create", json("type", "tab")).get("context").getAsString();
-            } catch (IOException e) {
-                String msg = String.valueOf(e.getMessage());
-                if (attempt >= 3 || !(msg.contains("no such frame") || msg.contains("DiscardedBrowsingContext"))) throw e;
-                Thread.sleep(500);
+                String context;
+                try (AutoCloseable lock = startupLock()) {
+                    int port = freePort();
+                    // US number and date format whatever the PC's region (the page formats with the browser's locale)
+                    Files.writeString(profile.resolve("user.js"), String.join("\n",
+                            "user_pref(\"intl.locale.requested\", \"en-US\");",
+                            "user_pref(\"intl.accept_languages\", \"en-US, en\");",
+                            "user_pref(\"intl.regional_prefs.use_os_locales\", false);",
+                            "user_pref(\"javascript.use_us_english_locale\", true);", ""));
+                    process = new ProcessBuilder(firefox.toString(), "--headless", "--no-remote", "--profile", profile.toString(),
+                            "--remote-debugging-port", String.valueOf(port))
+                            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                    LOGGER.info("[HeadlessFirefox] attempt {}: Firefox pid {} on remote debugging port {}", attempt, process.pid(), port);
+                    bidi = Bidi.connect(port);
+                    bidi.call("session.new", json("capabilities", new JsonObject()), STARTUP_TIMEOUT_S);
+                    context = bidi.call("browsingContext.create", json("type", "tab"), STARTUP_TIMEOUT_S).get("context").getAsString();
+                    bidi.call("browsingContext.setViewport", json("context", context, "viewport", json("width", 1920, "height", 1080)), STARTUP_TIMEOUT_S);
+                    navigate(bidi, context, url, STARTUP_TIMEOUT_S);
+                } catch (IOException e) {
+                    if (attempt >= 2 || !isStartupGlitch(e)) throw e;
+                    LOGGER.warn("[HeadlessFirefox] startup failed ({}), relaunching Firefox once", e.getMessage());
+                    continue; // the finally below ends this Firefox first
+                }
+                T result = action.run(bidi, context);
+                bidi.call("session.end", new JsonObject());
+                return result;
+            } finally {
+                if (bidi != null) bidi.close();
+                if (process != null) {
+                    process.descendants().forEach(ProcessHandle::destroy);
+                    process.destroy();
+                    if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                        process.descendants().forEach(ProcessHandle::destroyForcibly);
+                        process.destroyForcibly();
+                    }
+                }
+                try (Stream<Path> files = Files.walk(profile)) {
+                    files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                } catch (IOException ignored) {
+                    // a leftover temp profile is harmless
+                }
             }
         }
     }
 
-    private static <T> T withPage(Path firefox, String url, PageAction<T> action) throws Exception {
-        int port = freePort();
-        Path profile = Files.createTempDirectory("sm-firefox");
-        // US number and date format whatever the PC's region (the page formats with the browser's locale)
-        Files.writeString(profile.resolve("user.js"), String.join("\n",
-                "user_pref(\"intl.locale.requested\", \"en-US\");",
-                "user_pref(\"intl.accept_languages\", \"en-US, en\");",
-                "user_pref(\"intl.regional_prefs.use_os_locales\", false);",
-                "user_pref(\"javascript.use_us_english_locale\", true);", ""));
-        Process process = new ProcessBuilder(firefox.toString(), "--headless", "--no-remote", "--profile", profile.toString(),
-                "--remote-debugging-port", String.valueOf(port))
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        try (Bidi bidi = Bidi.connect(port)) {
-            bidi.call("session.new", json("capabilities", new JsonObject()));
-            String context = createTab(bidi);
-            bidi.call("browsingContext.setViewport", json("context", context, "viewport", json("width", 1920, "height", 1080)));
-            navigate(bidi, context, url);
-            T result = action.run(bidi, context);
-            bidi.call("session.end", new JsonObject());
-            return result;
-        } finally {
-            process.descendants().forEach(ProcessHandle::destroy);
-            process.destroy();
-            if (!process.waitFor(10, TimeUnit.SECONDS)) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
+    /**
+     * SM-409: an inter-process lock on {@code sm-firefox-startup.lock} in {@code java.io.tmpdir}, so test JVMs running
+     * side by side (Fabric and NeoForge cells) start their Firefox one after another. Waits at most
+     * {@link #LOCK_WAIT_S} seconds, then goes on without the lock (a stale holder can't block forever).
+     *
+     * @return closing it releases the lock
+     */
+    private static AutoCloseable startupLock() throws IOException, InterruptedException {
+        FileChannel channel = FileChannel.open(Paths.get(System.getProperty("java.io.tmpdir"), "sm-firefox-startup.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOCK_WAIT_S);
+            while (true) {
+                FileLock lock;
+                try {
+                    lock = channel.tryLock();
+                } catch (OverlappingFileLockException e) {
+                    lock = null; // another thread of this JVM holds it
+                }
+                if (lock != null) return channel::close; // closing the channel releases the lock
+                if (System.nanoTime() > deadline) {
+                    LOGGER.warn("[HeadlessFirefox] startup lock still held after {} s, starting Firefox without it", LOCK_WAIT_S);
+                    return channel::close;
+                }
+                Thread.sleep(200);
             }
-            try (Stream<Path> files = Files.walk(profile)) {
-                files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-            } catch (IOException ignored) {
-                // a leftover temp profile is harmless
-            }
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            channel.close();
+            throw e;
         }
     }
 
@@ -193,13 +264,34 @@ public final class HeadlessFirefox {
             return bidi;
         }
 
+        /** Text in the IOException of a command that got no answer in time. */
+        static final String NO_ANSWER = "no answer in";
+
         /** Sends a command and returns its result; throws on an error answer or after 60 s. */
         JsonObject call(String method, JsonObject params) throws Exception {
+            return call(method, params, 60);
+        }
+
+        /**
+         * Sends a command and returns its result.
+         *
+         * @param method         the BiDi command, e.g. {@code browsingContext.navigate}
+         * @param params         its parameters
+         * @param timeoutSeconds how long to wait for the answer
+         * @throws IOException on an error answer, or "{@code <method>: no answer in <n> s}" on a timeout (SM-409)
+         */
+        JsonObject call(String method, JsonObject params, int timeoutSeconds) throws Exception {
             int id = ids.incrementAndGet();
             CompletableFuture<JsonObject> answer = new CompletableFuture<>();
             pending.put(id, answer);
-            socket.sendText(json("id", id, "method", method, "params", params).toString(), true).get(10, TimeUnit.SECONDS);
-            JsonObject reply = answer.get(60, TimeUnit.SECONDS);
+            JsonObject reply;
+            try {
+                socket.sendText(json("id", id, "method", method, "params", params).toString(), true).get(10, TimeUnit.SECONDS);
+                reply = answer.get(timeoutSeconds, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                pending.remove(id);
+                throw new IOException(method + ": " + NO_ANSWER + " " + timeoutSeconds + " s", e);
+            }
             if (reply.has("error")) throw new IOException(method + ": " + reply.get("error") + " " + reply.get("message"));
             return reply.getAsJsonObject("result");
         }
