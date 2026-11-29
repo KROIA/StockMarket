@@ -4,6 +4,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
 
@@ -19,12 +20,15 @@ import java.util.function.Consumer;
  * and renders an X drawn with lines above the item icon Z-level.
  * <p>
  * Selection highlighting is driven externally via {@link #setSelected(boolean)}.
+ * <p>
+ * SM-413: with a {@code null} {@code onRemove} the close button is hidden and the
+ * whole icon selects (plain selectable icon for item grids).
  */
 public class MarketItemButton extends ItemView {
 
     private final ItemID marketID;
     private final Consumer<ItemID> onSelected;
-    private final Runnable onRemove;
+    private final @Nullable Runnable onRemove;
     private boolean selected = false;
     private boolean closeButtonPressed = false;
 
@@ -32,9 +36,10 @@ public class MarketItemButton extends ItemView {
      * @param stack      the item stack to display
      * @param marketID   the market this button represents
      * @param onSelected called when the icon area (not close button) is clicked
-     * @param onRemove   called when the close button is pressed and released
+     * @param onRemove   called when the close button is pressed and released;
+     *                   {@code null} hides the close button (SM-413)
      */
-    public MarketItemButton(ItemStack stack, ItemID marketID, Consumer<ItemID> onSelected, Runnable onRemove) {
+    public MarketItemButton(ItemStack stack, ItemID marketID, Consumer<ItemID> onSelected, @Nullable Runnable onRemove) {
         super(stack);
         this.marketID = marketID;
         this.onSelected = onSelected;
@@ -67,6 +72,7 @@ public class MarketItemButton extends ItemView {
     @Override
     protected void render() {
         super.render();
+        if (onRemove == null) return; // SM-413: no close button
         int w = getWidth();
         int h = getHeight();
         int closeW = w / 2;
@@ -115,6 +121,7 @@ public class MarketItemButton extends ItemView {
     }
 
     private boolean isInCloseArea(int mouseX, int mouseY) {
+        if (onRemove == null) return false; // SM-413: no close button
         int closeW = getWidth() / 2;
         int closeH = getHeight() / 2;
         int closeX = getWidth() - closeW;
