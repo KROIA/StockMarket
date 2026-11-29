@@ -84,6 +84,7 @@ public class MarketMergeConsolidationTestSuite extends TestSuite {
         addTest("event_driven_merge_consolidates", this::test_eventDrivenMerge_consolidates);
         addTest("deleted_market_refunds_locked_funds", this::test_deletedMarket_refundsLockedFunds);
         addTest("removed_item_ids_drop_market_and_refund_money", this::test_removedItemIDs_dropMarketAndRefundMoney);
+        addTest("pending_history_cleanup_resumes_on_start", this::test_pendingHistoryCleanup_resumesOnStart); // SM-415
     }
 
     // ========================================================================
@@ -678,6 +679,51 @@ public class MarketMergeConsolidationTestSuite extends TestSuite {
             return fail("Exception: " + e);
         } finally {
             restoreState(snapshot);
+        }
+    }
+
+    /**
+     * SM-415: a history cleanup the previous start did not finish. A price row of an unused ItemID short (no item,
+     * no market) is listed in the pending file, together with the short of a live item;
+     * {@link StockMarketModBackend#resumeHistoryCleanup()} (what the master setup runs on start) must delete the
+     * row of the unused short, keep the live item's history untouched and drop both from the pending list.
+     */
+    private TestResult test_pendingHistoryCleanup_resumesOnStart() {
+        ServerMarketManager smm = getServerMarketManagerOrFail();
+        if (smm == null) return fail("ServerMarketManager unavailable — not master?");
+        if (backend.MARKET_PRICE_HISTORY_MANAGER == null) return fail("MARKET_PRICE_HISTORY_MANAGER is null");
+        var server = net.kroia.modutilities.UtilitiesPlatform.getServer();
+        if (server == null) return fail("no server");
+        ItemID live = smm.getTradingCurrencyID();
+        if (live == null || !live.isValid()) return fail("trading currency unavailable");
+        short unused = 0;
+        for (short s = Short.MAX_VALUE; s > 0; s--) {
+            ItemID id = new ItemID(s);
+            if (!id.isValid() && smm.getServerMarket(id) == null) { unused = s; break; }
+        }
+        if (unused == 0) return fail("no unused ItemID short found");
+        java.nio.file.Path file = net.kroia.stockmarket.util.MarketHistoryCleanupProgress.pendingFile(server);
+        try {
+            backend.MARKET_PRICE_HISTORY_MANAGER.save(new MarketPriceStruct(
+                    unused, 100L, 90L, 110L, System.currentTimeMillis(), 0f)).get(5, TimeUnit.SECONDS);
+            net.kroia.stockmarket.util.MarketHistoryCleanupProgress.addPending(file, List.of(unused, live.getShort()));
+
+            StockMarketModBackend.resumeHistoryCleanup().get(10, TimeUnit.SECONDS);
+
+            List<MarketPriceStruct> rows = backend.MARKET_PRICE_HISTORY_MANAGER.getHistory(Optional.empty(),
+                    Optional.of(new EqualityFilter(unused)), 10).get(5, TimeUnit.SECONDS);
+            TestResult r = assertTrue("price history of the pending ID deleted", rows.isEmpty());
+            if (!r.passed()) return r;
+            List<Short> pending = net.kroia.stockmarket.util.MarketHistoryCleanupProgress.loadPending(file);
+            r = assertFalse("resumed ID left the pending list", pending.contains(unused));
+            if (!r.passed()) return r;
+            r = assertFalse("live ID dropped from the pending list", pending.contains(live.getShort()));
+            if (!r.passed()) return r;
+            return pass("pending history cleanup resumed: rows of the removed ID deleted, live ID skipped, list cleared");
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            net.kroia.stockmarket.util.MarketHistoryCleanupProgress.removePending(file, List.of(unused, live.getShort()));
         }
     }
 }

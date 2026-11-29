@@ -440,6 +440,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             BankSystemMod.getAPI().getEvents().getItemIDsRemovedEvent().addListener(ITEM_IDS_REMOVED_LISTENER);
 
             loadDataFromFiles(UtilitiesPlatform.getServer());
+            resumeHistoryCleanup(); // SM-415: markets are loaded, before ITEM_IDS_REMOVED can queue a new cleanup
             preRegisterPresetItemStacks();
             // T-217: the LuckPerms listener only while Integrations.SYNC_ADMIN_FLAG_WITH_PERMISSION is on (restart-required).
             if (SERVER_INSTANCES.SERVER_SETTINGS.INTEGRATIONS.SYNC_ADMIN_FLAG_WITH_PERMISSION.get())
@@ -759,19 +760,24 @@ public class StockMarketModBackend implements StockMarketAPI {
 
         int marketsDeleted = 0;
         int ordersCancelled = 0;
-        List<CompletableFuture<Void>> deletes = new ArrayList<>();
+        List<Short> removedShorts = new ArrayList<>();
         for (ItemID id : removed) {
             var market = smm.getServerMarket(id);
             if (market != null) {
                 ordersCancelled += market.cancelAllPlayerOrdersAndBuffers(); // SM-269: book + buffers, real count
                 if (smm.deleteMarket(id)) marketsDeleted++;
             }
-            Optional<EqualityFilter> byMarket = Optional.of(new EqualityFilter(id.getShort()));
-            if (SERVER_INSTANCES.MARKET_PRICE_HISTORY_MANAGER != null)
-                deletes.add(SERVER_INSTANCES.MARKET_PRICE_HISTORY_MANAGER.removeHistory(Optional.empty(), byMarket));
-            if (SERVER_INSTANCES.ORDER_RECORD_MANAGER != null)
-                deletes.add(SERVER_INSTANCES.ORDER_RECORD_MANAGER.removeHistory(Optional.empty(), Optional.empty(), Optional.empty(), byMarket));
+            removedShorts.add(id.getShort());
         }
+
+        // SM-414: one db-worker job deletes all their history in one transaction and reports a row-weighted progress
+        // (console, and chat to SM admins). Queued after the order records of the cancels above.
+        // SM-415: the IDs are written to the pending list first, so a stop before the commit resumes on the next start.
+        MinecraftServer server = UtilitiesPlatform.getServer();
+        CompletableFuture<Void> deletes = SERVER_INSTANCES.DATABASE_MANAGER == null
+                ? CompletableFuture.completedFuture(null)
+                : MarketHistoryCleanupProgress.run(SERVER_INSTANCES.DATABASE_MANAGER, removedShorts,
+                        server != null ? MarketHistoryCleanupProgress.pendingFile(server) : null);
 
         if (SERVER_INSTANCES.VILLAGER_TRADE_MANAGER != null)
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER.recomputeTable();
@@ -779,14 +785,33 @@ public class StockMarketModBackend implements StockMarketAPI {
         // only gets a failing unlock later, instead of money that stays locked forever.
         if (SERVER_INSTANCES.BANK_SYSTEM_API != null)
             SERVER_INSTANCES.BANK_SYSTEM_API.getDataHandler().save_bank();
-        MinecraftServer server = UtilitiesPlatform.getServer();
         if (server != null)
             saveDataToFiles(server);
 
         SERVER_INSTANCES.LOGGER.info("[StockMarketModBackend] Removed items of missing mods: " + removed.size()
                 + " ItemID(s), " + marketsDeleted + " market(s) deleted, " + ordersCancelled
                 + " player order(s) cancelled (locked money refunded, items not refunded), price and order history dropped");
-        return CompletableFuture.allOf(deletes.toArray(new CompletableFuture[0]));
+        return deletes;
+    }
+
+    /**
+     * SM-415: deletes the rest of a history cleanup of removed ItemIDs that a previous start did not finish
+     * ({@link MarketHistoryCleanupProgress#resume}). Master only (needs the database and the market manager; a
+     * no-op on a slave). An ID that has a market again or resolves to an item keeps its history. Called once in
+     * the master setup after the markets are loaded; public for tests. Server thread.
+     *
+     * @return completes when the resumed job has finished (already complete when nothing is pending or on a slave)
+     */
+    public static CompletableFuture<Void> resumeHistoryCleanup() {
+        MinecraftServer server = UtilitiesPlatform.getServer();
+        if (server == null || SERVER_INSTANCES == null || SERVER_INSTANCES.DATABASE_MANAGER == null
+                || SERVER_INSTANCES.MARKET_MANAGER == null)
+            return CompletableFuture.completedFuture(null);
+        ServerMarketManager smm = SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager();
+        if (smm == null) return CompletableFuture.completedFuture(null); // slave
+        return MarketHistoryCleanupProgress.resume(SERVER_INSTANCES.DATABASE_MANAGER,
+                MarketHistoryCleanupProgress.pendingFile(server),
+                s -> smm.getServerMarket(new ItemID(s)) != null || new ItemID(s).isValid());
     }
 
     private static void onItemIDsMerged(Map<ItemID, ItemID> aliasToCanonical) {
@@ -966,6 +991,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             SERVER_INSTANCES.DATABASE_MANAGER.close();
             SERVER_INSTANCES.DATABASE_MANAGER = null;
         }
+        MarketHistoryCleanupProgress.onServerStop(); // SM-414: after the db-worker drain
         OrderOriginLog.close(); // no-op on slaves
 
         // SM-249: no MultiServerManager.stop()/cleanup() here. BankSystem owns the MultiServerManager lifecycle
@@ -981,6 +1007,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             return;
         sendJoinToMaster(player);
         PlayerJoinSyncPacket.send(player);
+        MarketHistoryCleanupProgress.onPlayerJoin(player); // SM-414
     }
 
     /**
