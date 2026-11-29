@@ -10,16 +10,19 @@ import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
-import net.kroia.modutilities.gui.layout.LayoutVertical;
+import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
 import net.kroia.stockmarket.networking.entity.UpdateStockMarketDisplayConfigPacket;
+import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Configuration screen for the StockMarket display block.
@@ -54,10 +57,18 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private final Button clearSecondButton;
     private final Button applyButton;
 
-    /** All primary market row elements, kept for search filtering. */
-    private List<GuiElement> allMarketRows = new ArrayList<>();
-    /** All secondary market row elements, kept for search filtering. */
-    private List<GuiElement> allSecondMarketRows = new ArrayList<>();
+    /** SM-413: grid layouts of the two market icon grids; columns follow the available width. */
+    private final LayoutGrid marketGridLayout;
+    private final LayoutGrid secondMarketGridLayout;
+
+    /** All primary market icons, kept for search filtering (SM-413). */
+    private final List<MarketItemButton> allMarketButtons = new ArrayList<>();
+    /** All secondary market icons, kept for search filtering (SM-413). */
+    private final List<MarketItemButton> allSecondMarketButtons = new ArrayList<>();
+
+    /** SM-413: gap between grid icons; one grid cell is an item icon plus this gap (same as the Market Creation tab). */
+    private static final int GRID_SPACING = 1;
+    private static final int GRID_CELL = ItemView.DEFAULT_WIDTH + GRID_SPACING;
 
     private static final int ACTIVE_COLOR = ColorUtilities.getRGB(40, 120, 80);
     private static final int INACTIVE_COLOR = ColorUtilities.getRGB(60, 60, 60);
@@ -98,9 +109,8 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         addElement(searchField);
 
         marketListView = new VerticalListView();
-        LayoutVertical layout = new LayoutVertical();
-        layout.stretchX = true;
-        marketListView.setLayout(layout);
+        marketGridLayout = new LayoutGrid(0, GRID_SPACING, false, false, 0, 1, GuiElement.Alignment.TOP_LEFT);
+        marketListView.setLayout(marketGridLayout);
         addElement(marketListView);
 
         selectedLabel = new Label("");
@@ -119,9 +129,8 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         addElement(secondSearchField);
 
         secondMarketListView = new VerticalListView();
-        LayoutVertical secondLayout = new LayoutVertical();
-        secondLayout.stretchX = true;
-        secondMarketListView.setLayout(secondLayout);
+        secondMarketGridLayout = new LayoutGrid(0, GRID_SPACING, false, false, 0, 1, GuiElement.Alignment.TOP_LEFT);
+        secondMarketListView.setLayout(secondMarketGridLayout);
         addElement(secondMarketListView);
 
         secondSelectedLabel = new Label("");
@@ -183,6 +192,8 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         int availableForLists = h - y - bottomFixedH;
         int listH = Math.max(20, availableForLists / 2);
 
+        // SM-413: set the column count before setBounds so the grid lays out with it
+        marketGridLayout.columns = gridColumns(marketListView, centerW);
         marketListView.setBounds(x, y, centerW, listH);
         y += listH + 2;
 
@@ -197,6 +208,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         secondSearchField.setBounds(searchFieldX, y, searchFieldW, 14);
         y += 16;
 
+        secondMarketGridLayout.columns = gridColumns(secondMarketListView, centerW);
         secondMarketListView.setBounds(x, y, centerW, listH);
         y += listH + 2;
 
@@ -231,215 +243,157 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         }
     }
 
+    /**
+     * SM-413: number of icon columns that fit into a grid list of the given width
+     * (its scroll container is the width minus the scrollbar and a 1 px border).
+     *
+     * @param list  the grid list view
+     * @param width the list view's outer width in pixels
+     * @return at least 1
+     */
+    private static int gridColumns(VerticalListView list, int width) {
+        int containerW = width - list.getScrollbarThickness() - 1;
+        return Math.max(1, (containerW + GRID_SPACING) / GRID_CELL);
+    }
+
+    /**
+     * SM-413: creates a selectable market icon (no close button) with the item's full vanilla tooltip on hover.
+     *
+     * @param itemID     the market the icon stands for
+     * @param selected   whether it starts highlighted
+     * @param onSelected called with {@code itemID} when the icon is clicked
+     * @return the icon
+     */
+    private static MarketItemButton createMarketIcon(ItemID itemID, boolean selected, Consumer<ItemID> onSelected) {
+        // getStack() is the registered template with its components, so ItemView's default hover tooltip is the
+        // full vanilla one (name, enchantments, potion effects, ...) like in an inventory
+        MarketItemButton icon = new MarketItemButton(itemID.getStack(), itemID, onSelected, null);
+        icon.setSelected(selected);
+        return icon;
+    }
+
+    /** @return true if {@code a} and {@code b} are both non-null and the same market */
+    private static boolean sameMarket(ItemID a, ItemID b) {
+        return a != null && b != null && a.getShort() == b.getShort();
+    }
+
+    /** Adds the "no markets available" hint to an empty grid. */
+    private static void addNoMarketsLabel(VerticalListView list) {
+        Label noMarkets = new Label(Component.translatable(Texts.PREFIX + "no_markets").getString());
+        noMarkets.setAlignment(GuiElement.Alignment.CENTER);
+        noMarkets.setWidth(250); // the grid layout does not stretch; wide enough for the hint, clipped by the list
+        list.addChild(noMarkets);
+    }
+
     private void loadMarkets() {
         List<ItemID> markets = new ArrayList<>(getAvailableMarkets());
         markets.sort(StockMarketGuiElement.MARKET_TYPE_COMPARATOR);
         marketListView.removeChilds();
-        allMarketRows.clear();
+        allMarketButtons.clear();
 
-        if (markets == null || markets.isEmpty()) {
-            Label noMarkets = new Label(Component.translatable(Texts.PREFIX + "no_markets").getString());
-            noMarkets.setAlignment(GuiElement.Alignment.CENTER);
-            marketListView.addChild(noMarkets);
+        if (markets.isEmpty()) {
+            addNoMarketsLabel(marketListView);
             updateSelectedLabel();
             return;
         }
 
         for (ItemID itemID : markets) {
-            GuiElement row = new GuiElement(0, 0, 100, 22) {
-                @Override protected void render() {}
-                @Override protected void layoutChanged() {
-                    for (var child : getChilds()) {
-                        if (child instanceof ItemView iv) {
-                            iv.setBounds(2, 2, 18, 18);
-                        } else if (child instanceof Button btn) {
-                            btn.setBounds(22, 0, getWidth() - 22, 22);
-                        }
-                    }
-                }
-            };
-            row.setEnableBackground(false);
-            row.setEnableOutline(false);
-
-            ItemView icon = new ItemView();
-            icon.setItemStack(itemID.getStack());
-            icon.setShowTooltip(true);
-            row.addChild(icon);
-
-            boolean isSelected = selectedItemID != null && selectedItemID.getShort() == itemID.getShort();
-            String displayName = itemID.getStack().getHoverName().getString();
-            Button btn = new Button(displayName);
-            btn.setBackgroundColor(isSelected ? ACTIVE_COLOR : INACTIVE_COLOR);
-            btn.setHoverColor(HOVER_COLOR);
-            final ItemID capturedItemID = itemID;
-            btn.setOnFallingEdge(() -> {
-                selectedItemID = capturedItemID;
+            allMarketButtons.add(createMarketIcon(itemID, sameMarket(selectedItemID, itemID), clicked -> {
+                selectedItemID = clicked;
                 // Clear second selection if it matches the new first selection
-                if (selectedSecondItemID != null && selectedSecondItemID.getShort() == capturedItemID.getShort()) {
+                if (sameMarket(selectedSecondItemID, clicked)) {
                     selectedSecondItemID = null;
                 }
-                refreshMarketHighlights();
+                refreshHighlights(allMarketButtons, selectedItemID);
                 loadSecondMarkets();
                 updateSelectedLabel();
-            });
-            row.addChild(btn);
-
-            allMarketRows.add(row);
+            }));
         }
         applyMarketFilter();
         updateSelectedLabel();
     }
 
-    private void refreshMarketHighlights() {
-        for (var child : marketListView.getChilds()) {
-            for (var sub : child.getChilds()) {
-                if (sub instanceof Button btn) {
-                    // Check if any sibling ItemView matches selected
-                    boolean isThis = false;
-                    for (var sibling : child.getChilds()) {
-                        if (sibling instanceof ItemView iv && selectedItemID != null) {
-                            ItemID rowItemID = ItemID.getFromItemStack(iv.getItemStack());
-                            if (rowItemID != null && rowItemID.getShort() == selectedItemID.getShort()) {
-                                isThis = true;
-                            }
-                        }
-                    }
-                    btn.setBackgroundColor(isThis ? ACTIVE_COLOR : INACTIVE_COLOR);
-                }
-            }
+    /**
+     * SM-413: highlights the icon of {@code selected} and clears all others in one grid.
+     *
+     * @param buttons  all icons of the grid (also the filtered-out ones)
+     * @param selected the selected market, or null for none
+     */
+    private static void refreshHighlights(List<MarketItemButton> buttons, ItemID selected) {
+        for (MarketItemButton b : buttons) {
+            b.setSelected(sameMarket(selected, b.getMarketID()));
         }
     }
 
     /**
-     * Populates the second market list with all available markets except the
-     * currently selected first market (can't pair with yourself).
+     * Populates the second market grid with all available markets except the
+     * currently selected first market (cannot pair with itself).
      */
     private void loadSecondMarkets() {
         List<ItemID> markets = new ArrayList<>(getAvailableMarkets());
         markets.sort(StockMarketGuiElement.MARKET_TYPE_COMPARATOR);
         secondMarketListView.removeChilds();
-        allSecondMarketRows.clear();
+        allSecondMarketButtons.clear();
 
-        if (markets == null || markets.isEmpty()) {
-            Label noMarkets = new Label(Component.translatable(Texts.PREFIX + "no_markets").getString());
-            noMarkets.setAlignment(GuiElement.Alignment.CENTER);
-            secondMarketListView.addChild(noMarkets);
+        if (markets.isEmpty()) {
+            addNoMarketsLabel(secondMarketListView);
             return;
         }
 
         for (ItemID itemID : markets) {
             // Exclude the first selected market from the second list
-            if (selectedItemID != null && itemID.getShort() == selectedItemID.getShort()) {
+            if (sameMarket(selectedItemID, itemID)) {
                 continue;
             }
-
-            GuiElement row = new GuiElement(0, 0, 100, 22) {
-                @Override protected void render() {}
-                @Override protected void layoutChanged() {
-                    for (var child : getChilds()) {
-                        if (child instanceof ItemView iv) {
-                            iv.setBounds(2, 2, 18, 18);
-                        } else if (child instanceof Button btn) {
-                            btn.setBounds(22, 0, getWidth() - 22, 22);
-                        }
-                    }
-                }
-            };
-            row.setEnableBackground(false);
-            row.setEnableOutline(false);
-
-            ItemView icon = new ItemView();
-            icon.setItemStack(itemID.getStack());
-            icon.setShowTooltip(true);
-            row.addChild(icon);
-
-            boolean isSelected = selectedSecondItemID != null && selectedSecondItemID.getShort() == itemID.getShort();
-            String displayName = itemID.getStack().getHoverName().getString();
-            Button btn = new Button(displayName);
-            btn.setBackgroundColor(isSelected ? ACTIVE_COLOR : INACTIVE_COLOR);
-            btn.setHoverColor(HOVER_COLOR);
-            final ItemID capturedItemID = itemID;
-            btn.setOnFallingEdge(() -> {
-                selectedSecondItemID = capturedItemID;
-                refreshSecondMarketHighlights();
+            allSecondMarketButtons.add(createMarketIcon(itemID, sameMarket(selectedSecondItemID, itemID), clicked -> {
+                selectedSecondItemID = clicked;
+                refreshHighlights(allSecondMarketButtons, selectedSecondItemID);
                 updateSelectedLabel();
-            });
-            row.addChild(btn);
-
-            allSecondMarketRows.add(row);
+            }));
         }
         applySecondMarketFilter();
     }
 
-    /**
-     * Updates button highlight colors in the second market list to reflect selection.
-     */
-    private void refreshSecondMarketHighlights() {
-        for (var child : secondMarketListView.getChilds()) {
-            for (var sub : child.getChilds()) {
-                if (sub instanceof Button btn) {
-                    boolean isThis = false;
-                    for (var sibling : child.getChilds()) {
-                        if (sibling instanceof ItemView iv && selectedSecondItemID != null) {
-                            ItemID rowItemID = ItemID.getFromItemStack(iv.getItemStack());
-                            if (rowItemID != null && rowItemID.getShort() == selectedSecondItemID.getShort()) {
-                                isThis = true;
-                            }
-                        }
-                    }
-                    btn.setBackgroundColor(isThis ? ACTIVE_COLOR : INACTIVE_COLOR);
-                }
-            }
-        }
-    }
-
-    /**
-     * Filters the primary market list based on search text.
-     * Matches against item display name and tooltip text.
-     */
+    /** Filters the primary market grid based on its search text. */
     private void applyMarketFilter() {
-        marketListView.removeChilds();
-        String filter = searchField.getText().toLowerCase().trim();
-        for (GuiElement row : allMarketRows) {
-            if (filter.isEmpty() || matchesFilter(row, filter)) {
-                marketListView.addChild(row);
-            }
-        }
+        applyFilter(marketListView, allMarketButtons, searchField);
     }
 
-    /**
-     * Filters the secondary market list based on search text.
-     * Matches against item display name and tooltip text.
-     */
+    /** Filters the secondary market grid based on its search text. */
     private void applySecondMarketFilter() {
-        secondMarketListView.removeChilds();
-        String filter = secondSearchField.getText().toLowerCase().trim();
-        for (GuiElement row : allSecondMarketRows) {
-            if (filter.isEmpty() || matchesFilter(row, filter)) {
-                secondMarketListView.addChild(row);
+        applyFilter(secondMarketListView, allSecondMarketButtons, secondSearchField);
+    }
+
+    /**
+     * Shows only the icons whose item matches the search text of {@code search}
+     * (see {@link #matchesFilter}). Icons keep their selection highlight.
+     *
+     * @param list    the grid list view
+     * @param buttons all icons of that grid
+     * @param search  the grid's search field
+     */
+    private static void applyFilter(VerticalListView list, List<MarketItemButton> buttons, TextBox search) {
+        list.removeChilds();
+        String filter = search.getText().toLowerCase().trim();
+        for (MarketItemButton b : buttons) {
+            if (filter.isEmpty() || matchesFilter(b.getItemStack(), filter)) {
+                list.addChild(b);
             }
         }
     }
 
     /**
-     * Checks if a market row matches the given filter text by comparing
-     * against the item's display name and full tooltip text (includes
-     * enchantment names, potion effects, component text, etc.).
+     * Checks if an item matches the given filter text by comparing against the
+     * item's display name and full tooltip text (includes enchantment names,
+     * potion effects, component text, etc.).
      *
-     * @param row    the market row element containing an ItemView child
+     * @param stack  the market's item
      * @param filter the lowercase search text to match against
-     * @return true if any child ItemView's name or tooltip contains the filter
+     * @return true if the item's name or tooltip contains the filter
      */
-    private boolean matchesFilter(GuiElement row, String filter) {
-        for (var child : row.getChilds()) {
-            if (child instanceof ItemView iv) {
-                String name = iv.getItemStack().getHoverName().getString().toLowerCase();
-                if (name.contains(filter)) return true;
-                String displayText = ClientPlayerUtilities.getItemDisplayText(iv.getItemStack()).toLowerCase();
-                if (displayText.contains(filter)) return true;
-            }
-        }
-        return false;
+    private static boolean matchesFilter(ItemStack stack, String filter) {
+        if (stack.getHoverName().getString().toLowerCase().contains(filter)) return true;
+        return ClientPlayerUtilities.getItemDisplayText(stack).toLowerCase().contains(filter);
     }
 
     private void onApply() {
