@@ -45,7 +45,8 @@ import java.util.zip.ZipFile;
  * SM-363: item icons of the web interface ({@link StockMarketWebInterface}).
  * <p>
  * An icon is the item's texture PNG: {@code textures/item/<path>.png}, else {@code textures/block/<path>.png}, else
- * the texture its item model names (parents followed, {@code #references} resolved). Every resource is looked up in
+ * the texture its item model names (the model of the 1.21.4+ item definition {@code items/<path>.json}, else
+ * {@code models/item/<path>.json}; parents followed, {@code #references} resolved). Every resource is looked up in
  * the texture packs first, then on the class path (mod jars; in singleplayer also the game's own textures). A pack
  * is any {@code .jar} / {@code .zip} in {@code config/StockMarket/web/}: a Minecraft client jar or a resource pack an
  * admin put there, or the client jar of the download ({@code Integrations.WEB_INTERFACE_DOWNLOAD_TEXTURES}, on by default).
@@ -155,7 +156,8 @@ public final class WebIconTextures {
     }
 
     /**
-     * The texture an item model shows: {@code models/item/<path>.json} and its parents (at most
+     * The texture an item model shows: the model the item definition {@code items/<path>.json} names (MC 1.21.4+,
+     * first {@code "model"} string found depth-first), else {@code models/item/<path>.json}; then its parents (at most
      * {@link #MAX_MODEL_DEPTH}), a child's textures winning; the first of {@link #TEXTURE_KEYS} that resolves, else
      * any texture of the model.
      *
@@ -165,6 +167,17 @@ public final class WebIconTextures {
     private static @Nullable String modelTexture(String item) {
         int colon = item.indexOf(':');
         String model = item.substring(0, colon) + ":item/" + item.substring(colon + 1);
+        String definitionPath = resourcePath(item, "items/", ".json");
+        byte[] definition = definitionPath == null ? null : read(definitionPath);
+        if (definition != null) {
+            try {
+                String found = definitionModel(JsonParser.parseString(new String(definition, StandardCharsets.UTF_8)).getAsJsonObject(), 0);
+                if (found != null)
+                    model = found; // validated by resourcePath in the loop below
+            } catch (RuntimeException e) {
+                // not a JSON object: keep the item model
+            }
+        }
         Map<String, String> textures = new LinkedHashMap<>();
         for (int depth = 0; model != null && depth < MAX_MODEL_DEPTH; depth++) {
             String path = resourcePath(model, "models/", ".json");
@@ -191,6 +204,28 @@ public final class WebIconTextures {
                 value = textures.get(value.substring(1));
             if (value != null && !value.startsWith("#"))
                 return value;
+        }
+        return null;
+    }
+
+    /** The first {@code "model"} string of an item definition, depth-first, at most {@link #MAX_MODEL_DEPTH} levels deep. */
+    private static @Nullable String definitionModel(JsonElement e, int depth) {
+        if (depth >= MAX_MODEL_DEPTH)
+            return null;
+        Iterable<JsonElement> children;
+        if (e instanceof JsonObject o) {
+            if (o.get("model") instanceof JsonPrimitive p && p.isString())
+                return p.getAsString();
+            children = o.asMap().values();
+        } else if (e instanceof JsonArray a) {
+            children = a;
+        } else {
+            return null;
+        }
+        for (JsonElement child : children) {
+            String found = definitionModel(child, depth + 1);
+            if (found != null)
+                return found;
         }
         return null;
     }
