@@ -13,6 +13,7 @@ import net.kroia.stockmarket.data.StockMarketDataMigration;
 import net.kroia.stockmarket.news.NewsHistory;
 import net.kroia.stockmarket.news.NewsRecord;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.stockmarket.util.MarketHistoryCleanupProgress;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -55,6 +56,8 @@ public class DataMigrationTestSuite extends TestSuite {
         addTest("half_life_marker_keeps_10", this::test_halfLifeMarkerKeeps10);
         addTest("fresh_world_marker_only", this::test_freshWorld);
         addTest("newer_save_refused_untouched", this::test_newerSave);
+        addTest("history_cleanup_progress_steps", this::test_historyCleanupProgress); // SM-414
+        addTest("history_cleanup_pending_list", this::test_historyCleanupPendingList); // SM-415
     }
 
     private static final String OLD_SETTINGS =
@@ -287,6 +290,62 @@ public class DataMigrationTestSuite extends TestSuite {
         try (Stream<Path> walk = Files.walk(dir)) {
             walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * SM-414: the row-weighted progress of the startup history cleanup of removed ItemIDs. Many empty or tiny
+     * deletes move it little, each heavy delete reports the highest 10% step it crosses, the last delete reaches
+     * 100, and a total of 0 rows never reports a step.
+     */
+    private TestResult test_historyCleanupProgress() {
+        // 100 tiny markets of 1 row, then 4 heavy ones of 24_975 rows: 100_000 rows in all
+        MarketHistoryCleanupProgress p = new MarketHistoryCleanupProgress(100_000);
+        List<Integer> steps = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            int step = p.onRowsDeleted(1);
+            if (step > 0) steps.add(step);
+        }
+        if (!steps.isEmpty() || p.percent() != 0) return fail("tiny deletes moved the progress: " + steps + ", " + p.percent() + "%");
+        for (int i = 0; i < 4; i++) steps.add(p.onRowsDeleted(24_975));
+        // 25_075 -> 20 (crosses 10 and 20, reports the highest); 50_050 -> 50; 75_025 -> 70; 100_000 -> 100
+        if (!steps.equals(List.of(20, 50, 70, 100))) return fail("steps of the heavy deletes: " + steps);
+        if (p.done() != 100_000 || p.percent() != 100) return fail("done " + p.done() + ", percent " + p.percent());
+        if (MarketHistoryCleanupProgress.stepReached(0, 1, 3) != 30
+                || MarketHistoryCleanupProgress.stepReached(1, 2, 3) != 60
+                || MarketHistoryCleanupProgress.stepReached(0, 3_000_000_000L, 3_000_000_000L) != 100
+                || MarketHistoryCleanupProgress.stepReached(5, 6, 2000) != -1
+                || MarketHistoryCleanupProgress.stepReached(0, 0, 0) != -1)
+            return fail("stepReached edge cases");
+        return pass("history cleanup progress: row-weighted steps 20/50/70/100, small-count, long and zero edge cases");
+    }
+
+    /**
+     * SM-415: the pending list of the resumable history cleanup. A missing file is empty; adds merge without
+     * duplicates (sorted, negative shorts kept); a garbage line is skipped; removing a part keeps the rest; removing
+     * the last ID deletes the file.
+     */
+    private TestResult test_historyCleanupPendingList() {
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_cleanup_pending");
+            Path file = dir.resolve("Database").resolve(MarketHistoryCleanupProgress.PENDING_FILE);
+            if (!MarketHistoryCleanupProgress.loadPending(file).isEmpty()) return fail("missing file not empty");
+            MarketHistoryCleanupProgress.addPending(file, List.of((short) 7, (short) 3));
+            MarketHistoryCleanupProgress.addPending(file, List.of((short) 3, (short) -5));
+            if (!MarketHistoryCleanupProgress.loadPending(file).equals(List.of((short) -5, (short) 3, (short) 7)))
+                return fail("after adds: " + MarketHistoryCleanupProgress.loadPending(file));
+            Files.writeString(file, Files.readString(file) + "garbage\n");
+            MarketHistoryCleanupProgress.removePending(file, List.of((short) 3, (short) 99));
+            if (!MarketHistoryCleanupProgress.loadPending(file).equals(List.of((short) -5, (short) 7)))
+                return fail("after remove: " + MarketHistoryCleanupProgress.loadPending(file));
+            MarketHistoryCleanupProgress.removePending(file, List.of((short) -5, (short) 7));
+            if (Files.exists(file)) return fail("empty list left the file behind");
+            return pass("pending list: add/merge/sort, garbage line skipped, partial remove, file deleted when empty");
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            deleteRecursive(dir);
         }
     }
 }
