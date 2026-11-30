@@ -175,6 +175,23 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     private static final long DISPLAY_PRICE_HIGH = 500_000;
 
     /**
+     * SM-419: moves a temporary market to {@code raw} and keeps it there. Server thread only.
+     * <p>
+     * The price plugins aim at the default price (the creation price) and the TargetPriceBot trades the price back to
+     * it; its own rate-limited target starts at the creation price and moves only 0.5%/s, so a new default price alone
+     * would not stop it. So the default price follows the set price and the virtual order book is switched off: the
+     * bot, NetFlowPlugin and VolatilityPlugin skip markets without one. Set directly, not through setSettings: that
+     * gets the settings by reference and would miss the enabled-to-disabled transition. The market is deleted after
+     * the test.
+     */
+    private static void setTestPrice(IServerMarket market, long raw) {
+        market.getSettings().defaultPrice = raw;
+        market.getSettings().virtualOrderbookEnabled = false;
+        market.getOrderbook().setVirtualDisabled(true);
+        market.test_setCurrentMarketPrice(raw);
+    }
+
+    /**
      * SM-360 + SM-364 the way a player does it. A display shows market A (high price). The player right-clicks it
      * (chart screen), clicks "Configure Display", picks market B (1/100 of A's price) with the setup's search box
      * and list, and clicks Apply. The display then shows B, and its chart in the world has B's price in view and
@@ -204,9 +221,9 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                     IServerMarket high = backend == null ? null : backend.MARKET_MANAGER.getServerMarketManager().getMarket(a);
                     IServerMarket low = backend == null ? null : backend.MARKET_MANAGER.getServerMarketManager().getMarket(b);
                     if (high == null || low == null) return "the temporary markets are not on the server";
-                    high.test_setCurrentMarketPrice(DISPLAY_PRICE_HIGH);
+                    setTestPrice(high, DISPLAY_PRICE_HIGH);
                     high.getCurrentMarketPriceStructAndReset(); // the live candle forgets the creation price
-                    low.test_setCurrentMarketPrice(DISPLAY_PRICE_HIGH / 100);
+                    setTestPrice(low, DISPLAY_PRICE_HIGH / 100);
                     low.getCurrentMarketPriceStructAndReset();
                     return null;
                 }), WAIT_MS);
@@ -249,7 +266,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 // it fitted its range.
                 await(server.submit(() -> {
                     IServerMarket high = StockMarketModBackend.getServerInstances().MARKET_MANAGER.getServerMarketManager().getMarket(a);
-                    if (high != null) high.test_setCurrentMarketPrice(DISPLAY_PRICE_HIGH * 11 / 10);
+                    if (high != null) setTestPrice(high, DISPLAY_PRICE_HIGH * 11 / 10);
                 }), WAIT_MS);
 
                 // A in the world: its second price arrived and is on the chart (SM-387: not the trade screen's view)
