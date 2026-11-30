@@ -95,8 +95,8 @@ import java.util.concurrent.CompletableFuture;
  *       ({@code eventId = "all"}), one event's fire record, or one custom key
  *       ({@code market = }{@value #REGISTRY_CLEAR_KEY_MODE}). Audited like TRIGGER
  *       when something was actually cleared.</li>
- *   <li>{@link Op#RESET_STACKED_SHIFTS} — SM-411: reverts news events stacked 3+ times on a
- *       market down to one stack (markets closed meanwhile, optional auto-reopen). Audited
+ *   <li>{@link Op#RESET_STACKED_SHIFTS} — SM-411/SM-421: fully reverts every stacked permanent
+ *       news event on each market down to 0 stacks (markets closed meanwhile, optional auto-reopen). Audited
  *       when something was reset.</li>
  * </ul>
  * <p>
@@ -234,8 +234,8 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         REGISTRY_CLEAR,
         /**
          * SM-411 "Reset stacked news" ({@link NewsPlugin#resetStackedShifts}): every counted
-         * permanent event stacked 3+ times on a market is reverted at once down to one stack,
-         * its markets are closed meanwhile; {@link InputData#enabled()} = reopen them
+         * permanent event with at least one shift on a market is reverted at once down to 0
+         * stacks (SM-421), so it may fire again; its markets are closed meanwhile; {@link InputData#enabled()} = reopen them
          * automatically once settled. Audited when something was reset. Appended at the enum
          * end — wire ordinal 12 (see the append-only caveat above).
          */
@@ -1344,8 +1344,8 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
     private OutputData handleResetStackedShifts(NewsPlugin plugin, InputData input, UUID actor) {
         List<String> lines = plugin.resetStackedShifts(input.enabled());
         if (lines.isEmpty()) {
-            return success(plugin, "Nothing to reset: no news event is stacked "
-                    + NewsPlugin.STACK_RESET_MIN_STACKS + "+ times on a market", List.of());
+            return success(plugin, "Nothing to reset: no permanent news shift is in force on a market",
+                    List.of());
         }
         String message = "reset " + lines.size() + " stacked news shift(s)"
                 + (input.enabled() ? ", markets reopen when settled" : ", markets stay closed");
