@@ -122,9 +122,9 @@ public class NewsChainsTestSuite extends TestSuite {
         addTest("shipped_permanent_events_have_counterparts", this::test_shippedPermanentEvents_haveCounterparts);
 
         // SM-411: "Reset stacked news" admin action
-        addTest("stack_reset_two_stacks_untouched", this::test_stackReset_twoStacksUntouched);
-        addTest("stack_reset_three_stacks_keep_one", this::test_stackReset_threeStacksKeepOne);
-        addTest("stack_reset_mixed_events_only_stacked_one", this::test_stackReset_mixedEventsOnlyStackedOne);
+        addTest("stack_reset_two_stacks_fully_reset", this::test_stackReset_twoStacksFullyReset);
+        addTest("stack_reset_three_stacks_fully_reset", this::test_stackReset_threeStacksFullyReset);
+        addTest("stack_reset_mixed_events_all_reset", this::test_stackReset_mixedEventsAllReset);
         addTest("stack_reset_drops_running_counterpart", this::test_stackReset_dropsRunningCounterpart);
         addTest("stack_reset_already_closed_market", this::test_stackReset_alreadyClosedMarket);
         addTest("stack_reset_auto_reopen_settle_and_cap", this::test_stackReset_autoReopenSettleAndCap);
@@ -1434,8 +1434,11 @@ public class NewsChainsTestSuite extends TestSuite {
         return pass("stacked");
     }
 
-    /** Two stacks are below the threshold: nothing is reverted or closed. */
-    private TestResult test_stackReset_twoStacksUntouched() {
+    /**
+     * SM-421: without any shift nothing is reset or closed; two stacks (below the old SM-411
+     * threshold of 3) are now fully reset too, so the event may fire again.
+     */
+    private TestResult test_stackReset_twoStacksFullyReset() {
         Path dir = null;
         try {
             dir = createTempDir();
@@ -1443,16 +1446,23 @@ public class NewsChainsTestSuite extends TestSuite {
             var plugin = shiftPlugin(dir, registry, permanentEventJson(PERM), counterpartJson());
             var market = new NewsPluginTestSuite.TestMarket(M1, 100);
             var mkts = markets(market);
-            TestResult r = stack(plugin, PERM, 2, mkts);
+            plugin.advanceTime(1_000L, mkts); // so the reset sees the market
+            TestResult r = assertTrue("nothing to reset without a shift", plugin.resetStackedShifts(true).isEmpty());
             if (!r.passed()) return r;
-            double before = market.defaultPrice;
-            r = assertTrue("nothing reset", plugin.resetStackedShifts(true).isEmpty());
+            r = assertTrue("market stays open without a shift", plugin.closedMarkets.isEmpty());
             if (!r.passed()) return r;
-            r = assertEquals("count stays 2", 2, registry.shiftCount(PERM, M1));
+            r = stack(plugin, PERM, 2, mkts);
             if (!r.passed()) return r;
-            r = assertEquals("default price unchanged", before, market.defaultPrice);
+            r = assertEquals("one report line", 1, plugin.resetStackedShifts(true).size());
             if (!r.passed()) return r;
-            return assertTrue("market stays open", plugin.closedMarkets.isEmpty());
+            r = assertEquals("count back to 0", 0, registry.shiftCount(PERM, M1));
+            if (!r.passed()) return r;
+            r = assertEquals("default price back to normal", 100.0, market.defaultPrice);
+            if (!r.passed()) return r;
+            r = assertTrue("event may fire again",
+                    plugin.shiftStatus(plugin.getLibrary().getDefinition(PERM)).open());
+            if (!r.passed()) return r;
+            return assertEquals("market closed without a reason", "", plugin.closedMarkets.get(M1));
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {
@@ -1461,10 +1471,10 @@ public class NewsChainsTestSuite extends TestSuite {
     }
 
     /**
-     * Three stacks drop to one; the default price equals two sequential reversal steps; the
-     * market is closed with the stack-reset reason; the counterpart timer is re-armed.
+     * SM-421: three stacks drop to 0; the default price is back at normal and the normal level
+     * is forgotten; the market is closed without a reason; the counterpart timer is not re-armed.
      */
-    private TestResult test_stackReset_threeStacksKeepOne() {
+    private TestResult test_stackReset_threeStacksFullyReset() {
         Path dir = null;
         try {
             dir = createTempDir();
@@ -1474,26 +1484,23 @@ public class NewsChainsTestSuite extends TestSuite {
             var mkts = markets(market);
             TestResult r = stack(plugin, PERM, 3, mkts);
             if (!r.passed()) return r;
-            double expected = NewsPlugin.reversalTarget(market.defaultPrice, 100.0, 3);
-            expected = NewsPlugin.reversalTarget(expected, 100.0, 2);
+            long timerBefore = registry.getUndoEligibleAtMs(PERM);
             plugin.epochMs = 5_000_000L;
             List<String> report = plugin.resetStackedShifts(false);
             r = assertEquals("one report line", 1, report.size());
             if (!r.passed()) return r;
-            r = assertEquals("one stack kept", 1, registry.shiftCount(PERM, M1));
+            r = assertEquals("count back to 0", 0, registry.shiftCount(PERM, M1));
             if (!r.passed()) return r;
-            r = assertTrue("default price after two reversal steps: expected " + expected + ", got "
-                    + market.defaultPrice, Math.abs(market.defaultPrice - expected) < 1e-9);
+            r = assertEquals("default price back to normal", 100.0, market.defaultPrice);
             if (!r.passed()) return r;
-            r = assertEquals("normal price kept for the last stack", 100.0, registry.getNormalPrice(M1));
+            r = assertTrue("normal price forgotten", registry.getNormalPrice(M1) == null);
             if (!r.passed()) return r;
             r = assertEquals("market closed without a reason", "", plugin.closedMarkets.get(M1));
             if (!r.passed()) return r;
             r = assertTrue("no reopen scheduled without the option",
                     registry.getPendingStackResetReopen(M1) == null);
             if (!r.passed()) return r;
-            return assertEquals("counterpart timer re-armed with the repeat delay", 5_000_000L + 50_000L,
-                    registry.getUndoEligibleAtMs(PERM));
+            return assertEquals("counterpart timer not re-armed", timerBefore, registry.getUndoEligibleAtMs(PERM));
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {
@@ -1501,8 +1508,8 @@ public class NewsChainsTestSuite extends TestSuite {
         }
     }
 
-    /** A x3 and B x1 on the same market: only A's two extra stacks are reverted, B is untouched. */
-    private TestResult test_stackReset_mixedEventsOnlyStackedOne() {
+    /** SM-421: A x3 and B x1 on the same market: both are reset to 0, the price ends at normal. */
+    private TestResult test_stackReset_mixedEventsAllReset() {
         Path dir = null;
         try {
             dir = createTempDir();
@@ -1515,15 +1522,12 @@ public class NewsChainsTestSuite extends TestSuite {
             if (!r.passed()) return r;
             r = stack(plugin, PERM_B, 1, mkts);
             if (!r.passed()) return r;
-            double expected = NewsPlugin.reversalTarget(market.defaultPrice, 100.0, 4);
-            expected = NewsPlugin.reversalTarget(expected, 100.0, 3);
-            r = assertEquals("one report line (A only)", 1, plugin.resetStackedShifts(false).size());
+            r = assertEquals("one report line per event", 2, plugin.resetStackedShifts(false).size());
             if (!r.passed()) return r;
-            r = assertTrue("A at 1, B at 1",
-                    registry.shiftCount(PERM, M1) == 1 && registry.shiftCount(PERM_B, M1) == 1);
+            r = assertTrue("A at 0, B at 0",
+                    registry.shiftCount(PERM, M1) == 0 && registry.shiftCount(PERM_B, M1) == 0);
             if (!r.passed()) return r;
-            return assertTrue("only A's share reverted: expected " + expected + ", got " + market.defaultPrice,
-                    Math.abs(market.defaultPrice - expected) < 1e-9);
+            return assertEquals("default price back to normal", 100.0, market.defaultPrice);
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {
@@ -1531,7 +1535,7 @@ public class NewsChainsTestSuite extends TestSuite {
         }
     }
 
-    /** A running counterpart loses the reset market and does not revert the kept stack. */
+    /** A running counterpart loses the reset market and reverts nothing afterwards. */
     private TestResult test_stackReset_dropsRunningCounterpart() {
         Path dir = null;
         try {
@@ -1551,7 +1555,7 @@ public class NewsChainsTestSuite extends TestSuite {
             if (!r.passed()) return r;
             double after = market.defaultPrice;
             plugin.advanceTime(BAKE_ADVANCE_MS, mkts);
-            r = assertEquals("kept stack not reverted", 1, registry.shiftCount(PERM, M1));
+            r = assertEquals("count stays 0", 0, registry.shiftCount(PERM, M1));
             if (!r.passed()) return r;
             return assertEquals("nothing re-baked", after, market.defaultPrice);
         } catch (IOException e) {
@@ -1573,7 +1577,7 @@ public class NewsChainsTestSuite extends TestSuite {
             if (!r.passed()) return r;
             plugin.closedMarkets.put(M1, ""); // closed by an admin, no reason
             plugin.resetStackedShifts(true);
-            r = assertEquals("reverted to one stack", 1, registry.shiftCount(PERM, M1));
+            r = assertEquals("reverted to 0 stacks", 0, registry.shiftCount(PERM, M1));
             if (!r.passed()) return r;
             r = assertEquals("close reason untouched", "", plugin.closedMarkets.get(M1));
             if (!r.passed()) return r;
