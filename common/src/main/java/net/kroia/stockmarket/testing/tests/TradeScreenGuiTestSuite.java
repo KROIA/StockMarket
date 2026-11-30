@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.banksystem.banking.bankmanager.BankManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.Button;
@@ -11,6 +12,7 @@ import net.kroia.modutilities.gui.geometry.Rectangle;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IPriceDataProvider;
 import net.kroia.stockmarket.api.market.IServerMarket;
+import net.kroia.stockmarket.data.table.record.MarketPriceStruct;
 import net.kroia.stockmarket.api.marketmanager.IAsyncMarketManager;
 import net.kroia.stockmarket.minecraft.block.StockMarketBlocks;
 import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
@@ -708,14 +710,56 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         }, OPEN_TICKS * 2);
     }
 
-    /** Diagnostic: a chart's price range, the market's client price and the chart's candles. */
+    /**
+     * Diagnostic: a chart's price range, the market's client price and the chart's candles. SM-419: also the
+     * server's price and live candle (raw), and the client market's price stream state, to tell a server price
+     * that fell back apart from a price stream that never delivered. Called from the test thread.
+     */
     private static String tradeChartState(StockMarketModBackend.ClientInstances client, ItemID market, CandlestickChart chart) {
+        long[] server = serverPrice(market); // {raw, open, low, high} or null; read before the client thread
         return Gui.onClient(() -> {
             ClientMarket m = client.MARKET_MANAGER.getMarket(market);
+            int scale = m == null ? 0 : m.getItemFractionScaleFactor();
+            String serverState = server == null ? "server n/a" : "server price "
+                    + (m == null ? "?" : BankManager.convertToRealAmountStatic(server[0], scale)) + " (raw " + server[0]
+                    + "), server candle raw " + server[1] + "/" + server[2] + "/" + server[3] + " (open/low/high)";
+            String clientState = m == null ? "client market null" : "client market @"
+                    + Integer.toHexString(System.identityHashCode(m)) + " raw " + m.getCurrentMarketPrice()
+                    + ", subscribers " + m.getStreamSubscriberCount() + ", price stream "
+                    + (clientMarketField(m, "marketPriceUpdateStreamID") instanceof UUID id ? id : "none");
             return "chart " + chart.getMinVisiblePrice() + ".." + chart.getMaxVisiblePrice() + ", price "
                     + (m == null ? "unknown" : m.getCurrentMarketRealPrice()) + ", autoWiden "
-                    + chartField(chart, "autoWidenVertical") + ", candles " + candleSummary(chart);
+                    + chartField(chart, "autoWidenVertical") + ", candles " + candleSummary(chart)
+                    + ", " + serverState + ", " + clientState;
         });
+    }
+
+    /** Diagnostic: the integrated server's {raw price, live candle open, low, high} of a market, or null. Test thread. */
+    private static long @Nullable [] serverPrice(ItemID market) {
+        try {
+            MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+            if (server == null) return null;
+            return server.submit(() -> {
+                StockMarketModBackend.ServerInstances backend = StockMarketModBackend.getServerInstances();
+                IServerMarket sm = backend == null ? null : backend.MARKET_MANAGER.getServerMarketManager().getMarket(market);
+                if (sm == null) return null;
+                MarketPriceStruct c = sm.getCurrentMarketPriceStruct();
+                return new long[]{sm.getCurrentMarketPrice(), c.open(), c.low(), c.high()};
+            }).get(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Diagnostic: a private field of {@link ClientMarket} (test-only reflection), or "?" if it cannot be read. */
+    private static @Nullable Object clientMarketField(ClientMarket market, String name) {
+        try {
+            java.lang.reflect.Field field = ClientMarket.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(market);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "?";
+        }
     }
 
     /**
