@@ -2498,8 +2498,6 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
 
     // ── Stack reset (SM-411) ─────────────────────────────────────────────
 
-    /** SM-411: a counted permanent event stacked at least this often on a market gets reset. */
-    public static final int STACK_RESET_MIN_STACKS = 3;
     // ponytail: settle rule as constants; make them settings if admins ask for other values.
     /** SM-411: running time a reset market stays closed at least before it may reopen. */
     public static final long STACK_RESET_MIN_CLOSED_MS = 60_000L;
@@ -2509,11 +2507,13 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
     public static final double STACK_RESET_SETTLE_LOG_TOLERANCE = 0.02;
 
     /**
-     * SM-411 "Reset stacked news": for every counted permanent event stacked
-     * {@link #STACK_RESET_MIN_STACKS}+ times on a market, closes the market (unless it is
-     * already closed), reverts all stacks but one at once with the counterpart's own math
-     * ({@link #revertOneShift}), drops the market from running counterparts of the event and
-     * re-arms the counterpart timer for the one remaining stack. Markets it closed itself are
+     * SM-411/SM-421 "Reset stacked news": for every counted permanent event with at least one
+     * unreverted shift on a market, closes the market (unless it is already closed), reverts
+     * all of its shifts at once with the counterpart's own math ({@link #revertOneShift}, so
+     * the default price ends exactly at the normal level once the market has no shift left)
+     * and drops the market from running counterparts of the event. With its count back at 0
+     * the event may fire again from scratch; the counterpart timer is not re-armed (nothing is
+     * left to revert, and a fresh firing arms it anew). Markets it closed itself are
      * reopened automatically once settled when {@code autoReopen} is set.
      * Reads the markets of the last {@link #advanceTime} call.
      *
@@ -2533,36 +2533,27 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
         for (NewsEventDefinition definition : library.getDefinitions().values()) {
             if (!definition.isCountedPermanent()) continue;
             String eventId = definition.getId();
-            boolean anyReset = false;
             for (Map.Entry<ItemID, IPluginMarket> entry : byId.entrySet()) {
                 ItemID marketID = entry.getKey();
                 IPluginMarket market = entry.getValue();
                 int before = registry.shiftCount(eventId, marketID);
-                if (before < STACK_RESET_MIN_STACKS) continue;
+                if (before < 1) continue;
                 boolean wasOpen = !closedByUs.contains(marketID) && isMarketOpenForStackReset(marketID);
                 if (wasOpen) {
                     closeMarketForStackReset(marketID);
                     closedByUs.add(marketID);
                 }
                 double oldDefault = market.getDefaultRealPrice();
-                for (int i = 1; i < before; i++) revertOneShift(market, eventId, registry);
+                for (int i = 0; i < before; i++) revertOneShift(market, eventId, registry);
                 for (ActiveNewsEvent running : activeEvents) {
                     NewsEventDefinition runningDef = library.getDefinition(running.getDefinitionId());
                     if (runningDef != null && eventId.equals(runningDef.getUndoesEventId())) running.dropMarket(marketID);
                 }
-                anyReset = true;
                 String state = !closedByUs.contains(marketID) ? "was already closed, stays closed"
                         : autoReopen ? "closed, reopens when settled" : "closed, stays closed";
                 report.add("'" + eventId + "' on market " + marketID + ": " + before + " -> "
                         + registry.shiftCount(eventId, marketID) + " stacks, default price " + oldDefault
                         + " -> " + market.getDefaultRealPrice() + " (" + state + ")");
-            }
-            if (!anyReset) continue;
-            // One stack is left: its counterpart may only revert it after the normal repeat delay.
-            List<NewsEventDefinition> counterparts = library.getCounterparts(eventId);
-            if (!counterparts.isEmpty()) {
-                NewsEventDefinition.AnnounceDelayRange delay = counterparts.get(0).getUndoRepeatDelayMs();
-                registry.setUndoEligibleAtMs(eventId, currentEpochMs() + sampleUniformMs(delay.minMs(), delay.maxMs()));
             }
         }
         activeEvents.removeIf(ActiveNewsEvent::hasNoMarkets);
