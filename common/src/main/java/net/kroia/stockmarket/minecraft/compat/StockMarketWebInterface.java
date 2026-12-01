@@ -480,6 +480,10 @@ public final class StockMarketWebInterface {
             m.addProperty("id", id.getShort());
             m.addProperty("itemId", id.getName());
             m.addProperty("name", itemName(id));
+            // SM-422: the list shows only the effect (the icon shows the item), e.g. "Sharpness V"
+            String label = String.join(", ", itemDetails(id.getStackTemplate()));
+            if (!label.isEmpty())
+                m.addProperty("label", label);
             // SM-405: the page sorts by this, then by name; items in no creative tab have none and go last
             Item item = id.getStackTemplate().getItem();
             CreativeSlot slot = order.get(item);
@@ -502,8 +506,12 @@ public final class StockMarketWebInterface {
         for (JsonElement e : list) {
             JsonObject m = e.getAsJsonObject();
             String name = m.get("name").getAsString();
-            if (nameCount.get(name) > 1)
-                m.addProperty("name", name + " #" + m.get("id").getAsInt());
+            if (nameCount.get(name) > 1) {
+                String suffix = " #" + m.get("id").getAsInt();
+                m.addProperty("name", name + suffix);
+                if (m.has("label"))
+                    m.addProperty("label", m.get("label").getAsString() + suffix); // SM-422
+            }
         }
         o.add("markets", list);
         return o;
@@ -800,6 +808,18 @@ public final class StockMarketWebInterface {
         String name = stack.getHoverName().getString();
         if (UNTRANSLATED.matcher(name).matches())
             name = id.getName();
+        List<String> details = itemDetails(stack);
+        return details.isEmpty() ? name : name + " (" + String.join(", ", details) + ")";
+    }
+
+    /**
+     * SM-422: the variant details of a stack (enchantments, potion effects), e.g. {@code Sharpness V} or
+     * {@code Speed 08:00}. Empty for plain items. Server thread.
+     *
+     * @param stack the item stack template
+     * @return the detail texts, never null
+     */
+    static List<String> itemDetails(ItemStack stack) {
         List<String> details = new ArrayList<>();
         for (DataComponentType<ItemEnchantments> type : ENCHANTMENT_COMPONENTS) {
             ItemEnchantments enchantments = stack.get(type);
@@ -820,7 +840,7 @@ public final class StockMarketWebInterface {
                 details.add(detail);
             }
         }
-        return details.isEmpty() ? name : name + " (" + String.join(", ", details) + ")";
+        return details;
     }
 
     private static double real(long raw) {
