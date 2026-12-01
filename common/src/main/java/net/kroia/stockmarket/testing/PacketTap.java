@@ -1,12 +1,17 @@
 package net.kroia.stockmarket.testing;
 
+import dev.architectury.impl.NetworkAggregator;
 import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
+import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.mixin.ConnectionAccessor;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
@@ -36,7 +41,7 @@ public final class PacketTap implements AutoCloseable {
     /** Received requests as (request type id, copy of the encoded input); the packet's buffer is freed after handling. */
     private final List<java.util.Map.Entry<String, byte[]>> requests = new CopyOnWriteArrayList<>();
 
-    private PacketTap(Channel channel) {
+    private PacketTap(Channel channel, RegistryAccess registries) {
         this.channel = channel;
         ChannelDuplexHandler handler = new ChannelDuplexHandler() {
             @Override
@@ -50,6 +55,19 @@ public final class PacketTap implements AutoCloseable {
             public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
                 if (msg instanceof ServerboundCustomPayloadPacket sp && sp.payload() instanceof GenericRequestPacket rq)
                     requests.add(java.util.Map.entry(rq.getRequestTypeID(), ByteBufUtil.getBytes(rq.getData())));
+                // Architectury may deliver C2S payloads wrapped in NetworkAggregator$BufCustomPacketPayload
+                else if (msg instanceof ServerboundCustomPayloadPacket sp
+                        && sp.payload() instanceof NetworkAggregator.BufCustomPacketPayload wrapped
+                        && wrapped.type().id().equals(GenericRequestPacket.TYPE.id())) {
+                    try {
+                        // decode a copy of the bytes, the buffer Minecraft passes on stays untouched
+                        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(wrapped.payload().clone()), registries);
+                        GenericRequestPacket rq = GenericRequestPacket.STREAM_CODEC.decode(buf);
+                        requests.add(java.util.Map.entry(rq.getRequestTypeID(), ByteBufUtil.getBytes(rq.getData())));
+                    } catch (RuntimeException e) {
+                        StockMarketMod.LOGGER.warn("[PacketTap] could not unwrap an Architectury request payload", e);
+                    }
+                }
                 super.channelRead(ctx, msg);
             }
         };
@@ -73,7 +91,7 @@ public final class PacketTap implements AutoCloseable {
         synchronized (conns) {
             for (Connection c : conns)
                 if (c.getPacketListener() == player.connection)
-                    return new PacketTap(((ConnectionAccessor) c).stockmarket$getChannel());
+                    return new PacketTap(((ConnectionAccessor) c).stockmarket$getChannel(), server.registryAccess());
         }
         return null;
     }
