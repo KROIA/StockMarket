@@ -702,7 +702,7 @@ public class WebInterfaceTestSuite extends TestSuite {
               const sleep = ms => new Promise(r => setTimeout(r, ms));
               const until = async (cond, ms) => { const end = Date.now() + ms; while (Date.now() < end && !cond()) await sleep(100); return cond(); };
               const markets = (await (await fetch('api/markets')).json()).markets;
-              const label = id => { const m = markets.find(x => x.id === id); return m ? (m.name || m.itemId) : null; };
+              const label = id => { const m = markets.find(x => x.id === id); return m ? (m.label || m.name || m.itemId) : null; }; // SM-422: rows read the label when there is one
               const row = id => [...document.querySelectorAll('#markets li')].find(li => li.querySelector('.name').textContent === label(id));
               if (!await until(() => want.every(w => row(w.id)), 15000))
                 return 'not in the market list: ' + want.filter(w => !row(w.id)).map(w => `${w.id} (${label(w.id)})`).join(', ');
