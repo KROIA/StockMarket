@@ -389,9 +389,16 @@ public class WebInterfaceTestSuite extends TestSuite {
             TestResult r = assertEquals("markets status", 200, response.statusCode());
             if (!r.passed()) return r;
             Map<Integer, String> names = new HashMap<>();
-            for (JsonElement m : JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("markets"))
+            String bookLabel = null;
+            for (JsonElement m : JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("markets")) {
                 names.put(m.getAsJsonObject().get("id").getAsInt(), m.getAsJsonObject().get("name").getAsString());
+                if (m.getAsJsonObject().get("id").getAsInt() == bookId && m.getAsJsonObject().has("label"))
+                    bookLabel = m.getAsJsonObject().get("label").getAsString();
+            }
             String sharpnessV = sharpnessName(server);
+            // SM-422: the list label is the effect only
+            r = assertEquals("book label is the effect only", sharpnessV, bookLabel);
+            if (!r.passed()) return r;
             r = assertTrue("book name shows " + sharpnessV + ": " + names.get((int) bookId), String.valueOf(names.get((int) bookId)).contains(sharpnessV));
             if (!r.passed()) return r;
             r = assertTrue("swiftness and long swiftness differ: " + names.get((int) swift) + " / " + names.get((int) longSwift),
@@ -695,7 +702,7 @@ public class WebInterfaceTestSuite extends TestSuite {
               const sleep = ms => new Promise(r => setTimeout(r, ms));
               const until = async (cond, ms) => { const end = Date.now() + ms; while (Date.now() < end && !cond()) await sleep(100); return cond(); };
               const markets = (await (await fetch('api/markets')).json()).markets;
-              const label = id => { const m = markets.find(x => x.id === id); return m ? (m.name || m.itemId) : null; };
+              const label = id => { const m = markets.find(x => x.id === id); return m ? (m.label || m.name || m.itemId) : null; }; // SM-422: rows read the label when there is one
               const row = id => [...document.querySelectorAll('#markets li')].find(li => li.querySelector('.name').textContent === label(id));
               if (!await until(() => want.every(w => row(w.id)), 15000))
                 return 'not in the market list: ' + want.filter(w => !row(w.id)).map(w => `${w.id} (${label(w.id)})`).join(', ');
