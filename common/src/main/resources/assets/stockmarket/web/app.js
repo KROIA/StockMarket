@@ -178,7 +178,7 @@
         const li = el('li', m.id === state.sel ? 'sel' : '');
         li.title = displayName(m) + '\n' + m.itemId;
         li.dataset.item = m.itemId;
-        li.append(el('span', 'dot ' + m.state), icon(m.itemId, displayName(m)), el('span', 'name', displayName(m)), el('span', 'price', fmtPrice(m.price)));
+        li.append(el('span', 'dot ' + m.state), icon(m.itemId, displayName(m)), el('span', 'name', m.label || displayName(m)), el('span', 'price', fmtPrice(m.price)));
         li.onclick = () => { setMode('market'); select(m.id); };
         ul.append(li);
       }
