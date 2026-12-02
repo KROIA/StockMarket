@@ -221,7 +221,7 @@ public class ClientSettingsSyncTestSuite extends TestSuite {
                 new ClientMarket(markets.get(0), 1).requestInitialWindow(delta);
                 pumpUntil(() -> !tap.receivedRequests(typeID).isEmpty(), WAIT_MS);
                 List<byte[]> got = tap.receivedRequests(typeID);
-                if (got.isEmpty()) return fail("the server received no price-history request");
+                if (got.isEmpty()) return fail("the server received no price-history request; other C2S payloads seen: " + tap.unmatchedPayloads());
                 RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(got.get(0)), server.registryAccess());
                 MarketPriceHistoryRequest.InputData in = srv.NETWORKING.MARKET_PRICE_HISTORY_REQUEST.decodeInput(buf);
                 r = assertEquals("request delta", delta, in.candleDeltaMs());
