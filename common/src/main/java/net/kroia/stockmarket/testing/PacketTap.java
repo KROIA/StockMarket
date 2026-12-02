@@ -25,6 +25,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Test helper: records the packets the server sends to one online player, and the ModUtilities requests it
@@ -40,6 +42,10 @@ public final class PacketTap implements AutoCloseable {
     private final List<Packet<?>> packets = new CopyOnWriteArrayList<>();
     /** Received requests as (request type id, copy of the encoded input); the packet's buffer is freed after handling. */
     private final List<java.util.Map.Entry<String, byte[]>> requests = new CopyOnWriteArrayList<>();
+
+    /** Counted down by the handler's handlerAdded (netty thread): the tap is live from then on. */
+    private final CountDownLatch live = new CountDownLatch(1);
+    private final List<String> unmatchedPayloads = new CopyOnWriteArrayList<>();
 
     private PacketTap(Channel channel, RegistryAccess registries) {
         this.channel = channel;
@@ -67,14 +73,41 @@ public final class PacketTap implements AutoCloseable {
                     } catch (RuntimeException e) {
                         StockMarketMod.LOGGER.warn("[PacketTap] could not unwrap an Architectury request payload", e);
                     }
+                } else if (msg instanceof ServerboundCustomPayloadPacket other) {
+                    // SM-424 diagnostics: a C2S payload that matched no branch above
+                    unmatchedPayloads.add(other.payload().getClass().getName() + " [" + other.payload().type().id() + "]");
                 }
                 super.channelRead(ctx, msg);
+            }
+
+            @Override
+            public void handlerAdded(ChannelHandlerContext ctx) {
+                live.countDown();
             }
         };
         if (channel.pipeline().get("packet_handler") != null)
             channel.pipeline().addBefore("packet_handler", name, handler);
         else
             channel.pipeline().addLast(name, handler);
+        // SM-424: when added from a non-netty thread the handler is ADD_PENDING and netty skips it until handlerAdded
+        // runs on the event loop; wait for that so no request can pass before the tap is live.
+        if (!channel.eventLoop().inEventLoop()) {
+            try {
+                if (!live.await(2, TimeUnit.SECONDS))
+                    StockMarketMod.LOGGER.warn("[PacketTap] handler not live after 2 s, packets may be missed");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * Diagnostics for failed waits.
+     *
+     * @return class name and type id of every received C2S custom payload that was not a ModUtilities request
+     */
+    public List<String> unmatchedPayloads() {
+        return unmatchedPayloads;
     }
 
     /**
