@@ -801,16 +801,38 @@ public class CreateOrderRequestTestSuite extends TestSuite {
                 acc.createBank(moneyID, 0);
                 acc.getBank(itemID).setBalance(1000);
                 acc.getBank(moneyID).setBalance(10000000);
+                // SM-425: the message exists only if the matching pass cancels the unfilled remainder, so any
+                // other liquidity (VO re-enabled by a plugin tick, bot or leftover order) that fills all 3
+                // units makes the message impossible. Re-assert the no-liquidity state right before the
+                // MARKET order, keeping only the resting counterparty on the book.
+                serverMarket.getOrderbook().setVirtualDisabled(true);
+                serverMarket.getSettings().virtualOrderbookEnabled = false;
+                for (Order stray : serverMarket.getOrderbook().getLimitOrders())
+                    if (stray != rest.orderEcho)
+                        serverMarket.getOrderbook().removeOrder(stray);
                 CreateOrderRequest.OutputData mkt = executeRequest(new CreateOrderRequest.InputData(
                         itemID, acc.getAccountNumber(), Order.Type.MARKET, buy ? 3.0 : -3.0, 0.0), player.getUUID());
                 if (mkt.status != CreateOrderRequest.Status.CREATED)
                     return fail("Expected CREATED, got: " + mkt.status);
+                Order marketOrder = mkt.orderEcho;
 
                 serverMarket.update();
+                // Wait for the order to be matched (filled volume > 0 or completely filled), then for the message.
+                pumpUntil(() -> marketOrder == null || marketOrder.isFilled() || marketOrder.getFilledVolume() > 0, 3000);
                 pumpUntil(() -> tap.findTranslatable(PARTIAL_FILL_KEY) != null, 3000);
                 TranslatableContents tc = tap.findTranslatable(PARTIAL_FILL_KEY);
-                if (tc == null)
-                    return fail("no " + PARTIAL_FILL_KEY + " message reached the player, got " + tap.systemMessages());
+                if (tc == null) {
+                    String state = marketOrder == null ? "no order echo"
+                            : marketOrder.isFilled() ? "filled"
+                            : marketOrder.getFilledVolume() > 0 ? "partly filled (remainder canceled or still open)"
+                            : "unfilled (canceled or still open)";
+                    return fail("no " + PARTIAL_FILL_KEY + " message reached the player; order filled="
+                            + (marketOrder == null ? "?" : marketOrder.getFilledVolume()) + " target="
+                            + (marketOrder == null ? "?" : marketOrder.getTargetVolume()) + " state=" + state
+                            + " playerOnline=" + (server.getPlayerList().getPlayer(player.getUUID()) != null)
+                            + " restingOrders=" + serverMarket.getOrderbook().getLimitOrders().size()
+                            + ", got " + tap.systemMessages());
+                }
 
                 Object[] args = tc.getArgs();
                 TestResult r = assertEquals("message argument count", 3, args.length);
