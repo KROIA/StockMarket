@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
  *   <li>SM-372: the volatility plugin's Scale tooltip states the current random-walk model (checked against a
  *       simulation of {@link NormalizedRandomPriceGenerator} at the default scale).</li>
  *   <li>SM-373: preset category buttons ({@link MarketPresetCategory#displayName}) show the translated name.</li>
- *   <li>SM-374: the German "account frozen" order message says "eingefroren", like BankSystem's frozen messages.</li>
+ *   <li>SM-374: the German "account frozen" order message says "gesperrt" (a lock, Sperren/Freigeben), like BankSystem's lock messages.</li>
  * </ul>
  */
 public class LangTextInGameTestSuite extends TestSuite {
@@ -142,15 +142,15 @@ public class LangTextInGameTestSuite extends TestSuite {
         return pass(categories.size() + " category buttons translated in " + LANGUAGES.size() + " languages");
     }
 
-    /** SM-374: the order rejected on a frozen account reads "eingefroren" (de_de) / "igfrore" (de_ch), as in BankSystem. */
+    /** SM-374: the order rejected on a frozen account reads "gesperrt" (de_de) / "gsperrt" (de_ch), as in BankSystem. */
     private TestResult test_frozenOrderMessage() {
         String german = withLanguage("de_de", () -> Component.translatable(FROZEN_MESSAGE).getString());
-        TestResult r = assertTrue("de_de message says 'eingefroren', not 'gesperrt': " + german,
-                german.contains("eingefroren") && !german.contains("gesperrt"));
+        TestResult r = assertTrue("de_de message says 'gesperrt', not 'eingefroren': " + german,
+                german.contains("gesperrt") && !german.contains("eingefroren"));
         if (!r.passed()) return r;
         String swiss = withLanguage("de_ch", () -> Component.translatable(FROZEN_MESSAGE).getString());
-        r = assertTrue("de_ch message says 'igfrore', not 'gsperrt': " + swiss,
-                swiss.contains("igfrore") && !swiss.contains("gsperrt"));
+        r = assertTrue("de_ch message says 'gsperrt', not 'igfrore': " + swiss,
+                swiss.contains("gsperrt") && !swiss.contains("igfrore"));
         if (!r.passed()) return r;
         return pass("de_de: " + german + " / de_ch: " + swiss);
     }
