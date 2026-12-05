@@ -52,10 +52,9 @@ dependencies {
 }
 
 // TestKit (dev-only test framework mod, TK-1): the testing package compiles against it. Dev builds need its jar;
-// release builds use it only for the JUnit run and skip that run without the jar (e.g. on JitPack). Never shipped.
+// release builds compile no tests at all (testing/** also needs BankSystem's dev-only test classes). Never shipped.
 def devFeatures = (rootProject.findProperty('enable_dev_features') ?: 'false').toBoolean()
-def withTestKit = devFeatures || file("../../../MC_TestKit/mc_${minecraft_version}_MC_TestKit/common/build/libs/testkit-common-${rootProject.testkit_version}.jar").exists()
-if (withTestKit) {
+if (devFeatures) {
     dependencies {
         //modCompileOnly "net.kroia:testkit-common:${rootProject.testkit_version}" // mc<=1.21.11
         compileOnly "net.kroia:testkit-common:${rootProject.testkit_version}:dev" // mc>=26.1 (common jar carries the dev classifier on 26.1)
@@ -65,18 +64,10 @@ if (withTestKit) {
     test.enabled = false
 }
 
-// `gradlew :common:test` runs the test suites that need no game (TestSuite.needsGame() == false), see
-// src/test/java/.../StockMarketOfflineTests. Release mode (enable_dev_features=false) keeps testing/** out of main, so
-// the test source set compiles it itself; the include pattern also covers src/test/java, whose classes therefore live
-// in the testing package.
-if (!devFeatures) {
-    sourceSets.test.java {
-        srcDir 'src/main/java'
-        include 'net/kroia/stockmarket/testing/**'
-    }
-}
+// `gradlew :common:test -Penable_dev_features=true` runs the test suites that need no game
+// (TestSuite.needsGame() == false), see src/test/java/.../StockMarketOfflineTests.
 // SM-371: the documentation picture suites use 1.21.1 client APIs and only run on 1.21.1. The port branches leave
-// them out (main, and test in release mode); DevBootstrap registers them by class name and skips a missing one.
+// them out of main; DevBootstrap registers them by class name and skips a missing one.
 if (rootProject.minecraft_version != '1.21.1') {
     [sourceSets.main, sourceSets.test].each { it.java.exclude 'net/kroia/stockmarket/testing/tests/Docs*Suite.java' }
 }
@@ -88,8 +79,7 @@ configurations.testRuntimeClasspath.extendsFrom configurations.compileOnly // mc
 
 test {
     useJUnitPlatform()
-    // The only JUnit class. In release mode all of testing/** is in the test classes; scanning it would load classes
-    // of optional APIs that are not on the runtime classpath (LuckPerms).
+    // The only JUnit class; scanning more could load classes of optional APIs not on the runtime classpath (LuckPerms).
     include 'net/kroia/stockmarket/testing/StockMarketOfflineTests*'
     workingDir = temporaryDir // Minecraft's log4j config writes logs/latest.log into the working directory
     // test-topic selection (ModUtilities tools/autotest/README.md), only the properties that are set:
