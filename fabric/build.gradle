@@ -115,9 +115,15 @@ if ((findProperty('with_testkit') ?: 'false').toBoolean()) {
 processResources {
     inputs.property 'version', project.version
     inputs.property 'minecraft_version', rootProject.minecraft_version
+    // BankSystem range: at least the BankSystem version we compile against (it bundles the ModUtilities we need),
+    // below the next minor version of that MC version
+    def bsMin = rootProject.banksystem_version
+    def bsMax = bsMin.substring(0, bsMin.lastIndexOf('-')) + '-2.3.0'
+    inputs.property 'banksystem_min', bsMin
+    inputs.property 'banksystem_max', bsMax
 
     filesMatching('fabric.mod.json') {
-        expand version: project.version, minecraft_version: rootProject.minecraft_version
+        expand version: project.version, minecraft_version: rootProject.minecraft_version, banksystem_min: bsMin, banksystem_max: bsMax
     }
 }
 

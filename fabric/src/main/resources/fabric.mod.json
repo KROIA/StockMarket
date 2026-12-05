@@ -32,7 +32,7 @@
     "java": ">=25",
     "architectury": ">=21.1.12",
     "fabric-api": "*",
-    "banksystem": ">=26.2-2.2.0 <26.2-2.3.0"
+    "banksystem": ">=${banksystem_min} <${banksystem_max}"
   },
   "suggests": {
     "another-mod": "*"
