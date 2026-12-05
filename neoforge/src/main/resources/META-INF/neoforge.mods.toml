@@ -37,7 +37,7 @@ side = "BOTH"
 [[dependencies.stockmarket]]
 modId = "banksystem"
 mandatory = true
-versionRange = "[1.21.9-2.2.0, 1.21.9-2.3.0)"
+versionRange = "[${banksystem_min}, ${banksystem_max})"
 ordering = "BEFORE"
 side = "BOTH"
 
