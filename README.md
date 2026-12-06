@@ -43,55 +43,55 @@ All recipes are on the [Blocks and recipes](https://kroia.github.io/BanksystemSt
 
 ## Supported versions
 
-StockMarket needs [BankSystem](https://www.curseforge.com/minecraft/mc-mods/banksystem) of the same version line (StockMarket `2.2.x` runs with BankSystem `2.2.x`), [Architectury API](https://www.curseforge.com/minecraft/mc-mods/architectury-api) and, on Fabric, [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api). ModUtilities is inside the BankSystem jar, you don't have to install it. Details: [Installation](https://kroia.github.io/BanksystemStockmarketDoku/admin/install/).
+StockMarket needs [BankSystem](https://www.curseforge.com/minecraft/mc-mods/banksystem) of the same version line (StockMarket `2.2.2` needs BankSystem `2.2.2` or newer within `2.2.x`), [Architectury API](https://www.curseforge.com/minecraft/mc-mods/architectury-api) and, on Fabric, [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api). ModUtilities is inside the BankSystem jar, you don't have to install it. Details: [Installation](https://kroia.github.io/BanksystemStockmarketDoku/admin/install/).
 
 Downloads: [CurseForge](https://www.curseforge.com/minecraft/mc-mods/stockmarket) · [Modrinth](https://modrinth.com/mod/kroia_stockmarket)
 
 | Minecraft | Fabric | NeoForge |
 |---|---|---|
-| 26.3 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-26.3] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-26.3] |
-| 26.2 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-26.2] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-26.2] |
-| 26.1 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-26.1] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-26.1] |
-| 1.21.11 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.11] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.11] |
-| 1.21.10 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.10] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.10] |
-| 1.21.9 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.9] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.9] |
-| 1.21.8 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.8] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.8] |
-| 1.21.7 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.7] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.7] |
-| 1.21.6 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.6] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.6] |
-| 1.21.5 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.5] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.5] |
-| 1.21.4 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.4] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.4] |
-| 1.21.3 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.3] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.3] |
-| 1.21.2 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.2] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.2] |
-| 1.21.1 | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-fabric-1.21.1] | [![v2.2.0](https://img.shields.io/badge/v2.2.0-green)][2.2.0-neoforge-1.21.1] |
+| 26.3 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-26.3] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-26.3] |
+| 26.2 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-26.2] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-26.2] |
+| 26.1 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-26.1] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-26.1] |
+| 1.21.11 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.11] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.11] |
+| 1.21.10 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.10] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.10] |
+| 1.21.9 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.9] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.9] |
+| 1.21.8 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.8] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.8] |
+| 1.21.7 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.7] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.7] |
+| 1.21.6 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.6] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.6] |
+| 1.21.5 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.5] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.5] |
+| 1.21.4 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.4] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.4] |
+| 1.21.3 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.3] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.3] |
+| 1.21.2 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.2] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.2] |
+| 1.21.1 | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-fabric-1.21.1] | [![v2.2.2](https://img.shields.io/badge/v2.2.2-green)][2.2.2-neoforge-1.21.1] |
 
 Release notes for every version: [changelog/](changelog/)
 
 <!-- Links to CurseForge -->
-[2.2.0-neoforge-1.21.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781895
-[2.2.0-fabric-1.21.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781893
-[2.2.0-neoforge-1.21.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781898
-[2.2.0-fabric-1.21.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781896
-[2.2.0-neoforge-1.21.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781901
-[2.2.0-fabric-1.21.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781900
-[2.2.0-neoforge-1.21.4]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781906
-[2.2.0-fabric-1.21.4]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781904
-[2.2.0-neoforge-1.21.5]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781909
-[2.2.0-fabric-1.21.5]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781908
-[2.2.0-neoforge-1.21.6]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781913
-[2.2.0-fabric-1.21.6]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781912
-[2.2.0-neoforge-1.21.7]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781918
-[2.2.0-fabric-1.21.7]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781916
-[2.2.0-neoforge-1.21.8]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781920
-[2.2.0-fabric-1.21.8]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781919
-[2.2.0-neoforge-1.21.9]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781922
-[2.2.0-fabric-1.21.9]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781921
-[2.2.0-neoforge-1.21.10]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781925
-[2.2.0-fabric-1.21.10]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781924
-[2.2.0-neoforge-1.21.11]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781927
-[2.2.0-fabric-1.21.11]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781926
-[2.2.0-neoforge-26.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781929
-[2.2.0-fabric-26.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781928
-[2.2.0-neoforge-26.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781932
-[2.2.0-fabric-26.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781930
-[2.2.0-neoforge-26.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781935
-[2.2.0-fabric-26.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/9781934
+[2.2.2-neoforge-1.21.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075046
+[2.2.2-fabric-1.21.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075045
+[2.2.2-neoforge-1.21.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075048
+[2.2.2-fabric-1.21.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075047
+[2.2.2-neoforge-1.21.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075051
+[2.2.2-fabric-1.21.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075050
+[2.2.2-neoforge-1.21.4]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075054
+[2.2.2-fabric-1.21.4]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075052
+[2.2.2-neoforge-1.21.5]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075057
+[2.2.2-fabric-1.21.5]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075055
+[2.2.2-neoforge-1.21.6]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075059
+[2.2.2-fabric-1.21.6]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075058
+[2.2.2-neoforge-1.21.7]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075061
+[2.2.2-fabric-1.21.7]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075060
+[2.2.2-neoforge-1.21.8]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075063
+[2.2.2-fabric-1.21.8]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075062
+[2.2.2-neoforge-1.21.9]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075067
+[2.2.2-fabric-1.21.9]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075065
+[2.2.2-neoforge-1.21.10]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075069
+[2.2.2-fabric-1.21.10]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075068
+[2.2.2-neoforge-1.21.11]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075074
+[2.2.2-fabric-1.21.11]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075073
+[2.2.2-neoforge-26.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075078
+[2.2.2-fabric-26.1]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075075
+[2.2.2-neoforge-26.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075086
+[2.2.2-fabric-26.2]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075083
+[2.2.2-neoforge-26.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075088
+[2.2.2-fabric-26.3]:https://www.curseforge.com/minecraft/mc-mods/stockmarket/files/10075087
