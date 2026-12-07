@@ -49,14 +49,20 @@ public class MarketInterfaceBlock extends Block implements EntityBlock {
             be.setOwner(placer instanceof ServerPlayer player ? player.getUUID() : null);
     }
 
-    //@Override // mc<=1.21.4
-    //public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) { // mc<=1.21.4
-        //tooltip.add(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip").withStyle(net.minecraft.ChatFormatting.GOLD)); // mc<=1.21.4
-        //tooltip.add(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip.owner").withStyle(net.minecraft.ChatFormatting.GRAY)); // mc<=1.21.4
-    //} // mc<=1.21.4
-    @Override // mc>=1.21.5
-    public void appendHoverText(ItemStack stack, Item.TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag flag) { // mc>=1.21.5
-        tooltip.accept(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip").withStyle(net.minecraft.ChatFormatting.GOLD)); // mc>=1.21.5
-        tooltip.accept(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip.owner").withStyle(net.minecraft.ChatFormatting.GRAY)); // mc>=1.21.5
-    } // mc>=1.21.5
+    /** The block's item: since 1.21.5 only items have a tooltip method, so the tooltip lives here for every version. */
+    public static class TooltipItem extends net.minecraft.world.item.BlockItem {
+        public TooltipItem(Block block, Item.Properties properties) {
+            super(block, properties);
+        }
+
+        //@Override // mc<=1.21.4
+        //public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) { addLines(tooltip::add); super.appendHoverText(stack, context, tooltip, flag); } // mc<=1.21.4
+        @Override // mc>=1.21.5
+        public void appendHoverText(ItemStack stack, Item.TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag flag) { addLines(tooltip); super.appendHoverText(stack, context, display, tooltip, flag); } // mc>=1.21.5
+
+        private static void addLines(java.util.function.Consumer<Component> tooltip) {
+            tooltip.accept(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip").withStyle(net.minecraft.ChatFormatting.GOLD));
+            tooltip.accept(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip.owner").withStyle(net.minecraft.ChatFormatting.GRAY));
+        }
+    }
 }
