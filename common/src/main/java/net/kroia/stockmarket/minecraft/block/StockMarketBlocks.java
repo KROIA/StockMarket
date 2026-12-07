@@ -37,7 +37,8 @@ public class StockMarketBlocks {
 
 
     public static final RegistrySupplier<TerminalBlock> STOCK_MARKET_BLOCK = registerBlock(StockMarketBlock.NAME, StockMarketBlock::new);
-    public static final RegistrySupplier<Block> MARKET_INTERFACE_BLOCK = registerBlock(MarketInterfaceBlock.NAME, MarketInterfaceBlock::new);
+    public static final RegistrySupplier<Block> MARKET_INTERFACE_BLOCK = net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED
+            ? registerBlock(MarketInterfaceBlock.NAME, MarketInterfaceBlock::new) : null; // null in builds without the CC: Tweaked integration
     public static final RegistrySupplier<Block> STOCKMARKET_DISPLAY_BLOCK = registerBlock(StockMarketDisplayBlock.NAME,
             // RegistryCompat: no-op on 1.21.1, applies setId on 1.21.2+
             () -> new StockMarketDisplayBlock(RegistryCompat.blockProperties(
