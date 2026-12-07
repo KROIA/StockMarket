@@ -96,6 +96,9 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             new BlockPos(18, -57, 5), Items.REDSTONE,
             new BlockPos(18, -58, 5), Items.EMERALD);
 
+    /** Whether this build contains the Market Interface block (cc_tweaked_version set for the MC version). */
+    private static final boolean CC_BUILD = net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED;
+
     /** Whether the home corner is placed and filled; the corner shots skip without it. */
     private static @Nullable String cornerProblem = "home corner not placed yet";
 
@@ -135,6 +138,11 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         addTest("program_terminal", this::test_programTerminal);
         addTest("trading_gif", this::test_tradingGif);
         addTest("web_interface", this::test_webInterface);
+        // SM-375: the Market Interface block (CC: Tweaked) pictures of the CC page
+        addTest("market_interface_recipe", this::test_marketInterfaceRecipe);
+        addTest("market_interface_block", () -> !CC_BUILD ? skip("this build has no Market Interface block") : withFov(50, () -> corner("stockmarket/market-interface-block.png", SCENE,
+                34.1, -60.0, -24.9, 135f, 26f, this::interfaceBackdrop, () -> new Rectangle(560, 140, 800, 800))));
+        addTest("market_interface_setup", this::test_marketInterfaceSetup);
     }
 
     // ---------------------------------------------------------------- home corner
@@ -514,6 +522,96 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             Gui.onClient(() -> options.cloudStatus().set(clouds));
             Gui.sendCommand("item replace entity @s weapon.mainhand with air");
             Gui.sendCommand("gamerule sendCommandFeedback true");
+        }
+    }
+
+    // ---------------------------------------------------------------- Market Interface (SM-375)
+
+    /** The cell's output folder for pictures ({@link Screenshots#ROOT_PROPERTY}, else the game dir's screenshots/testkit). */
+    private static Path pictureBase() {
+        String root = System.getProperty(Screenshots.ROOT_PROPERTY);
+        return root != null ? Paths.get(root)
+                : Gui.onClient(() -> Minecraft.getInstance().gameDirectory.toPath()).resolve("screenshots").resolve("testkit");
+    }
+
+    /** A file of the docs repo ("Docs/..." relative to the mods workspace) found in a parent folder of the game dir, or null. */
+    private static @Nullable Path findWorkspaceFile(String relative) {
+        Path dir = Gui.onClient(() -> Minecraft.getInstance().gameDirectory.toPath().toAbsolutePath());
+        for (Path p = dir; p != null; p = p.getParent())
+            if (Files.isRegularFile(p.resolve(relative))) return p.resolve(relative);
+        return null;
+    }
+
+    /**
+     * recipe-market-interface-block.png: runs the dev recipe export (/stockmarket exportrecipes) and copies its
+     * recipe_market_interface_block.png to the picture folder under the docs name.
+     */
+    private TestResult test_marketInterfaceRecipe() {
+        if (!CC_BUILD) return skip("this build has no Market Interface block");
+        try {
+            Path exported = Gui.onClient(() -> Minecraft.getInstance().gameDirectory.toPath())
+                    .resolve("recipe_exports/stockmarket/recipe_market_interface_block.png");
+            Files.deleteIfExists(exported);
+            Gui.sendCommand("stockmarket exportrecipes");
+            for (int i = 0; i < 40 && !Files.isRegularFile(exported); i++)
+                Gui.waitTicks(5);
+            if (!Files.isRegularFile(exported)) return fail("the recipe export wrote no " + exported);
+            Gui.waitTicks(10); // file fully written
+            Path file = pictureBase().resolve("stockmarket/recipe-market-interface-block.png").toAbsolutePath().normalize();
+            Files.createDirectories(file.getParent());
+            Files.copy(exported, file, StandardCopyOption.REPLACE_EXISTING);
+            return pass(file.toString());
+        } catch (IOException | RuntimeException e) {
+            return fail("recipe-market-interface-block.png: " + e);
+        }
+    }
+
+    /** A white floor and two white walls with the Market Interface block on it: a light background for the close-up. */
+    private @Nullable String interfaceBackdrop() {
+        Gui.sendCommand("fill 28 -60 -30 38 -54 -22 air");
+        Gui.sendCommand("fill 28 -61 -30 38 -61 -22 white_concrete");
+        Gui.sendCommand("fill 28 -60 -30 38 -54 -30 white_concrete");
+        Gui.sendCommand("fill 28 -60 -30 28 -54 -22 white_concrete");
+        Gui.sendCommand("setblock 32 -60 -27 stockmarket:market_interface_block");
+        Gui.waitTicks(30);
+        return null;
+    }
+
+    /**
+     * market-interface-setup.png: the Market Interface with an advanced computer next to it and a 3x2 monitor running
+     * ticker.lua (the layout of Docs/planning/structures/cc-demo/make_cc_world.py). The computer's files are written
+     * into the world before it is placed; the ticker comes straight from the docs page, so the picture shows the page's
+     * program. Needs CC: Tweaked in the cell ({@code --extra-mods}); skipped without it.
+     */
+    private TestResult test_marketInterfaceSetup() {
+        if (cornerProblem != null) return skip(cornerProblem);
+        if (!net.kroia.banksystem.integration.computercraft.ComputerCraftSupport.isInstalled())
+            return skip("CC: Tweaked is not loaded in this cell (run_matrix --extra-mods <dir>/neoforge/<cc jar>)");
+        Path page = findWorkspaceFile("Docs/docs/stockmarket/computercraft.md");
+        if (page == null) return skip("no Docs/docs/stockmarket/computercraft.md in a parent folder of the game dir");
+        try {
+            java.util.regex.Matcher ticker = java.util.regex.Pattern.compile("```lua title=\"ticker.lua\"\n(.*?)```", java.util.regex.Pattern.DOTALL)
+                    .matcher(Files.readString(page));
+            if (!ticker.find()) return fail("no ticker.lua in " + page);
+            MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+            Path dir = server.getWorldPath(LevelResource.ROOT).resolve("computercraft/computer/1");
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("ticker.lua"), ticker.group(1));
+            Files.writeString(dir.resolve("startup.lua"), "shell.run(\"ticker\")\n");
+            Gui.sendCommand("tp @s 52.0 -59.6 5.0 180 8");
+            Gui.waitTicks(60);
+            Gui.sendCommand("fill 46 -60 -3 58 -52 3 air");
+            Gui.sendCommand("setblock 50 -60 0 stockmarket:market_interface_block");
+            Gui.sendCommand("data modify block 50 -60 0 Owner set from entity @s UUID");
+            for (int y = 0; y < 2; y++)
+                for (int x = 0; x < 3; x++)
+                    Gui.sendCommand("setblock " + (51 + x) + " " + (-59 + y) + " 0 computercraft:monitor_advanced[facing=south,orientation=north]"
+                            + "{XIndex:" + x + ",YIndex:" + y + ",Width:3,Height:2}");
+            Gui.sendCommand("setblock 51 -60 0 computercraft:computer_advanced[facing=south]{ComputerId:1,On:1b}");
+            Gui.waitTicks(200); // the computer boots, the ticker lists the markets on the monitor
+            return withFov(50, () -> corner("stockmarket/market-interface-setup.png", SCENE, 52.0, -59.6, 5.0, 180f, 8f, null));
+        } catch (IOException | RuntimeException e) {
+            return fail("market-interface-setup.png: " + e);
         }
     }
 
