@@ -1,11 +1,49 @@
 {
+  "diamond_rush": [
+    "5dca110f1563eed52dc6797e169c23d85c0f798b"
+  ],
   "iron_supply_disruption": [
+    "6a35e1d4da7ce784ade25a9e705753d7a008add1",
     "bb2465c054fbd4851178d829f970b896c295fc41"
+  ],
+  "ore_market_crash": [
+    "b25781fd7e674c806f5d8562b5d3ec6ee293b15c"
+  ],
+  "gold_reserve_standard": [
+    "a17b67043c1e3ec39c9a1f92c5b12a0a8ebd6f93"
+  ],
+  "gold_rush_rumor": [
+    "0da926a92ae3473f21bd9c4e8f2f8813e1a0587c"
+  ],
+  "end_of_gold_standard": [
+    "1071b5218793962a106734f420ce85c120e695af"
+  ],
+  "emerald_counterfeit_scandal": [
+    "edb07af5e5ff4463b6b8f8e7fb9cae7b4a34d0c8"
+  ],
+  "netherite_insider_leak": [
+    "b2dc7fe7372ace9fce4cfad7f4922cb15f4c9127"
+  ],
+  "redstone_breakthrough": [
+    "0cf277f43a2234f6df6348b4467be4306fba3efc"
+  ],
+  "lumber_construction_boom": [
+    "15cc08f54186a2da35db616a6a0f168625896fa0"
   ],
   "wheat_harvest_festival": [
     "569a130763b13cf6e50e4b169e9f89c4de439c22"
   ],
+  "crop_pest_outbreak": [
+    "6f93e6261eb458de9519e869e757636c2d3078f9"
+  ],
+  "honey_bumper_season": [
+    "19c6ea67698b57ec0d173409ad4fba1e02d5ba67"
+  ],
+  "copper_seam_discovery": [
+    "40058e0ddd5804ee22b5a9c183339693d5b442e0"
+  ],
   "copper_seam_depleted": [
+    "2eb81906855d3c79cfefbb25ecc95ceac01b082b",
     "35413ec3722aba06691776eebeab33c36e2b0237",
     "40058e0ddd5804ee22b5a9c183339693d5b442e0"
   ],
@@ -18,29 +56,104 @@
   "great_forest_fire": [
     "fe49044117c1e85a1ae63ae617e91d28bbeaf799"
   ],
-  "import_tariff_lifted": [
+  "great_forest_fire_recovery": [
+    "db05d641ae114e63ccce23ba76999e1b87557b67"
+  ],
+  "import_tariff_treaty": [
     "33d52d324c0688943bd4464777273f278e135dc9"
   ],
+  "import_tariff_lifted": [
+    "33d52d324c0688943bd4464777273f278e135dc9",
+    "434ca6d4ce5dee9c10a981717c77d366bbff79f2"
+  ],
   "winter_solstice_gifting": [
+    "c6618ad061e978215e961a3a9b4beacd635e4ea6",
     "df5a3279f0031d656bd8b551c2104211e06e0994"
   ],
-  "amethyst_geode_exhausted": [
+  "post_solstice_slump": [
+    "427cc5c2cbb0f48f9cdfadecbf944b83d9c9ee8e"
+  ],
+  "redstone_arms_race": [
+    "d8ca81992addd5c83fabadd4ec80c9c4fc6f3278"
+  ],
+  "nether_quartz_glut": [
+    "8a6474a3a780e0c1229b623427198f4b4878af9c"
+  ],
+  "amethyst_geode_discovery": [
     "02c3027dd5706d0308deaed5054febcc589fd709"
   ],
-  "deepslate_quarry_closed": [
+  "amethyst_geode_exhausted": [
+    "02c3027dd5706d0308deaed5054febcc589fd709",
+    "8d4200340b4bdceaa00e91cfc201fb192ac265bd"
+  ],
+  "lapis_enchanting_craze": [
+    "a6c3d9a28072dcbb3d513306ffae72b500901073"
+  ],
+  "glowstone_farm_boom": [
+    "d115a0a7849026c8ceda3fe8dd5f411dce62dc0d"
+  ],
+  "deepslate_quarry_expansion": [
     "1c593c1810c5d4921f32a290f756e602d5b6c39e"
+  ],
+  "deepslate_quarry_closed": [
+    "1c593c1810c5d4921f32a290f756e602d5b6c39e",
+    "ee5bf23abf9965ad98fcd975b8489612262e3dee"
+  ],
+  "prismarine_monument_raid": [
+    "3bbdcd02070b3e0d6903678ff549b5ad17e3a124"
+  ],
+  "quartz_cartel_squeeze": [
+    "4c9ca64e22463ebbb169aa08f944ca5e90811b82"
+  ],
+  "dripstone_cavern_rush": [
+    "633c88d89aae31ebfdb8e05baada89a54976bb03"
+  ],
+  "tuff_facade_fashion": [
+    "4176f9df720ce5564059f2afea9078861821abd9"
   ],
   "amethyst_speculation": [
     "26f51e1e6f4130a36b66eeeb2d021ea8c92c65c6"
   ],
+  "potato_blight_return": [
+    "b76f1b4f142d328175ae813f99a8dabc337dfe94"
+  ],
+  "pumpkin_autumn_festival": [
+    "a6dd244672c193f1e14ad99671d7029463380a07"
+  ],
+  "melon_summer_glut": [
+    "2598777ba6b9ea4ef9633a52f2f28ca89ba891ae"
+  ],
+  "sugarcane_plantation_boom": [
+    "7c72af6f27964d28a33d25bf4cb3836a1bc2a359"
+  ],
   "sugarcane_plantation_blight": [
+    "2e5698f8a6a7692a37e895e6295831076ff5d6fa",
     "7c72af6f27964d28a33d25bf4cb3836a1bc2a359"
   ],
   "cocoa_trade_route_opens": [
-    "7a95fdbb2f968e0adfb2426c6391abcbbce0da4d"
+    "7a95fdbb2f968e0adfb2426c6391abcbbce0da4d",
+    "c709a556e4eb54ad279f4de78c5b292bbd941491"
+  ],
+  "mushroom_foraging_craze": [
+    "792e1946bba93dfeda512318fae2e695dccf8a85"
+  ],
+  "netherwart_brewing_shortage": [
+    "8fd92123269eb8191a884cb3360e7106b19aaaad"
   ],
   "beetroot_harvest_surplus": [
     "7f9c431e1f7eb36feaf5d05087341cd8608e74ec"
+  ],
+  "great_drought": [
+    "9c5663ab799612d3fd9631660e58489f1d00e214"
+  ],
+  "grain_relief_convoy": [
+    "4344155e3e033e93732c7268d2e905593c33fdd0"
+  ],
+  "spring_shearing_glut": [
+    "83870b24a35e7e6e6f7160fd355b71d67783a922"
+  ],
+  "leather_tannery_boom": [
+    "a2d985721cba8d1f41a7af68e29e670e8505de9d"
   ],
   "cattle_plague_outbreak": [
     "e14ffea8da7d9693fedb6c643423b5beddd9a776"
@@ -48,29 +161,104 @@
   "salmon_spawning_run": [
     "85a7f4fd933edf42d3008e4f058cdc5fdeb99d94"
   ],
-  "cod_grounds_recovered": [
+  "cod_overfishing_crisis": [
     "b1763e08ccd63adf26fe66af76a4a29ad70a8a30"
+  ],
+  "cod_grounds_recovered": [
+    "82f1e2752ef79e75d487a26a320fcb798870ad5d",
+    "b1763e08ccd63adf26fe66af76a4a29ad70a8a30"
+  ],
+  "tropical_fish_aquarium_fad": [
+    "813f3723593799f923c9ccd32ee34a737b07f0a7"
+  ],
+  "henhouse_fire_egg_shortage": [
+    "9456dac85cea23ef611d551efe962c91b996ad51"
+  ],
+  "fletcher_feather_demand": [
+    "34350dbb8403bf33ef035c58f12ab1f3e39dd2f4"
+  ],
+  "ink_dye_market_crash": [
+    "8e6aeb82d544b6a1e8c23b957ceab51d37a9532d"
+  ],
+  "rabbit_stew_winter_craze": [
+    "7cf755603d9033d2ddb918a0875927ec36b8362d"
   ],
   "blaze_rod_brewing_rush": [
     "88b423cda9314b7bdb176d344bf135532fad5f4d"
   ],
-  "shulker_raids_resume": [
+  "ender_pearl_expedition_boom": [
+    "060c7d5ff6de284d1b005bb3a4bd1f97f4abc24f"
+  ],
+  "ghast_tear_apothecary_craze": [
+    "c14c76834463fcb6276e615b7a020d43d89224a6"
+  ],
+  "shulker_shell_shortage": [
     "883dc5dcf31ec49faeee831b614673bebf9aa651"
+  ],
+  "shulker_raids_resume": [
+    "883dc5dcf31ec49faeee831b614673bebf9aa651",
+    "c0280f857b379c99b6b3dff66e648b2d7f0db7e2"
   ],
   "chorus_fruit_bumper_harvest": [
     "fc1633441a32e5d8122c0e44a35f8c9209643505"
   ],
-  "mint_recoinage_completed": [
+  "magma_cream_alchemy_demand": [
+    "4ba5b5709fffb145586ab6fe89649aa809c5d3b5"
+  ],
+  "phantom_membrane_repair_run": [
+    "d41e262fdbd1e4dc4dbae84f64828b16d62dd43d"
+  ],
+  "end_expedition_returns": [
+    "7f3e62ea75f28f08747ae4850af23804f0915969"
+  ],
+  "crying_obsidian_anchor_fad": [
+    "5cc082d9c3cb6dc2338e6245816140e0337913af"
+  ],
+  "wither_skull_bounty": [
+    "b5080cfcd69affa2937d157c51f80dab7a8f3127"
+  ],
+  "mint_recoinage_reform": [
     "ca18c680852c137e2ed88e30f44bfa0d05bd5f01"
   ],
+  "mint_recoinage_completed": [
+    "475059ed7ad5db669bc4ba6b88694381e59ed79d",
+    "ca18c680852c137e2ed88e30f44bfa0d05bd5f01"
+  ],
+  "dockworkers_strike": [
+    "c785e2e17cec2bea4b6a56b663e756c85f97a8ce"
+  ],
+  "metals_export_embargo": [
+    "f1b52c81973c955b01381e485f504ac4d8852580"
+  ],
   "metals_embargo_lifted": [
+    "c6f0d6c6c345e649849cf856d3fd00149c1a25b2",
     "f1b52c81973c955b01381e485f504ac4d8852580",
     "ff239c215d843a60fd09f29441f5b2d5f9388faa"
   ],
   "treasury_stimulus_windfall": [
+    "90d6f7cd108d2c0663f8d94090a186fce5adcb9a",
     "9161e2c01d39df99c783c0453ca1f78dc9fc1691"
   ],
+  "counterfeit_coin_scandal": [
+    "aa000ef808f9d9ae13dd8644975fed6cbd759f7b"
+  ],
   "gemstone_heist": [
+    "7afb9ae305b9922c20c9eac648eee54e72ff5c6e",
     "b6a032b6752247efe9af341e9fb530af235ea032"
+  ],
+  "royal_purple_fashion": [
+    "7bcc83a102d37bf81540abaac57d0c6a2dfefd57"
+  ],
+  "luxury_goods_tax": [
+    "840f11f700d1162f774884175efb80fb59a790ae"
+  ],
+  "luxury_tax_repealed": [
+    "24d4683801464742b8a87b6a4b6bee8aa34da6af"
+  ],
+  "speculation_mania": [
+    "f7b3116a2f076a02e9bd603d17297cb80da1080f"
+  ],
+  "margin_call_crash": [
+    "601e8254ed4c9eafe9ec2a39be951548eb75f6a0"
   ]
 }

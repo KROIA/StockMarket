@@ -28,6 +28,13 @@ public class NeoForgeSetup {
         StockMarketModBackend.onClientSetup();
     }
 
+    // CC: Tweaked is optional: the peripheral classes are only touched when it is installed.
+    @SubscribeEvent
+    public static void registerCapabilities(net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent event) {
+        if (net.kroia.banksystem.integration.computercraft.ComputerCraftSupport.isInstalled())
+            NeoForgeComputerCraft.register(event);
+    }
+
     /*
         This is a workaround since the Architectury screen registration does not work with NeoForge.
      */

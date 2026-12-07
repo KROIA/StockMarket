@@ -4,6 +4,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
 import net.kroia.stockmarket.networking.entity.UpdateDisplayViewportPacket;
 import net.kroia.stockmarket.screen.widgets.DisplayCandlestickChart;
@@ -36,6 +37,8 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
     private DisplayCandlestickChart chart;
     /** SM-360: opens the display's setup (DisplayConfigScreen) with the current market preselected. */
     private final Button configureButton;
+    /** SM-420: auto-scale Y toggle; only exists in this opened view, never on the block face. */
+    private final CheckBox autoScaleBox;
 
     public DisplayChartScreen(BlockPos controllerPos, ItemID itemID, ItemID secondItemID, long blockKey, CompoundTag initialViewport) {
         super(Component.translatable("gui.stockmarket.display_config_screen.price_chart"));
@@ -49,6 +52,24 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
             chart.setInitialViewport(initialViewport);
         }
         addElement(chart);
+
+        // SM-420: the setting rides in the viewport tag, so it is saved/synced with the existing viewport path
+        autoScaleBox = new CheckBox(Component.translatable("gui.stockmarket.display_chart_screen.auto_scale_y").getString());
+        // the chart applies the tag only once connected, so read the stored flag from the tag
+        StockMarketDisplayBlockEntity be0 = displayShowingThisMarket();
+        boolean startAutoScale = be0 != null ? be0.isAutoScaleY() : initialViewport != null && initialViewport.contains("autoScaleY")
+                && net.kroia.modutilities.NbtCompat.getBoolean(initialViewport, "autoScaleY");
+        autoScaleBox.setChecked(startAutoScale);
+        chart.setAutoScaleY(startAutoScale);
+        autoScaleBox.setHoverTooltipSupplier(() -> Component.translatable("gui.stockmarket.display_chart_screen.auto_scale_y.tooltip").getString());
+        autoScaleBox.setOnStateChanged(on -> {
+            chart.setAutoScaleY(on);
+            // apply to the block now (client copy + server) so its face follows the toggle
+            syncViewportToDisplay();
+            if (displayShowingThisMarket() != null)
+                UpdateDisplayViewportPacket.sendToServer(controllerPos, chart.getViewportState());
+        });
+        addElement(autoScaleBox);
 
         configureButton = new Button(Component.translatable("gui.stockmarket.display_config_screen.title").getString(), () -> {
             saveViewAndDisconnect();
@@ -65,6 +86,7 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
         int buttonW = configureButton.getTextWidth(configureButton.getText()) + 16;
         // top-right strip for the button, chart below it
         configureButton.setBounds(getWidth() - p - buttonW, p, buttonW, buttonH);
+        autoScaleBox.setBounds(p, p, Math.max(120, autoScaleBox.getTextWidth(autoScaleBox.getText()) + 24), buttonH);
         int chartY = p + buttonH + p;
         chart.setBounds(p, chartY, getWidth() - p * 2, getHeight() - chartY - p);
     }

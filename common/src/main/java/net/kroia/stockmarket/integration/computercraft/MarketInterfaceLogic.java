@@ -1,0 +1,278 @@
+package net.kroia.stockmarket.integration.computercraft;
+
+import net.kroia.banksystem.banking.BankPermission;
+import net.kroia.banksystem.banking.bankmanager.BankManager;
+import net.kroia.banksystem.banking.clientdata.BankAccountData;
+import net.kroia.banksystem.integration.computercraft.ComputerCraftSupport;
+import net.kroia.banksystem.integration.computercraft.LuaAccounts;
+import net.kroia.banksystem.integration.computercraft.LuaFailure;
+import net.kroia.banksystem.integration.computercraft.LuaItems;
+import net.kroia.banksystem.integration.computercraft.LuaResult;
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.ItemIDManager;
+import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.api.marketmanager.IAsyncMarketManager;
+import net.kroia.stockmarket.networking.request.ActiveOrdersRequest;
+import net.kroia.stockmarket.networking.request.CancelOrderRequest;
+import net.kroia.stockmarket.networking.request.CreateOrderRequest;
+import net.kroia.stockmarket.stockmarket.market.core.order.Order;
+import net.kroia.stockmarket.util.StockMarketGenericRequest;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+
+/**
+ * The Lua API of the Market Interface block as plain Java, so it runs (and is tested) without CC: Tweaked. Every method
+ * is one Lua call: the owner and the StockMarket CC setting are checked per call, and the future completes with the Lua
+ * return values ({@link LuaResult}: the value, or {@code nil, errorText}).
+ * <p>
+ * Orders are only ever placed through {@link CreateOrderRequest#placeOrder} (membership, permissions, frozen account,
+ * limits, cooldown, fund lock). On a slave the call is forwarded to the master with the owner's UUID, which is the same
+ * path a player's own order takes. Prices and amounts are real (decimal) numbers, items are the market's item names.
+ */
+public final class MarketInterfaceLogic {
+
+    public static final String ERR_NO_MASTER = "no connection to the master server";
+
+    private final MarketInterfaceHost host;
+
+    public MarketInterfaceLogic(MarketInterfaceHost host) {
+        this.host = host;
+    }
+
+    // ---------------------------------------------------------------- reads
+
+    /** accounts() -> { {nr, name, type}, ... }: only the accounts the owner may trade on (member with WITHDRAW and DEPOSIT, or personal owner). */
+    @SuppressWarnings("unchecked")
+    public CompletableFuture<Object[]> accounts() {
+        return run(() -> {
+            UUID owner = host.owner();
+            return LuaAccounts.list(owner).thenCombine(bankManager().getBankAccountsDataAsync(owner), (rows, data) -> {
+                Set<Integer> tradeable = new HashSet<>();
+                for (BankAccountData account : data)
+                    if (canTrade(account, owner))
+                        tradeable.add(account.accountNumber);
+                List<Object> kept = new ArrayList<>();
+                for (Object row : ((Map<Integer, Object>) rows).values())
+                    if (tradeable.contains((Integer) ((Map<String, Object>) row).get("nr")))
+                        kept.add(row);
+                return LuaResult.array(kept);
+            });
+        });
+    }
+
+    /** list() -> { {id, price, open}, ... } for every market this server can see. */
+    public CompletableFuture<Object[]> list() {
+        return run(() -> scale().thenCompose(scale -> markets().getAvailableMarketIDsAsync().thenCompose(ids -> {
+            // ponytail: one request per market on a slave (answers on the master are inline), a bulk request if that is ever too slow
+            List<CompletableFuture<Map<String, Object>>> rows = new ArrayList<>();
+            for (ItemID id : ids)
+                if (ItemIDManager.isResolvableOnThisServer(id))
+                    rows.add(row(id, scale));
+            return CompletableFuture.allOf(rows.toArray(new CompletableFuture[0])).thenApply(v -> {
+                List<Object> out = new ArrayList<>();
+                for (CompletableFuture<Map<String, Object>> row : rows)
+                    if (row.join() != null)
+                        out.add(row.join());
+                return LuaResult.array(out);
+            });
+        })));
+    }
+
+    private CompletableFuture<Map<String, Object>> row(ItemID id, int scale) {
+        return markets().getMarketAsync(id).thenCompose(market -> {
+            if (market == null)
+                return CompletableFuture.completedFuture(null);
+            return market.getCurrentMarketPriceAsync().thenCombine(market.isUnderMaintenanceAsync(), (price, maintenance) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", LuaItems.name(id));
+                row.put("price", real(price, scale));
+                row.put("open", !maintenance);
+                return row;
+            });
+        });
+    }
+
+    /** price(item) -> the current market price */
+    public CompletableFuture<Object[]> price(String item) {
+        return run(() -> {
+            ItemID id = item(item);
+            return markets().getMarketAsync(id).thenCompose(market -> {
+                if (market == null)
+                    return CompletableFuture.<Double>failedFuture(new LuaFailure(noMarket(item)));
+                return market.getCurrentMarketPriceAsync().thenCombine(scale(), MarketInterfaceLogic::real);
+            });
+        });
+    }
+
+    /** orders(account) -> { {id, item, type = "buy"|"sell", amount, filled, price}, ... }: the open limit orders of the account */
+    public CompletableFuture<Object[]> orders(int account) {
+        return run(() -> LuaAccounts.member(host.owner(), account).thenCompose(acc ->
+                send(StockMarketModBackend.getServerInstances().NETWORKING.ACTIVE_ORDERS_REQUEST,
+                        new ActiveOrdersRequest.InputData(null, account, null, 0, Long.MAX_VALUE))
+                        .thenCombine(scale(), (out, scale) -> {
+                            List<Object> rows = new ArrayList<>();
+                            for (Order order : out.orders())
+                                if (ItemIDManager.isResolvableOnThisServer(order.getItemID()))
+                                    rows.add(orderRow(order, scale));
+                            return LuaResult.array(rows);
+                        })));
+    }
+
+    private static Map<String, Object> orderRow(Order order, int scale) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", (double) order.getOrderID());
+        row.put("item", LuaItems.name(order.getItemID()));
+        row.put("type", order.isBuyOrder() ? "buy" : "sell");
+        row.put("amount", Math.abs(real(order.getTargetVolume(), scale)));
+        row.put("filled", Math.abs(real(order.getFilledVolume(), scale)));
+        row.put("price", real(order.getStartPrice(), scale));
+        return row;
+    }
+
+    // ---------------------------------------------------------------- orders
+
+    /** buy(account, item, amount): a market buy order; returns true once the master accepted it. */
+    public CompletableFuture<Object[]> buy(int account, String item, double amount) {
+        return run(() -> place(account, item, Order.Type.MARKET, amount, 0).thenApply(order -> true));
+    }
+
+    /** sell(account, item, amount): a market sell order; returns true once the master accepted it. */
+    public CompletableFuture<Object[]> sell(int account, String item, double amount) {
+        return run(() -> place(account, item, Order.Type.MARKET, -amount, 0).thenApply(order -> true));
+    }
+
+    /** limit(account, item, amount, price): positive amount buys, negative sells; returns the order ID. */
+    public CompletableFuture<Object[]> limit(int account, String item, double amount, double price) {
+        return run(() -> place(account, item, Order.Type.LIMIT, amount, price).thenApply(order -> (double) order.getOrderID()));
+    }
+
+    /** cancel(orderID): cancels one of the owner's open limit orders; true if it was cancelled. */
+    public CompletableFuture<Object[]> cancel(long orderID) {
+        return run(() -> send(StockMarketModBackend.getServerInstances().NETWORKING.ACTIVE_ORDERS_REQUEST,
+                new ActiveOrdersRequest.InputData(null, -1, host.owner(), 0, Long.MAX_VALUE)).thenCompose(out -> {
+            for (Order order : out.orders())
+                if (order.getOrderID() == orderID)
+                    return send(StockMarketModBackend.getServerInstances().NETWORKING.CANCEL_ORDER_REQUEST,
+                            new CancelOrderRequest.InputData(order.getItemID(), order.getTime(), order.getType().ordinal(),
+                                    order.getStartPrice(), order.getTargetVolume()));
+            return CompletableFuture.<Boolean>failedFuture(new LuaFailure("no open order " + (long) orderID));
+        }));
+    }
+
+    /** Places one order for the owner through the one shared order path; completes with the placed order or a {@link LuaFailure}. */
+    private CompletableFuture<Order> place(int account, String item, Order.Type type, double volume, double price) {
+        ItemID id = item(item);
+        CreateOrderRequest.InputData input = new CreateOrderRequest.InputData(id, account, type, volume, price);
+        CreateOrderRequest request = StockMarketModBackend.getServerInstances().NETWORKING.CREATE_ORDER_REQUEST;
+        CompletableFuture<CreateOrderRequest.OutputData> result;
+        if (isSlave()) {
+            result = request.sendRequestToMaster(host.owner(), input);
+            if (result == null)
+                return CompletableFuture.failedFuture(new LuaFailure(ERR_NO_MASTER));
+        } else {
+            result = request.placeOrder(input, host.owner(), "");
+        }
+        return result.thenApply(out -> {
+            if (out == null)
+                throw new LuaFailure(ERR_NO_MASTER);
+            if (out.status != CreateOrderRequest.Status.CREATED || out.orderEcho == null)
+                throw new LuaFailure(describe(out, item, account));
+            return out.orderEcho;
+        });
+    }
+
+    /** The errorText for a refused order; account and permission failures read alike for non-members, so accounts cannot be probed. */
+    public static String describe(CreateOrderRequest.OutputData out, String item, int account) {
+        return switch (out.status) {
+            case NO_SUCH_MARKET -> noMarket(item);
+            case INVALID_VOLUME -> "invalid amount";
+            case INVALID_PRICE -> "invalid price";
+            case NO_BANK_ACCOUNT, NO_BANK_USER -> "no access to account " + account;
+            case NO_PERMISSION_TO_DEPOSIT -> "no permission to deposit on account " + account;
+            case NO_PERMISSION_TO_WITHDRAW -> "no permission to withdraw on account " + account;
+            case NOT_ENOUGH_MONEY -> "not enough money";
+            case NO_ITEM_BANK, NOT_ENOUGH_ITEM -> "not enough items";
+            case MARKET_CLOSED -> "market closed";
+            case ORDER_TOO_LARGE -> "order too large (max " + out.detail + ")";
+            case TRADING_TOO_FAST -> "trading too fast, retry in " + out.detail + " ms";
+            case ACCOUNT_FROZEN -> "account " + account + " is frozen";
+            case CURRENCY_CHANGE_PENDING -> "trading paused until the server restarts (currency changed)"; // SM-430
+            case NO_PLAYER_SENDER -> "refused by the master server";
+            default -> "order refused (" + out.status.name().toLowerCase() + ")";
+        };
+    }
+
+    // ---------------------------------------------------------------- plumbing
+
+    /** The StockMarket CC setting (read live) first, then BankSystem's refusal rules (its own setting, no owner). */
+    private CompletableFuture<Object[]> run(Supplier<CompletableFuture<?>> body) {
+        if (!isEnabled())
+            return CompletableFuture.completedFuture(LuaResult.error(ComputerCraftSupport.ERR_DISABLED));
+        return LuaResult.run(host.owner(), body);
+    }
+
+    /** The StockMarket admin setting Integrations.COMPUTERCRAFT_ENABLED. Read on every call, so no restart is needed. */
+    public static boolean isEnabled() {
+        StockMarketModBackend.ServerInstances s = StockMarketModBackend.getServerInstances();
+        return s != null && s.SERVER_SETTINGS != null && s.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get();
+    }
+
+    private static boolean isSlave() {
+        return StockMarketModBackend.getServerInstances().MARKET_MANAGER.isSlave();
+    }
+
+    private static IAsyncMarketManager markets() {
+        return StockMarketModBackend.getServerInstances().MARKET_MANAGER.getAsync();
+    }
+
+    private static net.kroia.banksystem.api.bankmanager.IAsyncBankManager bankManager() {
+        return StockMarketModBackend.getServerInstances().BANK_SYSTEM_API.getServerBankManager().getAsync();
+    }
+
+    private static CompletableFuture<Integer> scale() {
+        return bankManager().getItemFractionScaleFactorAsync();
+    }
+
+    private static double real(long raw, int scale) {
+        return BankManager.convertToRealAmountStatic(raw, scale);
+    }
+
+    /** Runs a request on the master directly, or forwards it there with the owner's UUID on a slave. */
+    private <I, O> CompletableFuture<O> send(StockMarketGenericRequest<I, O> request, I input) {
+        CompletableFuture<O> result = isSlave()
+                ? request.sendRequestToMaster(host.owner(), input)
+                : request.handleOnMasterServer(input, "", host.owner());
+        if (result == null)
+            return CompletableFuture.failedFuture(new LuaFailure(ERR_NO_MASTER));
+        return result;
+    }
+
+    /** Member with WITHDRAW and DEPOSIT, or the personal owner: the same rule CreateOrderRequest enforces. */
+    private static boolean canTrade(BankAccountData account, UUID owner) {
+        if (account.personalBankOwnerData != null && owner.equals(account.personalBankOwnerData.userUUID()))
+            return true;
+        var user = account.users.get(owner);
+        return user != null && BankPermission.hasPermission(user.permissions, BankPermission.WITHDRAW)
+                && BankPermission.hasPermission(user.permissions, BankPermission.DEPOSIT);
+    }
+
+    private static ItemID item(String name) {
+        ItemID id = LuaItems.parse(name);
+        if (id == null || LuaItems.MONEY.equals(name))
+            throw new LuaFailure(noMarket(name));
+        return id;
+    }
+
+    private static String noMarket(String item) {
+        return "no market for " + item;
+    }
+}
