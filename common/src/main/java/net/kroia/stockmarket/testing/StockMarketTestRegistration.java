@@ -143,6 +143,8 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new ActiveOrdersRequestTestSuite());
         if (net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED)
             TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketInterfaceLogicTestSuite()); // SM-375 (master only)
+        if (net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED)
+            TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketInterfaceSlaveTestSuite()); // SM-375 (slave only)
         TestRegistry.register(new DatabaseTestSuite());
         TestRegistry.register(new MarketPriceManagerTestSuite());
         TestRegistry.register(new OrderRecordManagerTestSuite());

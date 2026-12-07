@@ -115,6 +115,7 @@ public class AsyncMarket implements IAsyncMarket{
         // Appended at the end: ordinals are part of the wire format.
         SetTradingHours,
         SetTradingOverride,
+        GetTradingState,
     }
 
 
@@ -150,6 +151,7 @@ public class AsyncMarket implements IAsyncMarket{
         put(FunctionType.ClearVirtualOrderbook,                codecPacket(null, ByteBufCodecs.BOOL.cast()));
         put(FunctionType.SetTradingHours,                      codecPacket(ParamGroup_long_long.STREAM_CODEC.cast(), ByteBufCodecs.BOOL.cast()));
         put(FunctionType.SetTradingOverride,                   codecPacket(ByteBufCodecs.BOOL.cast(), ByteBufCodecs.BOOL.cast()));
+        put(FunctionType.GetTradingState,                      codecPacket(null, ExtraCodecUtils.enumStreamCodec(MarketSettings.TradingState.class).cast()));
 
     }};
     /**
@@ -275,6 +277,7 @@ public class AsyncMarket implements IAsyncMarket{
                 case FunctionType.PutOrder_1 ->                           OutputData.of(input.function, putCheckedOrder(itemID, (Order)inputData.extra, slaveID));
                 case FunctionType.GetLimitOrders ->                       OutputData.of(input.function, market.getLimitOrders());
                 case FunctionType.IsMaintenance ->                         OutputData.of(input.function, market.isUnderMaintenance());
+                case FunctionType.GetTradingState ->                      OutputData.of(input.function, market.getTradingState());
                 case FunctionType.SetMaintenance ->
                 {
                     if(playerSender != null)
@@ -389,6 +392,7 @@ public class AsyncMarket implements IAsyncMarket{
                      //FunctionType.PutOrder_1,
                      //FunctionType.GetLimitOrders,
                      FunctionType.IsMaintenance,
+                     FunctionType.GetTradingState,
                      FunctionType.SetMaintenance,
                      FunctionType.GetCurrentMarketPriceStruct,
                      //FunctionType.GetCurrentMarketPriceStructAndReset,
@@ -429,6 +433,7 @@ public class AsyncMarket implements IAsyncMarket{
                      FunctionType.GetRealVolume_1,
                      FunctionType.GetRealVolume_2,
                      FunctionType.IsMaintenance,
+                     FunctionType.GetTradingState,
                      FunctionType.GetCurrentMarketPriceStruct -> true;
                 // SetMaintenance, SetSettings, ResetNetPlayerItemFlow, PutOrder,
                 // SetTradingHours, SetTradingOverride,
@@ -641,6 +646,12 @@ public class AsyncMarket implements IAsyncMarket{
     public CompletableFuture<Boolean> isUnderMaintenanceAsync() {
         // Not reachable -> report under maintenance (mirrors the former "closed" fallback).
         return call(InputData.of(FunctionType.IsMaintenance, itemID), true);
+    }
+
+    @Override
+    public CompletableFuture<MarketSettings.TradingState> getTradingStateAsync() {
+        // Not reachable -> report maintenance, like isUnderMaintenanceAsync() (no order would be accepted).
+        return call(InputData.of(FunctionType.GetTradingState, itemID), MarketSettings.TradingState.MAINTENANCE);
     }
 
     @Override
