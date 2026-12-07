@@ -331,7 +331,10 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
         pendingViewport = view != null && CandlestickChart.isUntouchedDefaultViewport(view) ? null : view;
         // SM-420: own key, missing = off; keep the view tag consistent with it
         autoScaleY = tag.contains("autoScaleY") && NbtCompat.getBoolean(tag, "autoScaleY");
-        if (pendingViewport != null) pendingViewport.putBoolean("autoScaleY", autoScaleY);
+        if (pendingViewport != null) { // written only when on (missing = off), so stored views load unchanged
+            if (autoScaleY) pendingViewport.putBoolean("autoScaleY", true);
+            else pendingViewport.remove("autoScaleY");
+        }
     }
 
     @Override // mc<=1.21.5
