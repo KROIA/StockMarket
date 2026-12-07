@@ -66,6 +66,10 @@ public final class StockMarketFabric implements ModInitializer {
         // Run our common setup.
         StockMarketMod.init();
 
+        // CC: Tweaked is optional: the peripheral classes are only touched when it is installed.
+        if (net.kroia.banksystem.integration.computercraft.ComputerCraftSupport.isInstalled())
+            FabricComputerCraft.register();
+
 
         if (isJeiLoaded() && Platform.getEnv() == EnvType.CLIENT) {
             // todo: Replace this function to notify that JEI is active and that the window of container screens
