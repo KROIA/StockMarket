@@ -235,6 +235,12 @@ public class PlaceInterMarketOrderRequest extends StockMarketGenericRequest<Plac
             return future;
         }
 
+        // SM-430: trading is paused after a trading currency change until the restart (see CreateOrderRequest).
+        if (getServerMarketManager() instanceof ServerMarketManager mm && mm.isCurrencyChangePendingRestart()) {
+            future.complete(new OutputData(false, "CURRENCY_CHANGE_PENDING"));
+            return future;
+        }
+
         // 5. Validate player has the "have" items in their item bank
         IServerBank itemBank = bankAccount.getBank(input.haveItemID);
         if (itemBank == null) {
