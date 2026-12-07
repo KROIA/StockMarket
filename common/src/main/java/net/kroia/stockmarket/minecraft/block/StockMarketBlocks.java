@@ -7,6 +7,7 @@ import dev.architectury.registry.registries.RegistrySupplier;
 import net.kroia.banksystem.minecraft.block.custom.TerminalBlock;
 import net.kroia.modutilities.RegistryCompat;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.minecraft.block.custom.MarketInterfaceBlock;
 import net.kroia.stockmarket.minecraft.block.custom.StockMarketBlock;
 import net.kroia.stockmarket.minecraft.block.custom.StockMarketDisplayBlock;
 import net.kroia.stockmarket.minecraft.item.StockMarketItems;
@@ -36,6 +37,16 @@ public class StockMarketBlocks {
 
 
     public static final RegistrySupplier<TerminalBlock> STOCK_MARKET_BLOCK = registerBlock(StockMarketBlock.NAME, StockMarketBlock::new);
+    public static final RegistrySupplier<Block> MARKET_INTERFACE_BLOCK = net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED
+            ? registerBlockNoItem(MarketInterfaceBlock.NAME, MarketInterfaceBlock::new) : null; // null in builds without the CC: Tweaked integration
+    static { // its own item class carries the tooltip
+        if (MARKET_INTERFACE_BLOCK != null)
+            StockMarketItems.registerItem(MarketInterfaceBlock.NAME, () -> new MarketInterfaceBlock.TooltipItem(MARKET_INTERFACE_BLOCK.get(),
+                    RegistryCompat.blockItemProperties(new net.minecraft.world.item.Item.Properties()
+                            .arch$tab(net.kroia.stockmarket.minecraft.item.StockMarketCreativeModeTab.STOCK_MARKET_TAB),
+                            ResourceLocation.fromNamespaceAndPath(StockMarketMod.MOD_ID, MarketInterfaceBlock.NAME)))); // mc<=1.21.10
+                            //Identifier.fromNamespaceAndPath(StockMarketMod.MOD_ID, MarketInterfaceBlock.NAME)))); // mc>=1.21.11
+    }
     public static final RegistrySupplier<Block> STOCKMARKET_DISPLAY_BLOCK = registerBlock(StockMarketDisplayBlock.NAME,
             // RegistryCompat: no-op on 1.21.1, applies setId on 1.21.2+
             () -> new StockMarketDisplayBlock(RegistryCompat.blockProperties(
@@ -44,6 +55,12 @@ public class StockMarketBlocks {
                     //Identifier.fromNamespaceAndPath(StockMarketMod.MOD_ID, StockMarketDisplayBlock.NAME)))); // mc>=1.21.11
 
 
+
+    public static <T extends Block> RegistrySupplier<T> registerBlockNoItem(String name, Supplier<T> block)
+    {
+        return BLOCKS.register(ResourceLocation.fromNamespaceAndPath(StockMarketMod.MOD_ID, name), block); // mc<=1.21.10
+        //return BLOCKS.register(Identifier.fromNamespaceAndPath(StockMarketMod.MOD_ID, name), block); // mc>=1.21.11
+    }
 
     public static <T extends Block> RegistrySupplier<T> registerBlock(String name, Supplier<T> block)
     {
