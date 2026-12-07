@@ -540,6 +540,10 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     public CompletableFuture<Boolean> isUnderMaintenanceAsync() {
         return ServerMarketManager.onServerThread(() -> settings.maintenance);
     }
+    @Override
+    public CompletableFuture<MarketSettings.TradingState> getTradingStateAsync() {
+        return ServerMarketManager.onServerThread(this::getTradingState);
+    }
 
 
 

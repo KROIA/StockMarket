@@ -94,24 +94,13 @@ public final class MarketInterfaceLogic {
     }
 
     private CompletableFuture<Map<String, Object>> row(ItemID id, int scale) {
-        if (!isSlave()) { // master / single server: the same state check the order path uses (CreateOrderRequest)
-            var market = StockMarketModBackend.getServerInstances().MARKET_MANAGER.getSync().getMarket(id);
-            if (market == null)
-                return CompletableFuture.completedFuture(null);
-            Map<String, Object> row = LuaItems.row(id);
-            row.put("price", real(market.getCurrentMarketPrice(), scale));
-            row.put("open", market.getTradingState() == MarketSettings.TradingState.OPEN);
-            return CompletableFuture.completedFuture(row);
-        }
-        // ponytail: the async market API only exposes maintenance, not the trading hours, so on a slave "open" ignores
-        // the hours until an async trading-state call exists
         return markets().getMarketAsync(id).thenCompose(market -> {
             if (market == null)
                 return CompletableFuture.completedFuture(null);
-            return market.getCurrentMarketPriceAsync().thenCombine(market.isUnderMaintenanceAsync(), (price, maintenance) -> {
+            return market.getCurrentMarketPriceAsync().thenCombine(market.getTradingStateAsync(), (price, state) -> {
                 Map<String, Object> row = LuaItems.row(id);
                 row.put("price", real(price, scale));
-                row.put("open", !maintenance);
+                row.put("open", state == MarketSettings.TradingState.OPEN);
                 return row;
             });
         });

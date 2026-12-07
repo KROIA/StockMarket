@@ -143,6 +143,9 @@ public class StockMarketTestCategories {
     public static final TestCategory MARKET_INTERFACE = new TestCategory(
             "stockmarket", "sm_market_interface", "Market Interface (CC: Tweaked) logic tests", MASTER_ONLY, true);
 
+    public static final TestCategory MARKET_INTERFACE_SLAVE = new TestCategory(
+            "stockmarket", "sm_market_interface_slave", "Market Interface list() on a slave: open comes from the master's trading state", SLAVE_ONLY, true);
+
     public static final TestCategory ACTIVE_ORDERS_REQUEST = new TestCategory(
             "stockmarket", "sm_active_orders_request", "ActiveOrdersRequest tests", MASTER_ONLY, true);
 
