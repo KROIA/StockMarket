@@ -53,12 +53,17 @@ public class CreateMarketTab extends StockMarketGuiElement {
         public static final Component ALREADY_EXISTS = Component.translatable(PREFIX + "already_exists");
         public static final Component CLEAR_SELECTION = Component.translatable(PREFIX + "clear_selection");
         public static final Component SELECT_ALL = Component.translatable(PREFIX + "select_all");
+        public static final Component CATEGORY_SEARCH_TOOLTIP = Component.translatable(PREFIX + "category_search.tooltip");
         public static final Component DESELECT_ALL = Component.translatable(PREFIX + "deselect_all");
     }
 
     // Scrollable vertical list of category buttons (left panel)
     private final ListView categoryListView;
     private final List<Button> categoryButtons = new ArrayList<>();
+    // SM-410: categories currently shown as buttons (same index as categoryButtons)
+    private final List<MarketPresetCategory> visibleCategories = new ArrayList<>();
+    // SM-410: search above the category list; hides categories without a matching item
+    private final TextBox categorySearchField;
     // Search box for filtering items within a category
     private final TextBox searchField;
     private final Label searchLabel;
@@ -101,6 +106,11 @@ public class CreateMarketTab extends StockMarketGuiElement {
         catLayout.stretchX = true;
         catLayout.stretchY = false;
         categoryListView.setLayout(catLayout);
+
+        // SM-410: category search (tooltip explains it; empty = all categories)
+        categorySearchField = new TextBox();
+        categorySearchField.setHoverTooltipSupplier(() -> Texts.CATEGORY_SEARCH_TOOLTIP.getString());
+        categorySearchField.setOnTextChanged(s -> buildCategoryButtons());
 
         // Search bar
         searchLabel = new Label(Texts.SEARCH.getString());
@@ -145,6 +155,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         clearButton = new Button(Texts.CLEAR_SELECTION.getString(), this::onClearSelectionClicked);
 
         // Add children
+        addChild(categorySearchField);
         addChild(categoryListView);
         addChild(searchLabel);
         addChild(searchField);
@@ -192,8 +203,12 @@ public class CreateMarketTab extends StockMarketGuiElement {
     private void buildCategoryButtons() {
         categoryListView.removeChilds();
         categoryButtons.clear();
+        visibleCategories.clear();
 
         for (MarketPresetCategory category : cachedCategories) {
+            // SM-410: skip categories without an item matching the category search
+            if (!categoryMatchesSearch(category)) continue;
+            visibleCategories.add(category);
             // SM-373: show the translated name; selection keeps the stored name
             Button btn = new Button(MarketPresetCategory.displayName(category.getCategory()),
                     () -> onCategorySelected(category.getCategory()));
@@ -202,11 +217,31 @@ public class CreateMarketTab extends StockMarketGuiElement {
             categoryListView.addChild(btn);
         }
 
-        // Auto-select first category if available
-        if (!cachedCategories.isEmpty()) {
-            selectedCategory = cachedCategories.get(0).getCategory();
-            rebuildItemGrid();
+        // Keep the selection while its category is still visible; otherwise pick the first
+        // visible one (or none), as on the initial load.
+        boolean stillVisible = selectedCategory != null
+                && visibleCategories.stream().anyMatch(c -> c.getCategory().equals(selectedCategory));
+        if (!stillVisible) {
+            selectedCategory = visibleCategories.isEmpty() ? null : visibleCategories.get(0).getCategory();
         }
+        rebuildItemGrid();
+    }
+
+    /** SM-410: true if the preset's display name or item ID contains the (lower-case) text. */
+    private static boolean presetMatches(MarketPreset preset, String text) {
+        if (text.isEmpty()) return true;
+        ItemStack stack = preset.toItemStack();
+        return preset.getItemId().toLowerCase().contains(text)
+                || (!stack.isEmpty() && stack.getHoverName().getString().toLowerCase().contains(text));
+    }
+
+    private boolean categoryMatchesSearch(MarketPresetCategory category) {
+        String text = categorySearchField.getText().toLowerCase().trim();
+        if (text.isEmpty()) return true;
+        for (MarketPreset preset : category.getPresets()) {
+            if (presetMatches(preset, text)) return true;
+        }
+        return false;
     }
 
     /**
@@ -292,6 +327,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
                     && !ClientPlayerUtilities.getItemDisplayText(stack).toLowerCase().contains(searchText)) {
                 continue;
             }
+
+            // SM-410: the category search also narrows the grid to the matching items
+            if (!presetMatches(preset, categorySearchField.getText().toLowerCase().trim())) continue;
 
             SelectableItemView itemView = new SelectableItemView(stack, key, isSelected, alreadyExists, preset);
             itemGridView.addChild(itemView);
@@ -591,8 +629,8 @@ public class CreateMarketTab extends StockMarketGuiElement {
         // Highlight the selected category button. The buttons show translated names (SM-373),
         // so compare the stored name of the category built at the same index.
         for (int i = 0; i < categoryButtons.size(); i++) {
-            boolean selected = i < cachedCategories.size()
-                    && cachedCategories.get(i).getCategory().equals(selectedCategory);
+            boolean selected = i < visibleCategories.size()
+                    && visibleCategories.get(i).getCategory().equals(selectedCategory);
             categoryButtons.get(i).setBackgroundColor(selected ? 0xFF4a6fa5 : Button.DEFAULT_BACKGROUND_COLOR);
         }
     }
@@ -612,7 +650,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
         int rightX = midX + midWidth + spacing;
 
         // Left column: category list (full height)
-        categoryListView.setBounds(padding, padding, catWidth, height);
+        categorySearchField.setBounds(padding, padding, catWidth, 15);
+        int catListTop = categorySearchField.getBottom() + spacing;
+        categoryListView.setBounds(padding, catListTop, catWidth, height - (catListTop - padding));
 
         // Middle column: search bar on top, Select-all/Deselect-all row
         // beneath it, then the item grid filling the rest.

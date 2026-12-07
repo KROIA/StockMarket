@@ -204,6 +204,7 @@
   "gui.stockmarket.create_market_tab.clear_selection": "Auswahl leeren",
   "gui.stockmarket.create_market_tab.select_all": "Alle auswählen",
   "gui.stockmarket.create_market_tab.deselect_all": "Auswahl aufheben",
+  "gui.stockmarket.create_market_tab.category_search.tooltip": "Kategorien nach Itemname oder ID filtern",
   "gui.stockmarket.preset_editor_tab.search": "Suche",
   "gui.stockmarket.preset_editor_tab.save": "Änderungen speichern",
   "gui.stockmarket.preset_editor_tab.price": "Preis",

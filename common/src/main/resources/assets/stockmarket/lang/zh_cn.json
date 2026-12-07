@@ -285,6 +285,7 @@
   "gui.stockmarket.create_market_tab.clear_selection": "清除选择",
   "gui.stockmarket.create_market_tab.select_all": "全选",
   "gui.stockmarket.create_market_tab.deselect_all": "取消全选",
+  "gui.stockmarket.create_market_tab.category_search.tooltip": "按物品名称或ID筛选分类",
   "gui.stockmarket.preset_editor_tab.search": "搜索",
   "gui.stockmarket.preset_editor_tab.save": "保存更改",
   "gui.stockmarket.preset_editor_tab.price": "价格",
