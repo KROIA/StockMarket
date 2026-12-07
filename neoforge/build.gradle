@@ -15,6 +15,12 @@ repositories {
         dir "../../../BankSystem/mc_26.1_BankSystem/neoforge/build/libs"
     }
     maven { url 'https://jitpack.io' }
+    // CC: Tweaked API (optional integration, Market Interface block): compileOnly, never bundled
+    maven {
+        name = 'SquidDev'
+        url = 'https://maven.squiddev.cc'
+        content { includeGroup 'cc.tweaked' }
+    }
 
 }
 architectury {
@@ -63,6 +69,10 @@ dependencies {
 
     //modImplementation("com.github.KROIA.BankSystem:banksystem-neoforge:$rootProject.banksystem_version") // mc<=1.21.11
     implementation("com.github.KROIA.BankSystem:banksystem-neoforge:$rootProject.banksystem_version") // mc>=26.1
+
+    // CC: Tweaked peripheral capability (NeoForgeComputerCraft); optional, never bundled
+    compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-core-api:${rootProject.cc_tweaked_version}"
+    compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-forge-api:${rootProject.cc_tweaked_version}"
 
     // Dev-runtime-only JEI (matches fabric/build.gradle rationale): the
     // Architectury platform transformer needs to resolve JEI types referenced

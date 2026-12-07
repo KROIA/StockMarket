@@ -140,6 +140,9 @@ public class StockMarketTestCategories {
     public static final TestCategory CREATE_ORDER_REQUEST = new TestCategory(
             "stockmarket", "sm_create_order_request", "CreateOrderRequest tests", MASTER_ONLY, true);
 
+    public static final TestCategory MARKET_INTERFACE = new TestCategory(
+            "stockmarket", "sm_market_interface", "Market Interface (CC: Tweaked) logic tests", MASTER_ONLY, true);
+
     public static final TestCategory ACTIVE_ORDERS_REQUEST = new TestCategory(
             "stockmarket", "sm_active_orders_request", "ActiveOrdersRequest tests", MASTER_ONLY, true);
 

@@ -141,6 +141,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new OrderbookTestSuite());
         TestRegistry.register(new CreateOrderRequestTestSuite());
         TestRegistry.register(new ActiveOrdersRequestTestSuite());
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketInterfaceLogicTestSuite()); // SM-375 (master only)
         TestRegistry.register(new DatabaseTestSuite());
         TestRegistry.register(new MarketPriceManagerTestSuite());
         TestRegistry.register(new OrderRecordManagerTestSuite());

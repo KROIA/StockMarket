@@ -409,6 +409,12 @@ public class StockMarketModSettings extends ModSettings {
         public final Setting<Boolean> SYNC_ADMIN_FLAG_WITH_PERMISSION = registerSetting("SYNC_ADMIN_FLAG_WITH_PERMISSION", false, Boolean.class);
 
         /**
+         * Market Interface block (CC: Tweaked): off makes every Lua call answer {@code nil, "disabled on this server"}.
+         * Read live on every call (no restart), by the server hosting the block; never propagated (a slave keeps the default on). Default on.
+         */
+        public final Setting<Boolean> COMPUTERCRAFT_ENABLED = registerSetting("COMPUTERCRAFT_ENABLED", true, Boolean.class);
+
+        /**
          * Discord webhook feed of trades and alerts ({@code StockMarketDiscord}): market-buy, market-sell,
          * market-exchange and market-alert, routed in {@code config/modutilities/discord/stockmarket.json}. Read live on every post,
          * master only. Default off.

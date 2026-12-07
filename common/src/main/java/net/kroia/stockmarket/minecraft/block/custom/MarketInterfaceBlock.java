@@ -1,0 +1,62 @@
+package net.kroia.stockmarket.minecraft.block.custom;
+
+import net.kroia.modutilities.RegistryCompat;
+import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.minecraft.entity.custom.MarketInterfaceBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+//import net.minecraft.resources.ResourceLocation; // mc<=1.21.10
+import net.minecraft.resources.Identifier; // mc>=1.21.11
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+/**
+ * Market Interface: lets a CC: Tweaked computer next to it read prices and trade with the accounts of the player who
+ * placed it. Always registered; without CC: Tweaked it does nothing, which the tooltip says.
+ */
+public class MarketInterfaceBlock extends Block implements EntityBlock {
+
+    public static final String NAME = "market_interface_block";
+
+    public MarketInterfaceBlock() {
+        super(RegistryCompat.blockProperties(Properties.ofFullCopy(net.minecraft.world.level.block.Blocks.CHEST).isRedstoneConductor((state, level, pos) -> false),
+                //ResourceLocation.fromNamespaceAndPath(StockMarketMod.MOD_ID, NAME))); // mc<=1.21.10
+                Identifier.fromNamespaceAndPath(StockMarketMod.MOD_ID, NAME))); // mc>=1.21.11
+    }
+
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new MarketInterfaceBlockEntity(pos, state);
+    }
+
+    /** The placer becomes the owner; a placement without a player leaves the block without one. */
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (!level.isClientSide() && level.getBlockEntity(pos) instanceof MarketInterfaceBlockEntity be)
+            be.setOwner(placer instanceof ServerPlayer player ? player.getUUID() : null);
+    }
+
+    //@Override // mc<=1.21.4
+    //public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) { // mc<=1.21.4
+        //tooltip.add(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip").withStyle(net.minecraft.ChatFormatting.GOLD)); // mc<=1.21.4
+        //tooltip.add(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip.owner").withStyle(net.minecraft.ChatFormatting.GRAY)); // mc<=1.21.4
+    //} // mc<=1.21.4
+    @Override // mc>=1.21.5
+    public void appendHoverText(ItemStack stack, Item.TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag flag) { // mc>=1.21.5
+        tooltip.accept(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip").withStyle(net.minecraft.ChatFormatting.GOLD)); // mc>=1.21.5
+        tooltip.accept(Component.translatable("block." + StockMarketMod.MOD_ID + "." + NAME + ".tooltip.owner").withStyle(net.minecraft.ChatFormatting.GRAY)); // mc>=1.21.5
+    } // mc>=1.21.5
+}

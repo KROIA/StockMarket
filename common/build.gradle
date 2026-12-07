@@ -13,6 +13,12 @@ repositories {
         dir "../../../MC_TestKit/mc_26.1_MC_TestKit/common/build/libs" // TestKit (dev-only test framework mod)
     }
     maven { url 'https://jitpack.io' }
+    // CC: Tweaked API (optional integration, Market Interface block): compileOnly, never bundled
+    maven {
+        name = 'SquidDev'
+        url = 'https://maven.squiddev.cc'
+        content { includeGroup 'cc.tweaked' }
+    }
 
 }
 
@@ -32,6 +38,10 @@ dependencies {
     compileOnly("com.github.KROIA.BankSystem:banksystem-common:$rootProject.banksystem_version:dev") // mc>=26.1 (common jars carry the dev classifier on 26.1)
     //modCompileOnly("com.github.KROIA.MC_ModUtilities:modutilities-common:$rootProject.modutilities_version") // mc<=1.21.11
     compileOnly("com.github.KROIA.MC_ModUtilities:modutilities-common:$rootProject.modutilities_version:dev") // mc>=26.1 (common jars carry the dev classifier on 26.1)
+
+    // CC: Tweaked API (integration/computercraft): compileOnly, the classes load only when CC is installed.
+    compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-core-api:${rootProject.cc_tweaked_version}"
+    compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-common-api:${rootProject.cc_tweaked_version}"
 
     compileOnly("mezz.jei:jei-${rootProject.jei_minecraft_version}-common-api:${jei_version}")
     compileOnly('org.xerial:sqlite-jdbc:3.46.0.0'){

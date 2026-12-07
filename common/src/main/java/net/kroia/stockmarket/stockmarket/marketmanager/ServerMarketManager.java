@@ -76,6 +76,14 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
 
     private final Random random = new Random();
     private ItemID tradingCurrencyID = null;
+    /** SM-430: set after a trading currency change; new player orders are refused until the restart. Not persisted. */
+    private volatile boolean currencyChangePendingRestart = false;
+
+    /** @return true while the trading currency was changed and the server has not restarted yet (SM-430) */
+    public boolean isCurrencyChangePendingRestart() { return currencyChangePendingRestart; }
+
+    /** Test hook: clears the SM-430 flag (a real server only clears it by restarting). */
+    public void test_resetCurrencyChangePending() { currencyChangePendingRestart = false; }
 
     // Trading-hours clock, evaluated once per update() tick (T-158). Cached so the price
     // stream / ServerTimeRequest can report the same minute the markets were evaluated with.
@@ -1319,6 +1327,36 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         }
         if (count > 0)
             info("Bank account " + bankAccountNr + " frozen: cancelled " + count + " open order(s)");
+        return count;
+    }
+
+    /**
+     * SM-430: cancels and refunds every open player order of every market (resting, buffered) and every
+     * pending player inter-market order, through the normal cancel bookkeeping. Called on the master when
+     * the restart-required trading currency setting is changed: the cached {@link #getTradingCurrencyID()}
+     * is still the OLD currency here, so the reserved money is unlocked in the bank that holds the lock.
+     * Bot orders hold no bank reservations and stay. Prices and history are not converted.
+     *
+     * @return the number of cancelled orders (an inter-market order counts once)
+     */
+    public int cancelAllPlayerOrders()
+    {
+        getTradingCurrencyID(); // make sure the old currency is cached before the setting value is read
+        currencyChangePendingRestart = true; // new player orders would lock in the old currency: refuse until restart
+        int count = 0;
+        for (ServerMarket market : markets.values())
+            count += market.cancelAllPlayerOrdersAndBuffers();
+        Iterator<InterMarketOrder> it = pendingInterMarketOrders.iterator();
+        while (it.hasNext())
+        {
+            InterMarketOrder order = it.next();
+            if (order.isBotOrder()) continue;
+            it.remove();
+            onInterMarketOrderCanceled(order);
+            count++;
+        }
+        if (count > 0)
+            info("Trading currency changed: cancelled " + count + " open order(s)");
         return count;
     }
 
