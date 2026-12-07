@@ -79,6 +79,7 @@ public final class DevBootstrap {
             MatchingEngineTestSuite.setBackend(instances);
             OrderbookTestSuite.setBackend(instances);
             CreateOrderRequestTestSuite.setBackend(instances);
+            net.kroia.stockmarket.testing.tests.MarketInterfaceLogicTestSuite.setBackend(instances);
             ActiveOrdersRequestTestSuite.setBackend(instances);
             DatabaseTestSuite.setBackend(instances);
             MarketPriceManagerTestSuite.setBackend(instances);

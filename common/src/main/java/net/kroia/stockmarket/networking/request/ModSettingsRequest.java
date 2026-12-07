@@ -270,6 +270,9 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         // Snapshots taken BEFORE applying: used to restore an invalid currency and
         // to detect whether the VillagerTrading group changed (slave propagation).
         ItemStack currencyBefore = settings.MARKET.CURRENCY.get();
+        // SM-430: cache the old currency ID in the market manager BEFORE the new value is applied, so the
+        // order cancel below (and everything until the restart) still uses the currency the locks are in.
+        if (getServerMarketManager() instanceof ServerMarketManager mm) mm.getTradingCurrencyID();
         String villagerBefore = store.toJsonString(settings.VILLAGER_TRADING);
         int initialLoadBefore = settings.MARKET.getPriceHistoryInitialLoadCandles(); // T-140 client re-push
         boolean webEnabledBefore = Boolean.TRUE.equals(settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get()); // SM-347
@@ -303,6 +306,14 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
                 String msg = "Web interface port " + webPort + " rejected: " + reason;
                 applyError = applyError == null ? msg : applyError + "; " + msg;
             }
+        }
+
+        // SM-430: the currency is restart-required, but open orders locked their money in the OLD currency's
+        // bank. Cancel and refund every open player order now (old currency still cached), not after the restart.
+        // The settings are already applied and sanitized here, so a rejected/invalid currency is not a change.
+        if (!ItemStack.isSameItemSameComponents(currencyBefore, settings.MARKET.CURRENCY.get())
+                && getServerMarketManager() instanceof ServerMarketManager mm) {
+            mm.cancelAllPlayerOrders(); // logs the count
         }
 
         // Persist ONLY settings.json (targeted save — no full market/plugin NBT save).
@@ -386,6 +397,9 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         //     master-side check of forwarded slave changes read it live (AsyncMarketManager
         //     SyncAdminFlagFromPermission). Slaves always listen and forward when trusted. Turning it
         //     on here may trigger the one-time LuckPerms migration (below).
+        //   - COMPUTERCRAFT_ENABLED (Market Interface block): read live on every Lua call by the server HOSTING the
+        //     block. A slave keeps the default (on), so the toggle only switches off blocks on the master / a single
+        //     server; on a slave the master still enforces every order rule. Not propagated (decision SM-375).
         //   - DISCORD_ENABLED: read live on every post (StockMarketDiscord); only the master posts
         //     (slaves never register the feed), so a slave's value is never read.
         //   - WEB_INTERFACE_ENABLED / WEB_INTERFACE_PORT (SM-347): applied right below on the master
@@ -521,6 +535,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
                         settings.VILLAGER_TRADING.VILLAGER_SELL_MARGIN.getDefaultValue()));
 
         // Integrations
+        if (settings.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get() == null)
+            settings.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
         if (settings.INTEGRATIONS.WEB_INTERFACE_PORT.get() == null)
             settings.INTEGRATIONS.WEB_INTERFACE_PORT.set(settings.INTEGRATIONS.WEB_INTERFACE_PORT.getDefaultValue());
         if (settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get() == null)
