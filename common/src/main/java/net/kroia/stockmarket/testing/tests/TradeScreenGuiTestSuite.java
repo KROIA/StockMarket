@@ -1143,8 +1143,15 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                     // best effort; the admin flag below is still reset
                 }
             }
-            if (!wasAdmin)
+            if (!wasAdmin) {
                 Gui.sendCommand("stockmarket deop");
+                // SM-428: the next test reads wasAdmin right away; wait until the deop is applied or it sees a stale true
+                boolean admin = true;
+                for (int i = 0; i < 20 && admin; i++) {
+                    Gui.waitTicks(5);
+                    admin = !Boolean.FALSE.equals(await(Gui.onClient(() -> async.isStockmarketAdminAsync(self)), WAIT_MS));
+                }
+            }
         }
     }
 

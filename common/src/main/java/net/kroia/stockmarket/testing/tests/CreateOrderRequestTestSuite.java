@@ -128,6 +128,7 @@ public class CreateOrderRequestTestSuite extends TestSuite {
         addTest("freeze_rejectsPlacement", this::test_freeze_rejectsPlacement);
         addTest("freeze_unfreezeAllowsTradingAgain", this::test_freeze_unfreezeAllowsTradingAgain);
         addTest("freeze_cancelsOpenOrdersAndUnlocks", this::test_freeze_cancelsOpenOrdersAndUnlocks);
+        addTest("currencyChange_cancelsOpenOrdersAndUnlocks", this::test_currencyChange_cancelsOpenOrdersAndUnlocks);
     }
 
     /**
@@ -1450,6 +1451,51 @@ public class CreateOrderRequestTestSuite extends TestSuite {
                 want.test_clearIncomingOrderBuffers();
                 manager.cancelInterMarketOrdersForMarket(want.getItemID());
             }
+        });
+    }
+
+    /**
+     * SM-430: the hook ModSettingsRequest SET runs when the trading currency changes
+     * ({@code ServerMarketManager.cancelAllPlayerOrders}) cancels every open player order and releases
+     * its locks in the currency bank. The SET handler itself needs an online op player, so the test calls
+     * the hook directly and leaves the currency setting untouched (nothing to restore).
+     */
+    private TestResult test_currencyChange_cancelsOpenOrdersAndUnlocks() {
+        return withLimits(0, 0, () -> {
+            UUID player = UUID.randomUUID();
+            IServerBankAccount acc = freshAccount("CurrencyChange", 1_000_000_000L, 1_000_000L, player);
+            ServerMarketManager manager = backend.MARKET_MANAGER.getServerMarketManager();
+            TestResult r = assertEquals("book buy placed", CreateOrderRequest.Status.CREATED, smallBuy(acc, player).status);
+            if (!r.passed()) return r;
+            r = assertEquals("book sell placed", CreateOrderRequest.Status.CREATED, executeRequest(new CreateOrderRequest.InputData(
+                    itemID, acc.getAccountNumber(), Order.Type.LIMIT, -2.0, 100_000.0), player).status);
+            if (!r.passed()) return r;
+            serverMarket.update(); // both move into the book
+            r = assertTrue("money locked before", acc.getBank(moneyID).getLockedBalance() > 0);
+            if (!r.passed()) return r;
+            r = assertTrue("items locked before", acc.getBank(itemID).getLockedBalance() > 0);
+            if (!r.passed()) return r;
+
+            try {
+                manager.cancelAllPlayerOrders();
+
+                for (Order o : serverMarket.getLimitOrders()) {
+                    r = assertTrue("no resting order of the account", o.getBankAccountNr() != acc.getAccountNumber());
+                    if (!r.passed()) return r;
+                }
+                r = assertEquals("money unlocked", 0L, acc.getBank(moneyID).getLockedBalance());
+                if (!r.passed()) return r;
+                r = assertEquals("items unlocked", 0L, acc.getBank(itemID).getLockedBalance());
+                if (!r.passed()) return r;
+                // Trading is paused until the restart: a new order would lock in the old currency.
+                r = assertEquals("new order refused", CreateOrderRequest.Status.CURRENCY_CHANGE_PENDING, smallBuy(acc, player).status);
+                if (!r.passed()) return r;
+                r = assertEquals("refused order locks nothing", 0L, acc.getBank(moneyID).getLockedBalance());
+                if (!r.passed()) return r;
+            } finally {
+                manager.test_resetCurrencyChangePending(); // a real server only clears it by restarting
+            }
+            return pass("Currency-change hook cancelled the open buy and sell order and released all locks");
         });
     }
 }
