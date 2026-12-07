@@ -464,8 +464,120 @@ public class CreateMarketTab extends StockMarketGuiElement {
         return null;
     }
 
+    // ---- SM-408: rectangle drag selection ----
+    // Drag start/current positions. X is global; Y is "content space" = global Y + grid scroll offset,
+    // so the rectangle sticks to the items when the grid scrolls during the drag.
+    private static final int DRAG_THRESHOLD = 4;
+    private boolean dragging = false;      // left button pressed inside the grid
+    private int dragStartX, dragStartContentY;
+    private int dragCurX, dragCurContentY; // updated every frame / on release
+    private boolean dragRemove = false;    // SHIFT held: deselect instead of select
+
+    @Override
+    protected void mouseClicked(int button) {
+        if (button != net.kroia.modutilities.gui.InputConstants.MOUSE_BUTTON_LEFT) return;
+        // Only start inside the grid viewport, not on the scrollbar
+        var gp = itemGridView.getGlobalPosition();
+        int mx = getMouseXGlobal(), my = getMouseYGlobal();
+        if (!itemGridView.isMouseOver() || mx >= gp.x + itemGridView.getContainerWidth()) return;
+        dragging = true;
+        dragStartX = dragCurX = mx;
+        dragStartContentY = dragCurContentY = my + itemGridView.getScrollOffset();
+    }
+
+    @Override
+    protected void mouseReleased(int button) {
+        if (button != net.kroia.modutilities.gui.InputConstants.MOUSE_BUTTON_LEFT || !dragging) return;
+        dragging = false;
+        updateDrag();
+        List<SelectableItemView> hits = dragHits();
+        boolean real = isRealDrag();
+        clearDragPreview();
+        if (!real) {
+            // Plain click: toggle the item under the mouse (old behaviour)
+            if (hits.size() == 1) toggleItemSelection(hits.get(0).presetKey, hits.get(0).preset, hits.get(0));
+            return;
+        }
+        for (SelectableItemView v : hits) {
+            if (dragRemove) {
+                selectedPresets.remove(v.presetKey);
+                v.selected = false;
+            } else {
+                selectedPresets.put(v.presetKey, v.preset);
+                v.selected = true;
+            }
+        }
+        selectedListDirty = true;
+    }
+
+    /** Refreshes the current drag position and the SHIFT mode. */
+    private void updateDrag() {
+        dragCurX = getMouseXGlobal();
+        dragCurContentY = getMouseYGlobal() + itemGridView.getScrollOffset();
+        dragRemove = isShiftPressed();
+    }
+
+    private boolean isRealDrag() {
+        return Math.abs(dragCurX - dragStartX) >= DRAG_THRESHOLD
+                || Math.abs(dragCurContentY - dragStartContentY) >= DRAG_THRESHOLD;
+    }
+
+    /** Selectable items intersecting the drag rectangle (a point for a plain click). */
+    private List<SelectableItemView> dragHits() {
+        int x1 = Math.min(dragStartX, dragCurX), x2 = Math.max(dragStartX, dragCurX);
+        int y1 = Math.min(dragStartContentY, dragCurContentY), y2 = Math.max(dragStartContentY, dragCurContentY);
+        int scroll = itemGridView.getScrollOffset();
+        List<SelectableItemView> hits = new ArrayList<>();
+        for (var child : itemGridView.getChilds()) {
+            if (!(child instanceof SelectableItemView v) || v.alreadyExists) continue;
+            var p = v.getGlobalPosition();
+            int top = p.y + scroll;
+            if (p.x <= x2 && p.x + v.getWidth() >= x1 && top <= y2 && top + v.getHeight() >= y1) hits.add(v);
+        }
+        return hits;
+    }
+
+    private void clearDragPreview() {
+        for (var child : itemGridView.getChilds())
+            if (child instanceof SelectableItemView v) v.dragPreview = 0;
+    }
+
+    /** Draws the selection rectangle above all children (clamped to the grid viewport). */
+    @Override
+    public void renderInternal() {
+        super.renderInternal();
+        if (!dragging || !isRealDrag()) return;
+        var gp = itemGridView.getGlobalPosition();
+        var tp = getGlobalPosition();
+        int scroll = itemGridView.getScrollOffset();
+        int x1 = Math.max(Math.min(dragStartX, dragCurX), gp.x);
+        int x2 = Math.min(Math.max(dragStartX, dragCurX), gp.x + itemGridView.getContainerWidth());
+        int y1 = Math.max(Math.min(dragStartContentY, dragCurContentY) - scroll, gp.y);
+        int y2 = Math.min(Math.max(dragStartContentY, dragCurContentY) - scroll, gp.y + itemGridView.getHeight());
+        if (x2 <= x1 || y2 <= y1) return;
+        int color = dragRemove ? 0xFFFF4040 : 0xFF40FF40;
+        graphicsPushPose();
+        graphicsTranslate(getX(), getY());
+        drawRect(x1 - tp.x, y1 - tp.y, x2 - x1, y2 - y1, (color & 0x00FFFFFF) | 0x30000000);
+        drawFrame(x1 - tp.x, y1 - tp.y, x2 - x1, y2 - y1, color, 1);
+        graphicsPopPose();
+    }
+
     @Override
     protected void render() {
+        // SM-408: stop a drag whose release was missed (e.g. released outside the window)
+        if (dragging && !isLeftMouseButtonDown()) dragging = false;
+        if (dragging) {
+            updateDrag();
+            boolean real = isRealDrag();
+            Set<SelectableItemView> hits = real ? new HashSet<>(dragHits()) : Collections.emptySet();
+            for (var child : itemGridView.getChilds()) {
+                if (!(child instanceof SelectableItemView v)) continue;
+                // Preview only items whose state would actually change
+                v.dragPreview = hits.contains(v) && (dragRemove ? v.selected : !v.selected) ? (dragRemove ? 2 : 1) : 0;
+            }
+        }
+
         // Process deferred rebuilds safely outside event propagation
         if (itemGridDirty) {
             itemGridDirty = false;
@@ -548,6 +660,8 @@ public class CreateMarketTab extends StockMarketGuiElement {
         private boolean selected;
         private final boolean alreadyExists;
         private final MarketPreset preset;
+        // SM-408: drag-rectangle preview: 0 = none, 1 = would be selected, 2 = would be deselected
+        private int dragPreview = 0;
 
         SelectableItemView(ItemStack stack, String presetKey, boolean selected, boolean alreadyExists, MarketPreset preset) {
             super(stack);
@@ -580,18 +694,14 @@ public class CreateMarketTab extends StockMarketGuiElement {
                 // Green overlay for selected items
                 drawRect(0, 0, getWidth(), getHeight(), 0x6000FF00);
             }
-            if (isMouseOver() && !alreadyExists) {
+            if (dragPreview == 1) {
+                drawRect(0, 0, getWidth(), getHeight(), 0xA000FF00);
+            } else if (dragPreview == 2) {
+                drawRect(0, 0, getWidth(), getHeight(), 0xA0FF3030);
+            }
+            if (isMouseOver() && !alreadyExists && !dragging) {
                 drawRect(0, 0, getWidth(), getHeight(), 0x40FFFFFF);
             }
-        }
-
-        @Override
-        protected boolean mouseClickedOverElement(int button) {
-            if (button == net.kroia.modutilities.gui.InputConstants.MOUSE_BUTTON_LEFT && !alreadyExists) {
-                toggleItemSelection(presetKey, preset, this);
-                return true;
-            }
-            return false;
         }
     }
 
