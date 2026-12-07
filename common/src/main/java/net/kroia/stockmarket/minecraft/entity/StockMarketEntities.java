@@ -47,7 +47,7 @@ public class StockMarketEntities {
                     // RegistryCompat: Builder.of(...).build(null) on 1.21.1, version-correct constructor on 1.21.2+
                     () -> RegistryCompat.createBlockEntityType(StockMarketDisplayBlockEntity::new, StockMarketBlocks.STOCKMARKET_DISPLAY_BLOCK.get()));
 
-    public static final RegistrySupplier<BlockEntityType<?>> MARKET_INTERFACE_BLOCK_ENTITY =
+    public static final RegistrySupplier<BlockEntityType<?>> MARKET_INTERFACE_BLOCK_ENTITY = !net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED ? null : // null in builds without the CC: Tweaked integration
             registerBlockEntity("market_interface_block_entity",
                     () -> RegistryCompat.createBlockEntityType(MarketInterfaceBlockEntity::new, StockMarketBlocks.MARKET_INTERFACE_BLOCK.get()));
 
