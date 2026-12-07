@@ -503,6 +503,8 @@
   "gui.stockmarket.display_config_screen.title": "Anzeige konfigurieren",
   "gui.stockmarket.display_config_screen.display_type": "Anzeigetyp:",
   "gui.stockmarket.display_config_screen.price_chart": "Preisdiagramm",
+  "gui.stockmarket.display_chart_screen.auto_scale_y": "Y-Achse automatisch skalieren",
+  "gui.stockmarket.display_chart_screen.auto_scale_y.tooltip": "Die Y-Achse folgt automatisch den sichtbaren Kursen. Y-Zoom und Verschieben sind deaktiviert; die Zeitachse bleibt frei.",
   "gui.stockmarket.display_config_screen.market": "Ich will (anzuzeigendes Item):",
   "gui.stockmarket.display_config_screen.second_market": "Ich habe / Währung (optional):",
   "gui.stockmarket.display_config_screen.clear_pair": "Paar entfernen",

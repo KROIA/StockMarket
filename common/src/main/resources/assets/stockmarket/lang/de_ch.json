@@ -503,6 +503,8 @@
   "gui.stockmarket.display_config_screen.title": "Aazeig konfiguriere",
   "gui.stockmarket.display_config_screen.display_type": "Aazeigtyp:",
   "gui.stockmarket.display_config_screen.price_chart": "Priisdiagramm",
+  "gui.stockmarket.display_chart_screen.auto_scale_y": "Y-Achse automatisch skaliere",
+  "gui.stockmarket.display_chart_screen.auto_scale_y.tooltip": "D Y-Achse folgt automatisch de sichtbare Kurse. Y-Zoom und Verschiebe sind deaktiviert; d Zytachse bliibt frei.",
   "gui.stockmarket.display_config_screen.market": "Ich wott (Item zum Aazeige):",
   "gui.stockmarket.display_config_screen.second_market": "Ich ha / Währig (optional):",
   "gui.stockmarket.display_config_screen.clear_pair": "Paar entfärne",

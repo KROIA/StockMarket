@@ -503,6 +503,8 @@
   "gui.stockmarket.display_config_screen.title": "Configure Display",
   "gui.stockmarket.display_config_screen.display_type": "Display Type:",
   "gui.stockmarket.display_config_screen.price_chart": "Price Chart",
+  "gui.stockmarket.display_chart_screen.auto_scale_y": "Auto-scale Y axis",
+  "gui.stockmarket.display_chart_screen.auto_scale_y.tooltip": "Y axis follows the visible prices automatically. Y zoom and pan are disabled; the time axis stays free.",
   "gui.stockmarket.display_config_screen.market": "I want (item to display):",
   "gui.stockmarket.display_config_screen.second_market": "I have / currency (optional):",
   "gui.stockmarket.display_config_screen.clear_pair": "Clear pair",

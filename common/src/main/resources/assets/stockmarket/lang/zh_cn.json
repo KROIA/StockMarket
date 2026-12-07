@@ -582,6 +582,8 @@
   "gui.stockmarket.display_config_screen.title": "配置显示屏",
   "gui.stockmarket.display_config_screen.display_type": "显示类型：",
   "gui.stockmarket.display_config_screen.price_chart": "价格图表",
+  "gui.stockmarket.display_chart_screen.auto_scale_y": "自动缩放Y轴",
+  "gui.stockmarket.display_chart_screen.auto_scale_y.tooltip": "Y轴自动跟随可见价格。禁用Y轴缩放和平移；时间轴仍可自由操作。",
   "gui.stockmarket.display_config_screen.market": "我想要（显示物品）：",
   "gui.stockmarket.display_config_screen.second_market": "我拥有 / 货币（可选）：",
   "gui.stockmarket.display_config_screen.clear_pair": "清除交易对",
