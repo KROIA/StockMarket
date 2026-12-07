@@ -163,6 +163,24 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         return frozen.equals("account 7 is frozen") ? pass("texts ok") : fail(frozen);
     }
 
+    /** Temporary diagnostics for a failing orders() listing (SM-375 TR-0254). */
+    private String diagnostics(int accountNr, UUID owner, long id) {
+        try {
+            var book = market.getLimitOrders();
+            boolean inBook = book.stream().anyMatch(o -> o.getOrderID() == id);
+            var raw = new net.kroia.stockmarket.networking.request.ActiveOrdersRequest().handleOnMasterServer(
+                    new net.kroia.stockmarket.networking.request.ActiveOrdersRequest.InputData(null, accountNr, null, 0, Long.MAX_VALUE),
+                    "", owner).get(10, TimeUnit.SECONDS).orders();
+            long sameItem = raw.stream().filter(o -> o.getItemID().equals(itemID)).count();
+            var server = net.kroia.modutilities.UtilitiesPlatform.getServer();
+            return " [book=" + book.size() + " hasPlaced=" + inBook + ", raw=" + raw.size() + " sameItem=" + sameItem
+                    + ", resolvable=" + net.kroia.banksystem.util.ItemIDManager.isResolvableOnThisServer(itemID)
+                    + ", serverThread=" + (server != null && server.isSameThread()) + "]";
+        } catch (Exception e) {
+            return " [diagnostics failed: " + e + "]";
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private TestResult ordersAndCancel() throws Exception {
         UUID owner = fixture.createUser("orders");
@@ -182,7 +200,7 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         Object[] listed = await(logic.orders(account.getAccountNumber()));
         Map<Integer, Object> rows = (Map<Integer, Object>) listed[0];
         if (rows.size() != 1)
-            return fail("expected 1 open order, got " + rows.size());
+            return fail("expected 1 open order, got " + rows.size() + diagnostics(account.getAccountNumber(), owner, id));
         Map<String, Object> row = (Map<String, Object>) rows.get(1);
         if (((Double) row.get("id")).longValue() != id || !"buy".equals(row.get("type")))
             return fail("wrong order row: " + row);
