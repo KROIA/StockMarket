@@ -8,6 +8,7 @@ import net.kroia.banksystem.integration.computercraft.LuaAccounts;
 import net.kroia.banksystem.integration.computercraft.LuaFailure;
 import net.kroia.banksystem.integration.computercraft.LuaItems;
 import net.kroia.banksystem.integration.computercraft.LuaResult;
+import net.kroia.banksystem.minecraft.item.custom.money.MoneyItem;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.stockmarket.StockMarketModBackend;
@@ -15,6 +16,7 @@ import net.kroia.stockmarket.api.marketmanager.IAsyncMarketManager;
 import net.kroia.stockmarket.networking.request.ActiveOrdersRequest;
 import net.kroia.stockmarket.networking.request.CancelOrderRequest;
 import net.kroia.stockmarket.networking.request.CreateOrderRequest;
+import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.util.StockMarketGenericRequest;
 import org.jetbrains.annotations.Nullable;
@@ -69,7 +71,11 @@ public final class MarketInterfaceLogic {
         });
     }
 
-    /** list() -> { {id, price, open}, ... } for every market this server can see. */
+    /**
+     * list() -> { {id, item, label, price, open}, ... } for every market this server can see. {@code id} is the item's
+     * ItemID number (usable as the item argument), {@code item} its name, {@code label} its display name. {@code open} is true when orders are
+     * accepted: the market's trading state is OPEN (not under maintenance, inside its trading hours or forced open).
+     */
     public CompletableFuture<Object[]> list() {
         return run(() -> scale().thenCompose(scale -> markets().getAvailableMarketIDsAsync().thenCompose(ids -> {
             // ponytail: one request per market on a slave (answers on the master are inline), a bulk request if that is ever too slow
@@ -88,12 +94,22 @@ public final class MarketInterfaceLogic {
     }
 
     private CompletableFuture<Map<String, Object>> row(ItemID id, int scale) {
+        if (!isSlave()) { // master / single server: the same state check the order path uses (CreateOrderRequest)
+            var market = StockMarketModBackend.getServerInstances().MARKET_MANAGER.getSync().getMarket(id);
+            if (market == null)
+                return CompletableFuture.completedFuture(null);
+            Map<String, Object> row = LuaItems.row(id);
+            row.put("price", real(market.getCurrentMarketPrice(), scale));
+            row.put("open", market.getTradingState() == MarketSettings.TradingState.OPEN);
+            return CompletableFuture.completedFuture(row);
+        }
+        // ponytail: the async market API only exposes maintenance, not the trading hours, so on a slave "open" ignores
+        // the hours until an async trading-state call exists
         return markets().getMarketAsync(id).thenCompose(market -> {
             if (market == null)
                 return CompletableFuture.completedFuture(null);
             return market.getCurrentMarketPriceAsync().thenCombine(market.isUnderMaintenanceAsync(), (price, maintenance) -> {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", LuaItems.name(id));
+                Map<String, Object> row = LuaItems.row(id);
                 row.put("price", real(price, scale));
                 row.put("open", !maintenance);
                 return row;
@@ -101,13 +117,13 @@ public final class MarketInterfaceLogic {
         });
     }
 
-    /** price(item) -> the current market price */
-    public CompletableFuture<Object[]> price(String item) {
+    /** price(item) -> the current market price; the item is an ItemID number or a name */
+    public CompletableFuture<Object[]> price(Object item) {
         return run(() -> {
             ItemID id = item(item);
             return markets().getMarketAsync(id).thenCompose(market -> {
                 if (market == null)
-                    return CompletableFuture.<Double>failedFuture(new LuaFailure(noMarket(item)));
+                    return CompletableFuture.<Double>failedFuture(new LuaFailure(noMarket(String.valueOf(item))));
                 return market.getCurrentMarketPriceAsync().thenCombine(scale(), MarketInterfaceLogic::real);
             });
         });
@@ -141,17 +157,17 @@ public final class MarketInterfaceLogic {
     // ---------------------------------------------------------------- orders
 
     /** buy(account, item, amount): a market buy order; returns true once the master accepted it. */
-    public CompletableFuture<Object[]> buy(int account, String item, double amount) {
+    public CompletableFuture<Object[]> buy(int account, Object item, double amount) {
         return run(() -> place(account, item, Order.Type.MARKET, amount, 0).thenApply(order -> true));
     }
 
     /** sell(account, item, amount): a market sell order; returns true once the master accepted it. */
-    public CompletableFuture<Object[]> sell(int account, String item, double amount) {
+    public CompletableFuture<Object[]> sell(int account, Object item, double amount) {
         return run(() -> place(account, item, Order.Type.MARKET, -amount, 0).thenApply(order -> true));
     }
 
     /** limit(account, item, amount, price): positive amount buys, negative sells; returns the order ID. */
-    public CompletableFuture<Object[]> limit(int account, String item, double amount, double price) {
+    public CompletableFuture<Object[]> limit(int account, Object item, double amount, double price) {
         return run(() -> place(account, item, Order.Type.LIMIT, amount, price).thenApply(order -> (double) order.getOrderID()));
     }
 
@@ -169,7 +185,7 @@ public final class MarketInterfaceLogic {
     }
 
     /** Places one order for the owner through the one shared order path; completes with the placed order or a {@link LuaFailure}. */
-    private CompletableFuture<Order> place(int account, String item, Order.Type type, double volume, double price) {
+    private CompletableFuture<Order> place(int account, Object item, Order.Type type, double volume, double price) {
         ItemID id = item(item);
         CreateOrderRequest.InputData input = new CreateOrderRequest.InputData(id, account, type, volume, price);
         CreateOrderRequest request = StockMarketModBackend.getServerInstances().NETWORKING.CREATE_ORDER_REQUEST;
@@ -185,7 +201,7 @@ public final class MarketInterfaceLogic {
             if (out == null)
                 throw new LuaFailure(ERR_NO_MASTER);
             if (out.status != CreateOrderRequest.Status.CREATED || out.orderEcho == null)
-                throw new LuaFailure(describe(out, item, account));
+                throw new LuaFailure(describe(out, String.valueOf(item), account));
             return out.orderEcho;
         });
     }
@@ -265,10 +281,11 @@ public final class MarketInterfaceLogic {
                 && BankPermission.hasPermission(user.permissions, BankPermission.DEPOSIT);
     }
 
-    private static ItemID item(String name) {
-        ItemID id = LuaItems.parse(name);
-        if (id == null || LuaItems.MONEY.equals(name))
-            throw new LuaFailure(noMarket(name));
+    /** The item argument (ItemID number or name) as an exact bank item; the currency is not a market item. */
+    private static ItemID item(Object key) {
+        ItemID id = LuaItems.exact(key);
+        if (MoneyItem.isMoney(id))
+            throw new LuaFailure(noMarket(LuaItems.MONEY));
         return id;
     }
 
