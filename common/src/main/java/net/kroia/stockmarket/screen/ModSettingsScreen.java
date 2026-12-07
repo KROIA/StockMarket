@@ -341,6 +341,8 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     private void buildIntegrationSections(StockMarketModSettings.Integrations group) {
         addSection(group, group.PLACEHOLDERS_ENABLED);
         addSection(group, group.SYNC_ADMIN_FLAG_WITH_PERMISSION);
+        if (net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED)
+            addSection(group, group.COMPUTERCRAFT_ENABLED); // read live per Lua call, not restart-required
         // Text only: the webhook routing lives in config/modutilities/discord/stockmarket.json (secrets), not here.
         addSection(group, group.DISCORD_ENABLED);
         // SM-347: applied live by the SET (port checked there), so not restart-required.

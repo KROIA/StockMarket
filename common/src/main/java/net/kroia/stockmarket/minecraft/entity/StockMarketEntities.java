@@ -9,6 +9,7 @@ import dev.architectury.registry.registries.RegistrySupplier;
 import net.kroia.modutilities.RegistryCompat;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.minecraft.block.StockMarketBlocks;
+import net.kroia.stockmarket.minecraft.entity.custom.MarketInterfaceBlockEntity;
 import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
 import net.kroia.modutilities.gui.display.client.AbstractDisplayBlockEntityRenderer;
 import net.minecraft.client.renderer.RenderType; // mc<=1.21.10
@@ -45,6 +46,10 @@ public class StockMarketEntities {
             registerBlockEntity("stockmarket_display_block_entity",
                     // RegistryCompat: Builder.of(...).build(null) on 1.21.1, version-correct constructor on 1.21.2+
                     () -> RegistryCompat.createBlockEntityType(StockMarketDisplayBlockEntity::new, StockMarketBlocks.STOCKMARKET_DISPLAY_BLOCK.get()));
+
+    public static final RegistrySupplier<BlockEntityType<?>> MARKET_INTERFACE_BLOCK_ENTITY = !net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED ? null : // null in builds without the CC: Tweaked integration
+            registerBlockEntity("market_interface_block_entity",
+                    () -> RegistryCompat.createBlockEntityType(MarketInterfaceBlockEntity::new, StockMarketBlocks.MARKET_INTERFACE_BLOCK.get()));
 
     public static void registerRenderers() {
         // Architectury API method to register BlockEntityRenderer in a platform-neutral way

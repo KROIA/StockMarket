@@ -83,6 +83,12 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
     // independent of the TradeScreen or other displays.
     private CompoundTag pendingViewport = null;
 
+    /**
+     * SM-420: auto-scale the chart's Y axis (Y zoom/pan disabled). Own field, so it survives the viewport being
+     * dropped (market change, untouched-default drop). Saved as "autoScaleY", missing = off.
+     */
+    private boolean autoScaleY = false;
+
     // ── Constructor ──
 
     public StockMarketDisplayBlockEntity(BlockPos pos, BlockState blockState) {
@@ -95,6 +101,8 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
     public ItemID getSelectedItemID() { return selectedItemID; }
     public ItemID getSecondItemID() { return secondItemID; }
     public CandlestickChart getChart() { return chart; }
+    /** SM-420: @return true if this display's chart auto-scales its Y axis */
+    public boolean isAutoScaleY() { return autoScaleY; }
 
     /**
      * Convenience overload for Item/Money mode (no second item).
@@ -232,6 +240,9 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
      * the pending state for persistence across rebuilds.
      */
     public void applyViewport(CompoundTag viewport) {
+        // SM-420: the view tag carries the auto-scale flag (written by the chart); the field stays authoritative
+        if (viewport != null && viewport.contains("autoScaleY"))
+            autoScaleY = NbtCompat.getBoolean(viewport, "autoScaleY");
         this.pendingViewport = viewport;
         if (chart instanceof DisplayCandlestickChart dcc) {
             dcc.setInitialViewport(viewport);
@@ -248,6 +259,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
                 break;
             }
         }
+        if (found instanceof DisplayCandlestickChart f) f.setAutoScaleY(autoScaleY); // SM-420
         if (found != chart) {
             // The GUI was rebuilt: save the old chart's view before discarding it. Only a connected chart has
             // a real view (SM-364): the server-side chart never connects (its view is the constructor
@@ -294,6 +306,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
         } else if (pendingViewport != null) {
             tag.put("viewport", pendingViewport);
         }
+        if (autoScaleY) tag.putBoolean("autoScaleY", true); // SM-420
     }
 
     @Override
@@ -316,6 +329,11 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
         // SM-379: worlds from before SM-364 can hold the untouched default view (price range 0-500) of a chart
         // that never got data; drop exactly that one so the chart fits its market. A view a player set stays.
         pendingViewport = view != null && CandlestickChart.isUntouchedDefaultViewport(view) ? null : view;
+        // SM-420: own key, missing = off; keep the view tag consistent with it
+        autoScaleY = tag.contains("autoScaleY") && NbtCompat.getBoolean(tag, "autoScaleY");
+        // keep the view's entry in step with the field, but never add "off" or drop the key, so stored views load unchanged
+        if (pendingViewport != null && (autoScaleY || pendingViewport.contains("autoScaleY")))
+            pendingViewport.putBoolean("autoScaleY", autoScaleY);
     }
 
     //@Override // mc<=1.21.5

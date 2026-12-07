@@ -114,6 +114,11 @@ public class CandlestickChart extends StockMarketGuiElement {
      * candle is in view, the vertical range widens when the price leaves it (it was fitted only once).
      */
     private boolean autoWidenVertical = false;
+    /**
+     * SM-420: when true the Y axis follows the visible candles every frame and the user cannot zoom or pan Y
+     * (X stays free). Persisted in the viewport tag ({@code autoScaleY}, missing = off).
+     */
+    private boolean autoScaleY = false;
     private boolean dragging = false;
     private boolean skipAutoCenterOnce = false;
 
@@ -521,6 +526,10 @@ public class CandlestickChart extends StockMarketGuiElement {
             }
         }
         disableScissor();
+        if (autoScaleY && !firstDraw && lastVisibleCandleIndex >= 0) {
+            // SM-420: fit Y to the visible candles; converges within a frame after an X zoom/pan
+            applyVerticalFitToRange(firstVisibleCandleIndex, lastVisibleCandleIndex);
+        }
         if (firstDraw) {
             firstDraw = false;
             int candleCount = data.getCandles().size();
@@ -895,7 +904,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         }
 
         // Vertical zoom (disabled when holding Shift for horizontal-only zoom)
-        if (!isKeyPressed(InputConstants.KEY_LEFT_SHIFT)) {
+        if (!autoScaleY && !isKeyPressed(InputConstants.KEY_LEFT_SHIFT)) {
             autoWidenVertical = false; // SM-368: the user picked the range now
             double newHeight = chartviewRect.height * zoomFactor;
             if (newHeight < Long.MAX_VALUE && newHeight > 0.1) {
@@ -976,8 +985,9 @@ public class CandlestickChart extends StockMarketGuiElement {
 
             // Subtract because dragging right should move the view left
             chartviewRect.x -= worldDeltaX;
-            chartviewRect.y = Math.max(0, chartviewRect.y - worldDeltaY);
-            if (dy != 0)
+            if (!autoScaleY) // SM-420: Y pan disabled while auto-scaling
+                chartviewRect.y = Math.max(0, chartviewRect.y - worldDeltaY);
+            if (dy != 0 && !autoScaleY)
                 autoWidenVertical = false; // SM-368: the user picked the range now
 
             clampViewToNewestCandle();
@@ -1009,6 +1019,16 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     // ── Viewport persistence ──
 
+    /** SM-420: @return true if the Y axis auto-scales to the visible candles (Y zoom/pan disabled) */
+    public boolean isAutoScaleY() { return autoScaleY; }
+
+    /**
+     * SM-420: switches Y auto-scaling on or off. Turning it on fits Y on the next frame.
+     *
+     * @param enabled true to auto-scale and lock Y zoom/pan
+     */
+    public void setAutoScaleY(boolean enabled) { this.autoScaleY = enabled; }
+
     /**
      * Serializes the current viewport state into a CompoundTag for NBT storage.
      */
@@ -1020,6 +1040,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         tag.putDouble("viewH", chartviewRect.height);
         tag.putDouble("zoom", zoomLevel);
         tag.putLong("candleDeltaMs", ClientMarket.getAvailableCandleTimeDeltas()[currentCandleTimeIdx]);
+        tag.putBoolean("autoScaleY", autoScaleY); // always written so "off" overrides
         return tag;
     }
 
@@ -1055,6 +1076,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         chartviewRect.height = NbtCompat.getDouble(tag, "viewH");
         zoomLevel = Math.max(NbtCompat.getDouble(tag, "zoom"), MIN_ZOOM_CANDLES);
         autoWidenVertical = false; // a stored placement stays as it was
+        if (tag.contains("autoScaleY")) autoScaleY = NbtCompat.getBoolean(tag, "autoScaleY"); // SM-420, missing = keep (default off)
         skipAutoCenterOnce = true;
         // T-221: timeframe saved as its delta. Older tags (display blocks) hold an index into the
         // real-time deltas, the only set before T-218; a delta outside the active set falls back
