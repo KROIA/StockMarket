@@ -123,6 +123,14 @@ public interface IAsyncMarket {
      */
     CompletableFuture<Boolean> isUnderMaintenanceAsync();
     /**
+     * Gets the state that decides whether this market accepts orders right now: OPEN (inside its trading hours or
+     * forced open), CLOSED (outside them) or MAINTENANCE (which wins over CLOSED). Same value as
+     * {@link ISyncServerMarket#getTradingState()} on the master; on a slave it is asked from the master. Readable from
+     * an untrusted slave.
+     * @return future with the trading state; MAINTENANCE if the master is not reachable
+     */
+    CompletableFuture<MarketSettings.TradingState> getTradingStateAsync();
+    /**
      * Enables or disables maintenance mode. Enabling it cancels all player orders and inter-market orders
      * referencing this market; bots keep trading.
      * @param maintenance {@code true} to enter maintenance, {@code false} to end it

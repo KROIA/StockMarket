@@ -53,6 +53,8 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         addTest("accounts_lists_only_tradeable", () -> guard(this::accountsFilter));
         addTest("unknown_item_and_money_refused", () -> guard(this::unknownItem));
         addTest("error_texts_do_not_probe_accounts", this::errorTexts);
+        addTest("list_open_follows_trading_state", () -> guard(this::listOpen));
+        addTest("list_rows_and_item_by_number", () -> guard(this::rowsAndNumbers));
         addTest("orders_and_cancel", () -> guard(this::ordersAndCancel));
     }
 
@@ -150,7 +152,7 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
     private TestResult unknownItem() throws Exception {
         UUID owner = fixture.createUser("item");
         MarketInterfaceLogic logic = logicOf(owner);
-        if (!isError(await(logic.price("minecraft:no_such_item_375")), "no market for minecraft:no_such_item_375"))
+        if (!isError(await(logic.price("minecraft:no_such_item_375")), "unknown item minecraft:no_such_item_375"))
             return fail("unknown item not refused");
         if (!isError(await(logic.price("money")), "no market for money"))
             return fail("money is not a market item");
@@ -184,6 +186,56 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         } catch (Exception e) {
             return " [diagnostics failed: " + e + "]";
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object openOf(UUID owner) throws Exception {
+        Map<Integer, Object> rows = (Map<Integer, Object>) await(logicOf(owner).list())[0];
+        for (Object row : rows.values())
+            if (itemID.getName().equals(((Map<String, Object>) row).get("item")))
+                return ((Map<String, Object>) row).get("open");
+        return null;
+    }
+
+    /** list() -> {id, item, label, price, open}; price() takes the ItemID number as well as the name. */
+    @SuppressWarnings("unchecked")
+    private TestResult rowsAndNumbers() throws Exception {
+        UUID owner = fixture.createUser("rows");
+        MarketInterfaceLogic logic = logicOf(owner);
+        Map<Integer, Object> rows = (Map<Integer, Object>) await(logic.list())[0];
+        Map<String, Object> mine = null;
+        for (Object row : rows.values())
+            if (itemID.getName().equals(((Map<String, Object>) row).get("item")))
+                mine = (Map<String, Object>) row;
+        if (mine == null)
+            return fail("the test market is not listed");
+        if (!mine.keySet().containsAll(java.util.List.of("id", "item", "label", "price", "open")))
+            return fail("row lacks a field: " + mine.keySet());
+        if (!(mine.get("id") instanceof Integer nr) || nr != (int) itemID.getShort())
+            return fail("id is not the ItemID number: " + mine.get("id"));
+        Object[] byNumber = await(logic.price(mine.get("id")));
+        Object[] byName = await(logic.price(itemID.getName()));
+        if (byNumber.length != 1 || !(byNumber[0] instanceof Double p) || Math.abs(p - 100.0) > 1e-6)
+            return fail("price by number: " + java.util.Arrays.toString(byNumber));
+        if (byName.length == 1 && !byNumber[0].equals(byName[0]))
+            return fail("price by name differs from price by number");
+        if (!isError(await(logic.price(30000)), "unknown item 30000"))
+            return fail("unknown number not refused");
+        return pass("rows carry id/item/label/price/open and numbers work as items");
+    }
+
+    /** list() reports open only while the market accepts orders, i.e. the same TradingState the order path checks. */
+    private TestResult listOpen() throws Exception {
+        UUID owner = fixture.createUser("open");
+        market.setTradingHours(600, 601); // 10:00-10:01
+        market.updateTradingHours(0);      // outside the window
+        Object closed = openOf(owner);
+        market.setTradingHours(0, 1440);
+        market.updateTradingHours(0);
+        Object open = openOf(owner);
+        return Boolean.FALSE.equals(closed) && Boolean.TRUE.equals(open)
+                ? pass("open=false outside the trading hours, open=true inside")
+                : fail("expected open=false then true, got " + closed + " then " + open);
     }
 
     @SuppressWarnings("unchecked")
