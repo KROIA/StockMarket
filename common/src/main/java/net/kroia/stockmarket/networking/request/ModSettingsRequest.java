@@ -386,6 +386,9 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         //     master-side check of forwarded slave changes read it live (AsyncMarketManager
         //     SyncAdminFlagFromPermission). Slaves always listen and forward when trusted. Turning it
         //     on here may trigger the one-time LuckPerms migration (below).
+        //   - COMPUTERCRAFT_ENABLED (Market Interface block): read live on every Lua call by the server HOSTING the
+        //     block. A slave keeps the default (on), so the toggle only switches off blocks on the master / a single
+        //     server; on a slave the master still enforces every order rule. Not propagated (decision SM-375).
         //   - DISCORD_ENABLED: read live on every post (StockMarketDiscord); only the master posts
         //     (slaves never register the feed), so a slave's value is never read.
         //   - WEB_INTERFACE_ENABLED / WEB_INTERFACE_PORT (SM-347): applied right below on the master
@@ -521,6 +524,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
                         settings.VILLAGER_TRADING.VILLAGER_SELL_MARGIN.getDefaultValue()));
 
         // Integrations
+        if (settings.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get() == null)
+            settings.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
         if (settings.INTEGRATIONS.WEB_INTERFACE_PORT.get() == null)
             settings.INTEGRATIONS.WEB_INTERFACE_PORT.set(settings.INTEGRATIONS.WEB_INTERFACE_PORT.getDefaultValue());
         if (settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get() == null)

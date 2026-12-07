@@ -1,0 +1,199 @@
+package net.kroia.stockmarket.testing.tests;
+
+import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
+import net.kroia.banksystem.banking.BankPermission;
+import net.kroia.banksystem.banking.User;
+import net.kroia.banksystem.minecraft.item.BankSystemItems;
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.api.market.IServerMarket;
+import net.kroia.stockmarket.integration.computercraft.MarketInterfaceHost;
+import net.kroia.stockmarket.integration.computercraft.MarketInterfaceLogic;
+import net.kroia.stockmarket.networking.request.CreateOrderRequest;
+import net.kroia.stockmarket.stockmarket.market.core.order.Order;
+import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.stockmarket.testing.TestFixture;
+import net.kroia.testkit.TestCategory;
+import net.kroia.testkit.TestResult;
+import net.kroia.testkit.TestSuite;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * SM-375: the Market Interface block, tested through its plain logic class (no CC: Tweaked needed): no owner, the
+ * StockMarket CC setting, the account list filter, the error texts, and orders()/cancel() on a real order placed
+ * through CreateOrderRequest. Run with {@code --only stockmarket/sm_market_interface}.
+ */
+public class MarketInterfaceLogicTestSuite extends TestSuite {
+
+    private static StockMarketModBackend.ServerInstances backend;
+
+    public static void setBackend(StockMarketModBackend.ServerInstances backend) {
+        MarketInterfaceLogicTestSuite.backend = backend;
+    }
+
+    private final TestFixture fixture = new TestFixture("MarketInterface");
+    private IServerMarket market;
+    private ItemID itemID;
+    private ItemID moneyID;
+    private boolean settingBefore;
+
+    @Override
+    public TestCategory getCategory() {
+        return StockMarketTestCategories.MARKET_INTERFACE;
+    }
+
+    @Override
+    public void registerTests() {
+        addTest("no_owner_answers_nil", () -> guard(this::noOwner));
+        addTest("setting_off_refuses", () -> guard(this::settingOff));
+        addTest("accounts_lists_only_tradeable", () -> guard(this::accountsFilter));
+        addTest("unknown_item_and_money_refused", () -> guard(this::unknownItem));
+        addTest("error_texts_do_not_probe_accounts", this::errorTexts);
+        addTest("orders_and_cancel", () -> guard(this::ordersAndCancel));
+    }
+
+    @Override
+    public void setup() {
+        if (backend == null)
+            throw new RuntimeException("MarketInterfaceLogicTestSuite requires backend to be set");
+        fixture.setBackend(backend);
+        settingBefore = backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get();
+        backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
+        moneyID = ItemID.getOrRegisterFromItemStackServerSide_direct(BankSystemItems.MONEY.get().getDefaultInstance());
+        market = fixture.createMarket("main");
+        itemID = market.getItemID();
+        market.test_setCurrentMarketPrice(100);
+    }
+
+    @Override
+    public void teardown() {
+        backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(settingBefore);
+        if (market != null) {
+            market.test_clearOrderbook();
+            market.test_clearIncomingOrderBuffers();
+        }
+        market = null;
+        fixture.cleanup();
+    }
+
+    private interface Body { TestResult run() throws Exception; }
+
+    private TestResult guard(Body body) {
+        try {
+            return body.run();
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        }
+    }
+
+    private static MarketInterfaceLogic logicOf(UUID owner) {
+        MarketInterfaceHost host = () -> owner;
+        return new MarketInterfaceLogic(host);
+    }
+
+    private static Object[] await(CompletableFuture<Object[]> future) throws Exception {
+        return future.get(10, TimeUnit.SECONDS);
+    }
+
+    private static boolean isError(Object[] result, String text) {
+        return result.length == 2 && result[0] == null && text.equals(result[1]);
+    }
+
+    private TestResult noOwner() throws Exception {
+        MarketInterfaceLogic logic = logicOf(null);
+        Object[][] results = {await(logic.accounts()), await(logic.list()), await(logic.price("minecraft:stone")),
+                await(logic.buy(1, "minecraft:stone", 1)), await(logic.sell(1, "minecraft:stone", 1)),
+                await(logic.limit(1, "minecraft:stone", 1, 1)), await(logic.orders(1)), await(logic.cancel(1))};
+        for (Object[] r : results)
+            if (!isError(r, "no owner"))
+                return fail("expected nil, \"no owner\"");
+        return pass("every method answers nil, no owner");
+    }
+
+    private TestResult settingOff() throws Exception {
+        UUID owner = fixture.createUser("off");
+        backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(false);
+        Object[] r = await(logicOf(owner).accounts());
+        backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
+        return isError(r, "disabled on this server") ? pass("refused while the setting is off") : fail("expected nil, disabled on this server");
+    }
+
+    @SuppressWarnings("unchecked")
+    private TestResult accountsFilter() throws Exception {
+        UUID owner = fixture.createUser("acc");
+        IServerBankAccount full = fixture.createBankAccount("full");
+        IServerBankAccount depositOnly = fixture.createBankAccount("deposit");
+        IServerBankAccount stranger = fixture.createBankAccount("stranger");
+        full.addUser(new User(owner, "MiOwner"), BankPermission.getAllPermissions());
+        depositOnly.addUser(new User(owner, "MiOwner"), BankPermission.DEPOSIT.getValue());
+        Object[] r = await(logicOf(owner).accounts());
+        Map<Integer, Object> rows = (Map<Integer, Object>) r[0];
+        boolean hasFull = false;
+        for (Object row : rows.values()) {
+            int nr = (Integer) ((Map<String, Object>) row).get("nr");
+            if (nr == depositOnly.getAccountNumber() || nr == stranger.getAccountNumber())
+                return fail("listed an account the owner cannot trade on: " + nr);
+            hasFull |= nr == full.getAccountNumber();
+        }
+        return hasFull ? pass("only the tradeable account is listed") : fail("the full-permission account is missing");
+    }
+
+    private TestResult unknownItem() throws Exception {
+        UUID owner = fixture.createUser("item");
+        MarketInterfaceLogic logic = logicOf(owner);
+        if (!isError(await(logic.price("minecraft:no_such_item_375")), "no market for minecraft:no_such_item_375"))
+            return fail("unknown item not refused");
+        if (!isError(await(logic.price("money")), "no market for money"))
+            return fail("money is not a market item");
+        return pass("unknown items and money refused");
+    }
+
+    private TestResult errorTexts() {
+        CreateOrderRequest.Status[] noAccess = {CreateOrderRequest.Status.NO_BANK_ACCOUNT, CreateOrderRequest.Status.NO_BANK_USER};
+        for (CreateOrderRequest.Status status : noAccess) {
+            String text = MarketInterfaceLogic.describe(new CreateOrderRequest.OutputData(status, null), "minecraft:stone", 42);
+            if (!text.equals("no access to account 42"))
+                return fail(status + " -> " + text);
+        }
+        String frozen = MarketInterfaceLogic.describe(new CreateOrderRequest.OutputData(CreateOrderRequest.Status.ACCOUNT_FROZEN, null), "x", 7);
+        return frozen.equals("account 7 is frozen") ? pass("texts ok") : fail(frozen);
+    }
+
+    @SuppressWarnings("unchecked")
+    private TestResult ordersAndCancel() throws Exception {
+        UUID owner = fixture.createUser("orders");
+        IServerBankAccount account = fixture.createBankAccount("trader");
+        account.addUser(new User(owner, "MiOwner"), BankPermission.getAllPermissions());
+        account.createBank(itemID, 0);
+        account.createBank(moneyID, 10000000);
+        // a limit buy far below the price of 100 rests in the book
+        CreateOrderRequest.OutputData placed = backend.NETWORKING.CREATE_ORDER_REQUEST.placeOrder(
+                new CreateOrderRequest.InputData(itemID, account.getAccountNumber(), Order.Type.LIMIT, 2.0, 10.0), owner, "").get(10, TimeUnit.SECONDS);
+        if (placed.status != CreateOrderRequest.Status.CREATED || placed.orderEcho == null)
+            return fail("setup order refused: " + placed.status);
+        long id = placed.orderEcho.getOrderID();
+
+        MarketInterfaceLogic logic = logicOf(owner);
+        Object[] listed = await(logic.orders(account.getAccountNumber()));
+        Map<Integer, Object> rows = (Map<Integer, Object>) listed[0];
+        if (rows.size() != 1)
+            return fail("expected 1 open order, got " + rows.size());
+        Map<String, Object> row = (Map<String, Object>) rows.get(1);
+        if (((Double) row.get("id")).longValue() != id || !"buy".equals(row.get("type")))
+            return fail("wrong order row: " + row);
+        if (Math.abs((Double) row.get("price") - 10.0) > 1e-6 || Math.abs((Double) row.get("amount") - 2.0) > 1e-6)
+            return fail("price/amount are not the real values: " + row);
+
+        if (!isError(await(logic.cancel(id + 1000000L)), "no open order " + (id + 1000000L)))
+            return fail("unknown order ID not refused");
+        Object[] cancelled = await(logic.cancel(id));
+        if (cancelled.length != 1 || !Boolean.TRUE.equals(cancelled[0]))
+            return fail("cancel did not return true");
+        Map<Integer, Object> after = (Map<Integer, Object>) await(logic.orders(account.getAccountNumber()))[0];
+        return after.isEmpty() ? pass("order listed with real values, then cancelled") : fail("order still open");
+    }
+}

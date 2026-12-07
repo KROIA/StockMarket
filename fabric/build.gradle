@@ -14,6 +14,12 @@ repositories {
         dir "../../../BankSystem/mc_${minecraft_version}_BankSystem/fabric/build/libs"
     }
     maven { url 'https://jitpack.io' }
+    // CC: Tweaked API (optional integration, Market Interface block): compileOnly, never bundled
+    maven {
+        name = 'SquidDev'
+        url = 'https://maven.squiddev.cc'
+        content { includeGroup 'cc.tweaked' }
+    }
 
 }
 architectury {
@@ -58,6 +64,10 @@ dependencies {
     //implementation("com.github.KROIA.MC_ModUtilities:modutilities-fabric:$rootProject.modutilities_version") // mc>=26.1
     modImplementation("com.github.KROIA.BankSystem:banksystem-fabric:$rootProject.banksystem_version") // mc<=1.21.11
     //implementation("com.github.KROIA.BankSystem:banksystem-fabric:$rootProject.banksystem_version") // mc>=26.1
+
+    // CC: Tweaked peripheral lookup (FabricComputerCraft); optional, never bundled
+    modCompileOnly("cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-fabric-api:${rootProject.cc_tweaked_version}") // mc<=1.21.11
+    //compileOnly("cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-fabric-api:${rootProject.cc_tweaked_version}") // mc>=26.1
 
     modCompileOnlyApi("mezz.jei:jei-${rootProject.jei_minecraft_version}-fabric-api:${rootProject.jei_version}") // mc<=1.21.3
     //compileOnly("mezz.jei:jei-${rootProject.jei_minecraft_version}-common-api:${rootProject.jei_version}") // mc>=1.21.4 mc<=1.21.4 (JEI has no Fabric build for 1.21.4)

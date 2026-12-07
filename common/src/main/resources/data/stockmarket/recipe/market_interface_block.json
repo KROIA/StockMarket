@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {"item": "minecraft:iron_nugget"},
+    "E": {"item": "minecraft:emerald"},
+    "C": {"item": "banksystem:circuit_board"},
+    "M": {"item": "banksystem:metal_case_block"},
+    "T": {"item": "banksystem:bank_transmitter_module"}
+  },
+  "pattern": [
+    "IEI",
+    "CMC",
+    "ITI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "stockmarket:market_interface_block"
+  },
+  "show_notification": true
+}
