@@ -9,6 +9,7 @@
   "gui.stockmarket.trade_screen.select_market": "Select Market",
   "gui.stockmarket.trade_screen.market_closed": "Market Closed",
   "gui.stockmarket.trade_screen.maintenance": "Under Maintenance",
+  "gui.stockmarket.trade_screen.account_frozen": "Account frozen - cannot be used for trading",
   "gui.stockmarket.trade_screen.trading_hours": "Trading hours %s-%s",
   "gui.stockmarket.trade_screen.trading_hours_always": "24h",
   "gui.stockmarket.trade_screen.clock_ingame": "%s (in-game)",

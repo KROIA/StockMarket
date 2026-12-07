@@ -9,6 +9,7 @@
   "gui.stockmarket.trade_screen.select_market": "选择市场",
   "gui.stockmarket.trade_screen.market_closed": "市场已休市",
   "gui.stockmarket.trade_screen.maintenance": "维护中",
+  "gui.stockmarket.trade_screen.account_frozen": "账户已冻结，无法用于交易",
   "gui.stockmarket.trade_screen.trading_hours": "交易时段 %s-%s",
   "gui.stockmarket.trade_screen.trading_hours_always": "24 小时",
   "gui.stockmarket.trade_screen.clock_ingame": "%s（游戏内）",

@@ -55,6 +55,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         private static final Component TITLE = Component.translatable(PREFIX +"title");
         private static final Component MARKET_CLOSED = Component.translatable(PREFIX +"market_closed");
         private static final Component MAINTENANCE = Component.translatable(PREFIX +"maintenance");
+        private static final Component ACCOUNT_FROZEN = Component.translatable(PREFIX +"account_frozen"); // SM-429
         // T-158: trading-hours / clock line ("Trading hours %s-%s" or "24h", then "%s (in-game|server)")
         private static final String TRADING_HOURS = PREFIX + "trading_hours";
         private static final String TRADING_HOURS_ALWAYS = PREFIX + "trading_hours_always";
@@ -118,6 +119,10 @@ public class TradeScreen extends StockMarketGuiScreen {
     private final java.util.Map<ItemID, Boolean> maintenanceFallback = new java.util.HashMap<>();
     /** T-158: last trading state applied to the panels / banner; UI is only touched on change. */
     private @Nullable MarketSettings.TradingState appliedTradingState = null;
+    /** SM-429: selected bank account is frozen (from BankAccountData.frozen, refreshed with the balances); blocks the buy/sell buttons. */
+    private boolean selectedAccountFrozen = false;
+    /** SM-429: frozen flag last applied to the panels / banner. */
+    private boolean appliedAccountFrozen = false;
     /** SM-354: maintenance close reason (translation key, "" = none) last applied to the banner. */
     private String appliedMaintenanceReason = "";
     /**
@@ -685,14 +690,16 @@ public class TradeScreen extends StockMarketGuiScreen {
         // SM-354: a maintenance close reason (translation key) replaces the plain maintenance text.
         String reason = state == MarketSettings.TradingState.MAINTENANCE && status != null ? status.maintenanceReason() : "";
 
-        if (state != appliedTradingState || !reason.equals(appliedMaintenanceReason)) {
+        if (state != appliedTradingState || !reason.equals(appliedMaintenanceReason) || selectedAccountFrozen != appliedAccountFrozen) {
             appliedTradingState = state;
+            appliedAccountFrozen = selectedAccountFrozen;
             appliedMaintenanceReason = reason;
-            boolean open = state == MarketSettings.TradingState.OPEN;
+            // SM-429: a frozen account gates the buttons like a closed market and shows its own banner text.
+            boolean open = state == MarketSettings.TradingState.OPEN && !selectedAccountFrozen;
             // Only gates the buy/sell buttons; cancelling pending orders (orders panel / chart) stays usable.
             tradingPanel.setMarketOpen(open);
             interMarketTradingPanel.setMarketOpen(open);
-            Component bannerText = !reason.isEmpty() ? Component.translatable(reason)
+            Component bannerText = selectedAccountFrozen ? Texts.ACCOUNT_FROZEN : !reason.isEmpty() ? Component.translatable(reason)
                     : state == MarketSettings.TradingState.MAINTENANCE ? Texts.MAINTENANCE : Texts.MARKET_CLOSED;
             marketClosedLabel.setText(bannerText.getString());
             if (marketClosedLabel.isEnabled() == open) {
@@ -821,6 +828,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                 : getBankManager().getBankAccountDataAsync(selectedBankAccountNr);
         accountFuture.thenAccept(bankAccountData -> {
             if (bankAccountData == null) return;
+            selectedAccountFrozen = bankAccountData.frozen; // SM-429: picked up by updateTradingStatusUI() next tick
 
             // Money balance (trading currency)
             if (tradingCurrencyID != null) {

@@ -9,6 +9,7 @@
   "gui.stockmarket.trade_screen.select_market": "Markt uswähle",
   "gui.stockmarket.trade_screen.market_closed": "Markt gschlossä",
   "gui.stockmarket.trade_screen.maintenance": "I de Wartig",
+  "gui.stockmarket.trade_screen.account_frozen": "Konto igfroore - cha nöd zum Handle bruucht werde",
   "gui.stockmarket.trade_screen.trading_hours": "Handelsziite %s-%s",
   "gui.stockmarket.trade_screen.trading_hours_always": "24h",
   "gui.stockmarket.trade_screen.clock_ingame": "%s (im Spiel)",
