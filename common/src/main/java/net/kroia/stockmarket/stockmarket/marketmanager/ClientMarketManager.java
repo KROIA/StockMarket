@@ -272,7 +272,9 @@ public class ClientMarketManager implements IClientMarketManager
     @Override
     public CompletableFuture<Boolean> requestDeleteMarket(ItemID marketID)
     {
-        return asyncMarketManager.deleteMarketAsync(marketID).thenApply(success -> {
+        return asyncMarketManager.deleteMarketAsync(marketID).thenApply(result -> {
+            // A refused delete can answer null; unboxing it would throw an NPE, so null counts as failure.
+            boolean success = Boolean.TRUE.equals(result);
             if (success) {
                 // Remove the local client market, its stream subscription and any
                 // cross-rate markets referencing it. The server additionally broadcasts

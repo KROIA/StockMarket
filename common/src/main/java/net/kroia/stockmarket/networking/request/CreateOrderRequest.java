@@ -71,7 +71,9 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         // Appended (T-166): the player's global trade cooldown has not elapsed. OutputData.detail = remaining ms.
         TRADING_TOO_FAST,
         // Appended (T-195): the bank account is frozen by a BankSystem admin.
-        ACCOUNT_FROZEN
+        ACCOUNT_FROZEN,
+        // Appended (SM-430): the trading currency was changed; player trading resumes after the restart.
+        CURRENCY_CHANGE_PENDING
     }
     public static class OutputData
     {
@@ -268,6 +270,14 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         // any funds are locked.
         if(serverBankManager.getSync().isAccountFrozen(input.bankAccountNr)) {
             response.status = Status.ACCOUNT_FROZEN;
+            future.complete(response);
+            return future;
+        }
+
+        // SM-430: after a currency change the old currency is still cached; a new order would lock money
+        // there and be stranded by the restart. Bots do not come through here.
+        if(getServerMarketManager() instanceof ServerMarketManager mm && mm.isCurrencyChangePendingRestart()) {
+            response.status = Status.CURRENCY_CHANGE_PENDING;
             future.complete(response);
             return future;
         }

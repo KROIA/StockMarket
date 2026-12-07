@@ -41,5 +41,13 @@ versionRange = "[${banksystem_min}, ${banksystem_max})"
 ordering = "BEFORE"
 side = "BOTH"
 
+# CC: Tweaked is optional: the Market Interface block works with its computers only when it is installed.
+[[dependencies.stockmarket]]
+modId = "computercraft"
+type = "optional"
+versionRange = "[1,)"
+ordering = "NONE"
+side = "BOTH"
+
 [[mixins]]
 config = "stockmarket.mixins.json"
