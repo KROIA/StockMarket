@@ -64,6 +64,7 @@
   "message.stockmarket.order_status.outcome_unknown": "服务器无响应 — 订单可能已提交。重试前请先检查你的订单。",
   "message.stockmarket.order_status.trading_too_fast": "交易过快：请等待 %s 秒",
   "message.stockmarket.order_status.account_frozen": "该银行账户已被管理员冻结，无法交易",
+  "message.stockmarket.order_status.currency_change_pending": "交易货币已更改，服务器重启后恢复交易",
   "message.stockmarket.order_status.market_order_partially_filled": "市价单仅部分成交：已成交 %s / %s 个%s，其余部分已取消并退还",
   "message.stockmarket.alert.profit": "警报：%1$s 在 %3$s 分钟内实现了 %2$s 的交易利润。",
   "message.stockmarket.alert.pump_dump_pump": "警报：%1$s 以市价买入 %2$s，使价格上涨 %3$s%%，且其自己的卖单挂在更高价位。",

@@ -1594,6 +1594,8 @@ public class TradeScreen extends StockMarketGuiScreen {
                 showActionBar(tradingTooFastMessage(result.detail));
             else if (result.status == CreateOrderRequest.Status.ACCOUNT_FROZEN)
                 showActionBar(Component.translatable("message.stockmarket.order_status.account_frozen"));
+            else if (result.status == CreateOrderRequest.Status.CURRENCY_CHANGE_PENDING) // SM-430
+                showActionBar(Component.translatable("message.stockmarket.order_status.currency_change_pending"));
         }
     }
 
@@ -1607,6 +1609,10 @@ public class TradeScreen extends StockMarketGuiScreen {
         if (errorMessage == null) return;
         if (errorMessage.equals("ACCOUNT_FROZEN")) { // T-195
             showActionBar(Component.translatable("message.stockmarket.order_status.account_frozen"));
+            return;
+        }
+        if (errorMessage.equals("CURRENCY_CHANGE_PENDING")) { // SM-430
+            showActionBar(Component.translatable("message.stockmarket.order_status.currency_change_pending"));
             return;
         }
         int colon = errorMessage.indexOf(':');

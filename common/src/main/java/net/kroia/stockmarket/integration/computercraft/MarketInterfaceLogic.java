@@ -205,6 +205,7 @@ public final class MarketInterfaceLogic {
             case ORDER_TOO_LARGE -> "order too large (max " + out.detail + ")";
             case TRADING_TOO_FAST -> "trading too fast, retry in " + out.detail + " ms";
             case ACCOUNT_FROZEN -> "account " + account + " is frozen";
+            case CURRENCY_CHANGE_PENDING -> "trading paused until the server restarts (currency changed)"; // SM-430
             case NO_PLAYER_SENDER -> "refused by the master server";
             default -> "order refused (" + out.status.name().toLowerCase() + ")";
         };
