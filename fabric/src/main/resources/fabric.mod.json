@@ -35,6 +35,7 @@
     "banksystem": ">=${banksystem_min} <${banksystem_max}"
   },
   "suggests": {
-    "another-mod": "*"
+    "another-mod": "*",
+    "computercraft": "*"
   }
 }
