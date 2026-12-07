@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
  * Lua face of the Market Interface block, type "market_interface". Loaded only when CC: Tweaked is installed (the loader
  * glue registers it). All logic is in {@link MarketInterfaceLogic}; this class only reads arguments and waits for the
  * result (BankSystem's {@link LuaAwait}, which yields on a slave). The account number is always the first argument of the
- * trading calls; invalid arguments throw a Lua error, refusals return {@code nil, errorText}.
+ * trading calls, and an item is an ItemID number or a name (BankSystem's {@link LuaArgs#item}); invalid arguments throw a Lua error, refusals return {@code nil, errorText}.
  */
 public final class MarketInterfacePeripheral implements IPeripheral {
 
@@ -53,17 +53,17 @@ public final class MarketInterfacePeripheral implements IPeripheral {
 
     @LuaFunction(mainThread = true)
     public final MethodResult price(IComputerAccess computer, IArguments args) throws LuaException {
-        return LuaAwait.await(computer, block.getLogic().price(args.getString(0)));
+        return LuaAwait.await(computer, block.getLogic().price(LuaArgs.item(args, 0)));
     }
 
     @LuaFunction(mainThread = true)
     public final MethodResult buy(IComputerAccess computer, IArguments args) throws LuaException {
-        return LuaAwait.await(computer, block.getLogic().buy(LuaArgs.account(args, 0), args.getString(1), LuaArgs.positive(args, 2)));
+        return LuaAwait.await(computer, block.getLogic().buy(LuaArgs.account(args, 0), LuaArgs.item(args, 1), LuaArgs.positive(args, 2)));
     }
 
     @LuaFunction(mainThread = true)
     public final MethodResult sell(IComputerAccess computer, IArguments args) throws LuaException {
-        return LuaAwait.await(computer, block.getLogic().sell(LuaArgs.account(args, 0), args.getString(1), LuaArgs.positive(args, 2)));
+        return LuaAwait.await(computer, block.getLogic().sell(LuaArgs.account(args, 0), LuaArgs.item(args, 1), LuaArgs.positive(args, 2)));
     }
 
     /** limit(account, item, amount, price): positive amount buys, negative sells. */
@@ -72,7 +72,7 @@ public final class MarketInterfacePeripheral implements IPeripheral {
         double amount = args.getDouble(2);
         if (amount == 0 || Double.isNaN(amount) || Double.isInfinite(amount))
             throw new LuaException("bad argument #3 (amount must be a non-zero number)");
-        return LuaAwait.await(computer, block.getLogic().limit(LuaArgs.account(args, 0), args.getString(1), amount, LuaArgs.positive(args, 3)));
+        return LuaAwait.await(computer, block.getLogic().limit(LuaArgs.account(args, 0), LuaArgs.item(args, 1), amount, LuaArgs.positive(args, 3)));
     }
 
     @LuaFunction(mainThread = true)
