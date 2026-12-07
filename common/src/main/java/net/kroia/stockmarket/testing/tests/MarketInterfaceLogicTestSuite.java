@@ -176,6 +176,7 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         if (placed.status != CreateOrderRequest.Status.CREATED || placed.orderEcho == null)
             return fail("setup order refused: " + placed.status);
         long id = placed.orderEcho.getOrderID();
+        market.update(); // move it from the input buffer into the book
 
         MarketInterfaceLogic logic = logicOf(owner);
         Object[] listed = await(logic.orders(account.getAccountNumber()));
