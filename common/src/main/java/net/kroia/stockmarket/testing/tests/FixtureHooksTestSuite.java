@@ -175,7 +175,7 @@ public class FixtureHooksTestSuite extends TestSuite {
     }
 
     /** @return a random vanilla item this slave has an ItemID for and that has no market yet, or null */
-    private static @Nullable ItemID itemWithoutMarket(List<ItemID> markets) {
+    static @Nullable ItemID itemWithoutMarket(List<ItemID> markets) {
         // random, not the first free one: two slaves of one master run this test at the same time,
         // and the same item would give them one shared market (overlapping backfills, early delete)
         List<Item> items = new ArrayList<>();
