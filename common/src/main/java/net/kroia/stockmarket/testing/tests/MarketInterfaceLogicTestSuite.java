@@ -66,7 +66,12 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         moneyID = ItemID.getOrRegisterFromItemStackServerSide_direct(BankSystemItems.MONEY.get().getDefaultInstance());
         market = fixture.createMarket("main");
         itemID = market.getItemID();
-        market.test_setCurrentMarketPrice(100);
+        // The price is raw: convert the real price 100.0 the way CreateOrderRequest converts order prices.
+        market.test_setCurrentMarketPrice(backend.BANK_SYSTEM_API.getServerBankManager().getSync().convertToRawAmount(100.0));
+        // No virtual liquidity, so nothing can fill the resting test order.
+        market.getOrderbook().setVirtualDisabled(true);
+        market.getSettings().virtualOrderbookEnabled = false;
+        market.getSettings().maintenance = false;
     }
 
     @Override
