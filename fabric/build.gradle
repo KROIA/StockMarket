@@ -70,10 +70,9 @@ dependencies {
     modImplementation("com.github.KROIA.BankSystem:banksystem-fabric:$rootProject.banksystem_version") // mc<=1.21.11
     //implementation("com.github.KROIA.BankSystem:banksystem-fabric:$rootProject.banksystem_version") // mc>=26.1
 
-    // CC: Tweaked peripheral lookup (FabricComputerCraft); optional, never bundled
+    // CC: Tweaked peripheral lookup (FabricComputerCraft); optional, never bundled. The plain core-api jar needs no remapping.
     if (ccTweaked) {
-        modCompileOnly("cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-fabric-api:${rootProject.cc_tweaked_version}") // mc<=1.21.11
-        //compileOnly("cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-fabric-api:${rootProject.cc_tweaked_version}") // mc>=26.1
+        compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-core-api:${rootProject.cc_tweaked_version}"
     }
 
     modCompileOnlyApi("mezz.jei:jei-${rootProject.jei_minecraft_version}-fabric-api:${rootProject.jei_version}") // mc<=1.21.3
