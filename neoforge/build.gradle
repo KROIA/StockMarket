@@ -54,6 +54,11 @@ repositories {
 
 
 
+// CC: Tweaked integration (SM-375) only where CC: Tweaked has a release for this Minecraft version (cc_tweaked_version
+// set in gradle.properties): src/cc holds it, src/nocc the stand-ins, so that build ships without the Market Interface block.
+def ccTweaked = rootProject.findProperty('cc_tweaked_version')
+sourceSets.main.java.srcDir(ccTweaked ? 'src/cc/java' : 'src/nocc/java')
+
 dependencies {
     neoForge "net.neoforged:neoforge:$rootProject.neoforge_version"
 
@@ -71,8 +76,10 @@ dependencies {
     implementation("com.github.KROIA.BankSystem:banksystem-neoforge:$rootProject.banksystem_version") // mc>=26.1
 
     // CC: Tweaked peripheral capability (NeoForgeComputerCraft); optional, never bundled
-    compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-core-api:${rootProject.cc_tweaked_version}"
-    compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-forge-api:${rootProject.cc_tweaked_version}"
+    if (ccTweaked) {
+        compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-core-api:${rootProject.cc_tweaked_version}"
+        compileOnly "cc.tweaked:cc-tweaked-${rootProject.minecraft_version}-forge-api:${rootProject.cc_tweaked_version}"
+    }
 
     // Dev-runtime-only JEI (matches fabric/build.gradle rationale): the
     // Architectury platform transformer needs to resolve JEI types referenced
