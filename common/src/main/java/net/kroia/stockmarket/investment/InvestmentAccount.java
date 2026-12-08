@@ -8,7 +8,9 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -20,6 +22,49 @@ import java.util.Map;
  */
 public final class InvestmentAccount
 {
+    /**
+     * SM-434: a resting limit order of an item, a limit entry or a take profit (design sections 2.3, 4.1). This list
+     * is the source of truth; the order in the book is only a copy, never saved with the market, and placed again by
+     * the manager after a restart or maintenance.
+     */
+    public static final class RestingOrder
+    {
+        /** Number within the account, stable across re-placements (requests refer to it). */
+        public final long id;
+        /** True = take profit (reduce-only), false = limit entry (reserves margin). */
+        public final boolean takeProfit;
+        /** Raw limit price. */
+        public long price;
+        /** Signed raw volume still open (+ buy, − sell). */
+        public long volume;
+        /** The copy in the book or its input buffer; null until placed. */
+        @Nullable public transient Order book;
+
+        public RestingOrder(long id, boolean takeProfit, long price, long volume)
+        {
+            this.id = id;
+            this.takeProfit = takeProfit;
+            this.price = price;
+            this.volume = volume;
+        }
+
+        CompoundTag save()
+        {
+            CompoundTag tag = new CompoundTag();
+            tag.putLong("id", id);
+            tag.putBoolean("takeProfit", takeProfit);
+            tag.putLong("price", price);
+            tag.putLong("volume", volume);
+            return tag;
+        }
+
+        static RestingOrder load(CompoundTag tag)
+        {
+            return new RestingOrder(NbtCompat.getLong(tag, "id"), NbtCompat.getBoolean(tag, "takeProfit"),
+                    NbtCompat.getLong(tag, "price"), NbtCompat.getLong(tag, "volume"));
+        }
+    }
+
     /** Per-item state: margin settings, isolated pool and position. */
     public static final class ItemState
     {
@@ -42,11 +87,16 @@ public final class InvestmentAccount
         public boolean locked;
         /** The market order that is under way, not saved (investment orders are not saved with the book). */
         @Nullable public transient Order pendingOrder;
+        /** SM-434: resting limit entries and take profits, in placing order. */
+        public final List<RestingOrder> orders = new ArrayList<>();
+        /** SM-434: raw stop-loss trigger price; 0 = off. */
+        public long stopLoss;
 
         /** @return true when the state holds nothing worth keeping */
         public boolean isEmpty()
         {
-            return size == 0 && isolatedBalance == 0 && pendingOrder == null && !locked && realizedProfit == 0;
+            return size == 0 && isolatedBalance == 0 && pendingOrder == null && !locked && realizedProfit == 0
+                    && orders.isEmpty() && stopLoss == 0;
         }
 
         CompoundTag save()
@@ -61,6 +111,10 @@ public final class InvestmentAccount
             tag.putBoolean("liquidating", liquidating);
             tag.putBoolean("marginCalled", marginCalled);
             tag.putBoolean("locked", locked);
+            tag.putLong("stopLoss", stopLoss);
+            ListTag list = new ListTag();
+            for (RestingOrder r : orders) list.add(r.save());
+            tag.put("orders", list);
             return tag;
         }
 
@@ -76,6 +130,9 @@ public final class InvestmentAccount
             s.liquidating = NbtCompat.getBoolean(tag, "liquidating");
             s.marginCalled = NbtCompat.getBoolean(tag, "marginCalled");
             s.locked = NbtCompat.getBoolean(tag, "locked");
+            s.stopLoss = NbtCompat.getLong(tag, "stopLoss");
+            ListTag list = NbtCompat.getList(tag, "orders", Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) s.orders.add(RestingOrder.load(NbtCompat.getCompound(list, i)));
             return s;
         }
     }
@@ -91,6 +148,8 @@ public final class InvestmentAccount
     public boolean crossMarginCalled;
     /** Counts every change; admin actions carry it to detect a moving target (design section 11). */
     public long revision;
+    /** SM-434: last number given to a resting order of this account. */
+    public long lastOrderId;
     public final Map<ItemID, ItemState> items = new LinkedHashMap<>();
 
     public InvestmentAccount(int accountNr)
@@ -112,7 +171,7 @@ public final class InvestmentAccount
     public boolean hasOpenItems()
     {
         for (ItemState s : items.values())
-            if (s.size != 0 || s.isolatedBalance != 0 || s.pendingOrder != null) return true;
+            if (s.size != 0 || s.isolatedBalance != 0 || s.pendingOrder != null || !s.orders.isEmpty()) return true;
         return false;
     }
 
@@ -125,6 +184,7 @@ public final class InvestmentAccount
         tag.putBoolean("locked", locked);
         tag.putBoolean("crossMarginCalled", crossMarginCalled);
         tag.putLong("revision", revision);
+        tag.putLong("lastOrderId", lastOrderId);
         ListTag list = new ListTag();
         for (Map.Entry<ItemID, ItemState> e : items.entrySet())
         {
@@ -144,6 +204,7 @@ public final class InvestmentAccount
         a.locked = NbtCompat.getBoolean(tag, "locked");
         a.crossMarginCalled = NbtCompat.getBoolean(tag, "crossMarginCalled");
         a.revision = NbtCompat.getLong(tag, "revision");
+        a.lastOrderId = NbtCompat.getLong(tag, "lastOrderId");
         ListTag list = NbtCompat.getList(tag, "items", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++)
         {

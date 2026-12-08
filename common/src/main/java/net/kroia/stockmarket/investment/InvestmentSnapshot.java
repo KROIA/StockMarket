@@ -46,16 +46,18 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
      * @param requiredMargin   required margin of the position
      * @param available        isolated: money that may leave the pool or back a new order; cross: same as the account's
      * @param lossFraction     isolated: loss of the pool; cross: the cross pool's
-     * @param liquidationPrice isolated only, else 0
+     * @param liquidationPrice liquidation price; for a cross position at the current prices of the other positions
      * @param realizedProfit   profit realized on the item so far
      * @param liquidating      the engine is closing the position
      * @param orderPending     a market order is under way
      * @param locked           admin item lock
+     * @param stopLoss         SM-434: stop-loss trigger price, 0 = off
+     * @param orders           SM-434: resting limit entries and take profits
      */
     public record Item(ItemID itemID, boolean isolated, int leverage, long isolatedBalance, long size, long entryValue,
                        long price, long unrealized, long requiredMargin, long available, double lossFraction,
                        long liquidationPrice, long realizedProfit, boolean liquidating, boolean orderPending,
-                       boolean locked)
+                       boolean locked, long stopLoss, List<Resting> orders)
     {
         public static final StreamCodec<RegistryFriendlyByteBuf, Item> STREAM_CODEC = StreamCodec.of(
                 (buf, i) -> {
@@ -75,11 +77,39 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                     buf.writeBoolean(i.liquidating);
                     buf.writeBoolean(i.orderPending);
                     buf.writeBoolean(i.locked);
+                    buf.writeLong(i.stopLoss);
+                    buf.writeVarInt(i.orders.size());
+                    for (Resting r : i.orders) Resting.STREAM_CODEC.encode(buf, r);
                 },
-                buf -> new Item(ItemID.STREAM_CODEC.decode(buf), buf.readBoolean(), buf.readVarInt(), buf.readLong(),
-                        buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(),
-                        buf.readDouble(), buf.readLong(), buf.readLong(), buf.readBoolean(), buf.readBoolean(),
-                        buf.readBoolean()));
+                buf -> {
+                    Item i = new Item(ItemID.STREAM_CODEC.decode(buf), buf.readBoolean(), buf.readVarInt(), buf.readLong(),
+                            buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(),
+                            buf.readDouble(), buf.readLong(), buf.readLong(), buf.readBoolean(), buf.readBoolean(),
+                            buf.readBoolean(), buf.readLong(), new ArrayList<>());
+                    int n = buf.readVarInt();
+                    for (int k = 0; k < n; k++) i.orders.add(Resting.STREAM_CODEC.decode(buf));
+                    return i;
+                });
+    }
+
+    /**
+     * SM-434: one resting order of an item.
+     *
+     * @param id         the order's number (for change and cancel)
+     * @param takeProfit take profit (true) or limit entry (false)
+     * @param price      raw limit price
+     * @param volume     signed raw volume still open
+     */
+    public record Resting(long id, boolean takeProfit, long price, long volume)
+    {
+        public static final StreamCodec<RegistryFriendlyByteBuf, Resting> STREAM_CODEC = StreamCodec.of(
+                (buf, r) -> {
+                    buf.writeVarLong(r.id);
+                    buf.writeBoolean(r.takeProfit);
+                    buf.writeLong(r.price);
+                    buf.writeLong(r.volume);
+                },
+                buf -> new Resting(buf.readVarLong(), buf.readBoolean(), buf.readLong(), buf.readLong()));
     }
 
     public static final StreamCodec<RegistryFriendlyByteBuf, InvestmentSnapshot> STREAM_CODEC = StreamCodec.of(

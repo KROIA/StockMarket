@@ -94,10 +94,70 @@ public final class InvestmentMath
      */
     public static long liquidationPrice(long size, long entryValue, long balance, double threshold, long scaleFactor)
     {
+        return liquidationPrice(size, entryValue, balance, 0, threshold, scaleFactor);
+    }
+
+    /**
+     * SM-434: liquidation price of a position whose pool also holds other positions (cross margin), with the other
+     * positions held at their current value: entry price + (threshold × balance − others) ÷ size.
+     *
+     * @param othersUnrealized unrealized profit of the pool's other positions (0 for an isolated pool)
+     * @return the raw price; 0 for a flat position (never negative)
+     */
+    public static long liquidationPrice(long size, long entryValue, long balance, long othersUnrealized, double threshold, long scaleFactor)
+    {
         if (size == 0) return 0;
         double entryPrice = (double) entryValue * scaleFactor / Math.abs(size);
-        double price = entryPrice + threshold * balance * scaleFactor / size;
+        double price = entryPrice + (threshold * balance - othersUnrealized) * scaleFactor / size;
         return Math.max(0, Math.round(price));
+    }
+
+    /** SM-434: margin a resting limit entry reserves: value at the limit price ÷ leverage, rounded up. */
+    public static long entryReserve(long volume, long limitPrice, int leverage, long scaleFactor)
+    {
+        return requiredMargin(marketValue(volume, limitPrice, scaleFactor), leverage);
+    }
+
+    /**
+     * SM-434: whether a stop loss may be set: strictly between the liquidation price and the current price
+     * (long: liquidation &lt; stop &lt; price; short: price &lt; stop &lt; liquidation).
+     *
+     * @param liquidationPrice the position's liquidation price; 0 = none (a long that cannot be liquidated)
+     */
+    public static boolean stopLossValid(long size, long stopLoss, long liquidationPrice, long price)
+    {
+        if (size == 0 || stopLoss <= 0) return false;
+        return size > 0 ? stopLoss > liquidationPrice && stopLoss < price
+                        : stopLoss > price && (liquidationPrice == 0 || stopLoss < liquidationPrice);
+    }
+
+    /** SM-434: whether the price reached a stop loss (long: price ≤ stop, short: price ≥ stop). 0 = off. */
+    public static boolean stopLossTriggered(long size, long stopLoss, long price)
+    {
+        if (size == 0 || stopLoss <= 0) return false;
+        return size > 0 ? price <= stopLoss : price >= stopLoss;
+    }
+
+    /**
+     * SM-434 reduce-only: cuts take-profit volumes so their total is at most {@code max}, taking from the last ones
+     * first (the newest orders shrink, the oldest stay).
+     *
+     * @param volumes amounts (≥ 0) in placing order; not changed
+     * @param max     the position size (≥ 0)
+     * @return the new amounts, 0 = cancel
+     */
+    public static long[] trimToTotal(long[] volumes, long max)
+    {
+        long[] out = volumes.clone();
+        long excess = -Math.max(0, max);
+        for (long v : out) excess += v;
+        for (int i = out.length - 1; i >= 0 && excess > 0; i--)
+        {
+            long cut = Math.min(out[i], excess);
+            out[i] -= cut;
+            excess -= cut;
+        }
+        return out;
     }
 
     /**

@@ -29,6 +29,11 @@ public class InvestmentMathTestSuite extends TestSuite
         addTest("applyFill_reduceRealizes", this::test_applyFill_reduce);
         addTest("applyFill_shortCloseRealizes", this::test_applyFill_short);
         addTest("mulDiv_saturates", this::test_mulDiv);
+        addTest("liquidationPrice_cross", this::test_liquidationPriceCross);
+        addTest("entryReserve_roundsUp", this::test_entryReserve);
+        addTest("stopLoss_validRange", this::test_stopLossValid);
+        addTest("stopLoss_triggered", this::test_stopLossTriggered);
+        addTest("takeProfits_trimNewestFirst", this::test_trimToTotal);
     }
 
     private TestResult test_unrealized()
@@ -111,6 +116,59 @@ public class InvestmentMathTestSuite extends TestSuite
         InvestmentMath.Fill f = InvestmentMath.applyFill(-1000, 100000, 1000, -80000);
         if (f.size() != 0 || f.realized() != 20000) return fail("got " + f);
         return pass("short closed lower realizes a profit");
+    }
+
+    private TestResult test_liquidationPriceCross()
+    {
+        // Long 100 items at 100, main balance 1000, other cross positions -500: liquidated at -95 % = -950 → own loss -450.
+        long p = InvestmentMath.liquidationPrice(10000, 1000000, 100000, -50000, -0.95, SF);
+        if (p != 9550) return fail("expected raw 9550, got " + p);
+        if (InvestmentMath.liquidationPrice(10000, 1000000, 100000, 0, -0.95, SF) != 9050) return fail("others 0 must equal the isolated price");
+        return pass("cross liquidation price holds the other positions at their value");
+    }
+
+    private TestResult test_entryReserve()
+    {
+        // 10.01 items at 100 = 1001 (raw 100100) at 3x → 33366.67, rounded up.
+        if (InvestmentMath.entryReserve(1001, 10000, 3, SF) != 33367) return fail("got " + InvestmentMath.entryReserve(1001, 10000, 3, SF));
+        if (InvestmentMath.entryReserve(-1001, 10000, 3, SF) != 33367) return fail("a sell entry reserves the same");
+        return pass("volume x limit price / leverage, rounded up");
+    }
+
+    private TestResult test_stopLossValid()
+    {
+        // Long: liquidation 9050, price 10000 → only (9050, 10000) exclusive.
+        if (!InvestmentMath.stopLossValid(100, 9500, 9050, 10000)) return fail("long inside refused");
+        if (InvestmentMath.stopLossValid(100, 9050, 9050, 10000)) return fail("long at the liquidation price allowed");
+        if (InvestmentMath.stopLossValid(100, 10000, 9050, 10000)) return fail("long at the price allowed");
+        if (InvestmentMath.stopLossValid(100, 10500, 9050, 10000)) return fail("long above the price allowed");
+        // Short: price 10000, liquidation 10950.
+        if (!InvestmentMath.stopLossValid(-100, 10500, 10950, 10000)) return fail("short inside refused");
+        if (InvestmentMath.stopLossValid(-100, 9500, 10950, 10000)) return fail("short below the price allowed");
+        if (InvestmentMath.stopLossValid(-100, 11000, 10950, 10000)) return fail("short beyond liquidation allowed");
+        if (InvestmentMath.stopLossValid(0, 9500, 0, 10000)) return fail("flat allowed");
+        return pass("stop loss strictly between liquidation and current price");
+    }
+
+    private TestResult test_stopLossTriggered()
+    {
+        if (!InvestmentMath.stopLossTriggered(100, 9500, 9500)) return fail("long at the stop");
+        if (InvestmentMath.stopLossTriggered(100, 9500, 9501)) return fail("long above the stop");
+        if (!InvestmentMath.stopLossTriggered(-100, 10500, 10600)) return fail("short above the stop");
+        if (InvestmentMath.stopLossTriggered(-100, 10500, 10499)) return fail("short below the stop");
+        if (InvestmentMath.stopLossTriggered(100, 0, 1)) return fail("0 means off");
+        return pass("long triggers at or below, short at or above");
+    }
+
+    private TestResult test_trimToTotal()
+    {
+        long[] t = InvestmentMath.trimToTotal(new long[]{500, 300, 200}, 600);
+        if (t[0] != 500 || t[1] != 100 || t[2] != 0) return fail("expected 500/100/0, got " + java.util.Arrays.toString(t));
+        long[] same = InvestmentMath.trimToTotal(new long[]{500, 300}, 900);
+        if (same[0] != 500 || same[1] != 300) return fail("within the size nothing changes");
+        long[] none = InvestmentMath.trimToTotal(new long[]{500, 300}, 0);
+        if (none[0] != 0 || none[1] != 0) return fail("flat cancels all");
+        return pass("the newest take profits shrink first");
     }
 
     private TestResult test_mulDiv()

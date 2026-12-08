@@ -142,6 +142,14 @@ public class StockMarketTestCategories {
     public static final TestCategory INVESTMENT_MATH = new TestCategory(
             "stockmarket", "sm_investment_math", "Investment margin math tests", BOTH, false);
 
+    /** SM-437: cascade depth from the open interest on fixture markets (plugin values, layer shape, book measure). */
+    public static final TestCategory CASCADE_DEPTH = new TestCategory(
+            "stockmarket", "sm_cascade_depth", "Cascade depth from open interest tests", MASTER_ONLY, true);
+
+    /** SM-437: pure shape math of the cascade depth; offline-capable. */
+    public static final TestCategory CASCADE_DEPTH_MATH = new TestCategory(
+            "stockmarket", "sm_cascade_depth_math", "Cascade depth shape math tests", BOTH, false);
+
     public static final TestCategory ORDERBOOK_TEST = new TestCategory(
             "stockmarket", "sm_orderbook", "Orderbook tests", MASTER_ONLY, true);
 

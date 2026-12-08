@@ -72,6 +72,7 @@ public class StockMarketNetworking extends NetworkPacketManager {
     public final InvestmentTransferRequest INVESTMENT_TRANSFER_REQUEST = (InvestmentTransferRequest) AsynchronousRequestResponseSystem.register(new InvestmentTransferRequest());
     public final InvestmentOrderRequest INVESTMENT_ORDER_REQUEST = (InvestmentOrderRequest) AsynchronousRequestResponseSystem.register(new InvestmentOrderRequest());
     public final InvestmentSnapshotRequest INVESTMENT_SNAPSHOT_REQUEST = (InvestmentSnapshotRequest) AsynchronousRequestResponseSystem.register(new InvestmentSnapshotRequest());
+    public final net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest INVESTMENT_LIMIT_ORDER_REQUEST = (net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest()); // SM-434
     public final OrderHistoryRequest ORDER_HISTORY_REQUEST = (OrderHistoryRequest) AsynchronousRequestResponseSystem.register(new OrderHistoryRequest());
     public final TransactionHistoryRequest TRANSACTION_HISTORY_REQUEST = (TransactionHistoryRequest) AsynchronousRequestResponseSystem.register(new TransactionHistoryRequest());
     public final PresetUpdateRequest PRESET_UPDATE_REQUEST = (PresetUpdateRequest) AsynchronousRequestResponseSystem.register(new PresetUpdateRequest());

@@ -54,6 +54,19 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         public static final Component WALL_DEAD_ZONE_TOOLTIP = Component.translatable(PREFIX + "wall_dead_zone.tooltip");
         public static final Component WALL_STRENGTH_TOOLTIP = Component.translatable(PREFIX + "wall_strength.tooltip");
         public static final Component WALL_CAP_TOOLTIP = Component.translatable(PREFIX + "wall_cap.tooltip");
+        // SM-437 cascade depth
+        public static final Component CASCADE_ENABLED = Component.translatable(PREFIX + "cascade_enabled");
+        public static final Component CASCADE_COVER = Component.translatable(PREFIX + "cascade_cover");
+        public static final Component CASCADE_DEAD_BAND = Component.translatable(PREFIX + "cascade_dead_band");
+        public static final Component CASCADE_RAMP = Component.translatable(PREFIX + "cascade_ramp");
+        public static final Component OPEN_INTEREST = Component.translatable(PREFIX + "open_interest");
+        public static final Component OPEN_INTEREST_NET = Component.translatable(PREFIX + "open_interest_net");
+        public static final Component CASCADE_ENABLED_TOOLTIP = Component.translatable(PREFIX + "cascade_enabled.tooltip");
+        public static final Component CASCADE_COVER_TOOLTIP = Component.translatable(PREFIX + "cascade_cover.tooltip");
+        public static final Component CASCADE_DEAD_BAND_TOOLTIP = Component.translatable(PREFIX + "cascade_dead_band.tooltip");
+        public static final Component CASCADE_RAMP_TOOLTIP = Component.translatable(PREFIX + "cascade_ramp.tooltip");
+        public static final Component OPEN_INTEREST_TOOLTIP = Component.translatable(PREFIX + "open_interest.tooltip");
+        public static final Component OPEN_INTEREST_NET_TOOLTIP = Component.translatable(PREFIX + "open_interest_net.tooltip");
     }
 
     private final Label volumeScaleLabel;
@@ -86,6 +99,18 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
     private final TextBox wallStrengthTextBox;
     private final Label wallCapLabel;
     private final TextBox wallCapTextBox;
+    /** SM-437 cascade depth: on/off, cover limit, dead band, ramp width (percent), and the read-only open interest. */
+    private final CheckBox cascadeEnabledCheckBox;
+    private final Label cascadeCoverLabel;
+    private final TextBox cascadeCoverTextBox;
+    private final Label cascadeDeadBandLabel;
+    private final TextBox cascadeDeadBandTextBox;
+    private final Label cascadeRampLabel;
+    private final TextBox cascadeRampTextBox;
+    private final Label openInterestLabel;
+    private final Label openInterestValue;
+    private final Label openInterestNetLabel;
+    private final Label openInterestNetValue;
     private final Button applyButton;
     private final Button applyAllButton;
     private final Button resetVolumeButton;
@@ -168,6 +193,18 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         wallCapTextBox = new TextBox();
         wallCapTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 6));
 
+        cascadeEnabledCheckBox = new CheckBox(Texts.CASCADE_ENABLED.getString());
+        cascadeCoverLabel = rightLabel(Texts.CASCADE_COVER);
+        cascadeCoverTextBox = numberBox();
+        cascadeDeadBandLabel = rightLabel(Texts.CASCADE_DEAD_BAND);
+        cascadeDeadBandTextBox = numberBox();
+        cascadeRampLabel = rightLabel(Texts.CASCADE_RAMP);
+        cascadeRampTextBox = numberBox();
+        openInterestLabel = rightLabel(Texts.OPEN_INTEREST);
+        openInterestValue = new Label("-");
+        openInterestNetLabel = rightLabel(Texts.OPEN_INTEREST_NET);
+        openInterestNetValue = new Label("-");
+
         applyButton = new Button(Texts.APPLY.getString(), this::onApply);
         resetVolumeButton = new Button(Texts.RESET_VOLUME.getString(), this::onResetVolume);
         // Apply-to-all never resets the volume (resetVolume = false)
@@ -189,6 +226,12 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         setSettingTooltip(Texts.WALL_DEAD_ZONE_TOOLTIP, wallDeadZoneLabel, wallDeadZoneTextBox);
         setSettingTooltip(Texts.WALL_STRENGTH_TOOLTIP, wallStrengthLabel, wallStrengthTextBox);
         setSettingTooltip(Texts.WALL_CAP_TOOLTIP, wallCapLabel, wallCapTextBox);
+        setSettingTooltip(Texts.CASCADE_ENABLED_TOOLTIP, cascadeEnabledCheckBox);
+        setSettingTooltip(Texts.CASCADE_COVER_TOOLTIP, cascadeCoverLabel, cascadeCoverTextBox);
+        setSettingTooltip(Texts.CASCADE_DEAD_BAND_TOOLTIP, cascadeDeadBandLabel, cascadeDeadBandTextBox);
+        setSettingTooltip(Texts.CASCADE_RAMP_TOOLTIP, cascadeRampLabel, cascadeRampTextBox);
+        setSettingTooltip(Texts.OPEN_INTEREST_TOOLTIP, openInterestLabel, openInterestValue);
+        setSettingTooltip(Texts.OPEN_INTEREST_NET_TOOLTIP, openInterestNetLabel, openInterestNetValue);
 
         addChild(volumeScaleLabel);
         addChild(volumeScaleTextBox);
@@ -218,14 +261,56 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         addChild(wallStrengthTextBox);
         addChild(wallCapLabel);
         addChild(wallCapTextBox);
+        addChild(cascadeEnabledCheckBox);
+        addChild(cascadeCoverLabel);
+        addChild(cascadeCoverTextBox);
+        addChild(cascadeDeadBandLabel);
+        addChild(cascadeDeadBandTextBox);
+        addChild(cascadeRampLabel);
+        addChild(cascadeRampTextBox);
+        addChild(openInterestLabel);
+        addChild(openInterestValue);
+        addChild(openInterestNetLabel);
+        addChild(openInterestNetValue);
         addChild(applyButton);
         addChild(applyAllButton);
         addChild(resetVolumeButton);
         if (defaultsButton != null) addChild(defaultsButton);
 
-        // 14 label+field rows, 1 button row with Apply + Apply-to-all + Reset side by side,
-        // and the Defaults button in its own row
-        setHeight((defaultsButton != null ? 16 : 15) * (defaultElementHeight + spacing) + padding);
+        // 20 label+field rows (SM-437: 4 cascade settings + 2 open interest rows), 1 button row with Apply +
+        // Apply-to-all + Reset side by side, and the Defaults button in its own row
+        setHeight((defaultsButton != null ? 22 : 21) * (defaultElementHeight + spacing) + padding);
+    }
+
+    private static Label rightLabel(Component text) {
+        Label label = new Label(text.getString());
+        label.setAlignment(Alignment.RIGHT);
+        return label;
+    }
+
+    private static TextBox numberBox() {
+        TextBox box = new TextBox();
+        box.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 6));
+        return box;
+    }
+
+    /** SM-437: shows the open interest of the active market from the last stream data ("-" if none yet). */
+    private void showOpenInterest() {
+        ItemID active = getActiveMarket();
+        var d = active == null ? null : marketDistributions.get(active.getShort());
+        if (d == null) {
+            openInterestValue.setText("-");
+            openInterestNetValue.setText("-");
+            return;
+        }
+        openInterestValue.setText(groupThousands(d.openInterestLong()) + " / " + groupThousands(d.openInterestShort()));
+        double net = d.openInterestLong() - d.openInterestShort();
+        openInterestNetValue.setText((net > 0 ? "+" : "") + groupThousands(net));
+    }
+
+    /** @return the value rounded to whole items, thousands separated by an apostrophe (3'200'000) */
+    private static String groupThousands(double v) {
+        return String.format(java.util.Locale.ROOT, "%,.0f", v).replace(',', '\'');
     }
 
     @Override
@@ -258,6 +343,7 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         for (var entry : data.entries()) {
             marketDistributions.put(entry.itemId(), entry);
         }
+        showOpenInterest();
     }
 
     @Override
@@ -312,6 +398,10 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         wallDeadZoneTextBox.setText(s.wallDeadZone(), 6);
         wallStrengthTextBox.setText(s.wallStrength(), 6);
         wallCapTextBox.setText(s.wallCap(), 6);
+        cascadeEnabledCheckBox.setChecked(s.cascadeEnabled());
+        cascadeCoverTextBox.setText(s.cascadeCoverPercent(), 6);
+        cascadeDeadBandTextBox.setText(s.cascadeDeadBandPercent(), 6);
+        cascadeRampTextBox.setText(s.cascadeRampPercent(), 6);
     }
 
     @Override
@@ -319,6 +409,7 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         if (marketID != null && allSettings.containsKey(marketID)) {
             populateSettingsFromMarket(marketID);
         }
+        showOpenInterest();
     }
 
     @Override
@@ -349,7 +440,11 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
                 (float) wallPeriodTextBox.getDouble(),
                 (float) wallDeadZoneTextBox.getDouble(),
                 (float) wallStrengthTextBox.getDouble(),
-                (float) wallCapTextBox.getDouble()
+                (float) wallCapTextBox.getDouble(),
+                cascadeEnabledCheckBox.isChecked(),
+                (float) cascadeCoverTextBox.getDouble(),
+                (float) cascadeDeadBandTextBox.getDouble(),
+                (float) cascadeRampTextBox.getDouble()
         );
     }
 
@@ -432,6 +527,29 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         wallCapTextBox.setBounds(wallCapLabel.getRight() + spacing, y, fieldW, eh);
 
         y = wallCapTextBox.getBottom() + spacing;
+        cascadeEnabledCheckBox.setBounds(padding, y, w - 2 * padding, eh);
+
+        y = cascadeEnabledCheckBox.getBottom() + spacing;
+        cascadeCoverLabel.setBounds(padding, y, labelW, eh);
+        cascadeCoverTextBox.setBounds(cascadeCoverLabel.getRight() + spacing, y, fieldW, eh);
+
+        y = cascadeCoverTextBox.getBottom() + spacing;
+        cascadeDeadBandLabel.setBounds(padding, y, labelW, eh);
+        cascadeDeadBandTextBox.setBounds(cascadeDeadBandLabel.getRight() + spacing, y, fieldW, eh);
+
+        y = cascadeDeadBandTextBox.getBottom() + spacing;
+        cascadeRampLabel.setBounds(padding, y, labelW, eh);
+        cascadeRampTextBox.setBounds(cascadeRampLabel.getRight() + spacing, y, fieldW, eh);
+
+        y = cascadeRampTextBox.getBottom() + spacing;
+        openInterestLabel.setBounds(padding, y, labelW, eh);
+        openInterestValue.setBounds(openInterestLabel.getRight() + spacing, y, fieldW, eh);
+
+        y = openInterestValue.getBottom() + spacing;
+        openInterestNetLabel.setBounds(padding, y, labelW, eh);
+        openInterestNetValue.setBounds(openInterestNetLabel.getRight() + spacing, y, fieldW, eh);
+
+        y = openInterestNetValue.getBottom() + spacing;
         int buttonW = (w - 2 * padding - 2 * spacing) / 3;
         applyButton.setBounds(padding, y, buttonW, eh);
         applyAllButton.setBounds(applyButton.getRight() + spacing, y, buttonW, eh);

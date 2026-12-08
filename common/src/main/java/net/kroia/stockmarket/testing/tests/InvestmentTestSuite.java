@@ -12,6 +12,10 @@ import net.kroia.stockmarket.investment.InvestmentAccount;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.investment.InvestmentManager.TransferKind;
+import net.kroia.stockmarket.investment.InvestmentMath;
+import net.kroia.stockmarket.investment.InvestmentSnapshot;
+import net.kroia.stockmarket.stockmarket.market.ServerMarket;
+import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
 import net.kroia.testkit.TestCategory;
@@ -62,6 +66,13 @@ public class InvestmentTestSuite extends TestSuite
         addTest("liquidation_cross_emptyBook_closedAtLastPrice", this::test_liquidationCrossEmptyBook);
         addTest("marginCall_oncePerCrossing", this::test_marginCall);
         addTest("closeInvestmentAccount_paysOut", this::test_closeAccount);
+        // SM-434: resting orders
+        addTest("limitEntry_reservesMargin_fills", () -> scratch(this::test_limitEntry));
+        addTest("takeProfit_fills_trimmedAfterPartialClose", () -> scratch(this::test_takeProfit));
+        addTest("stopLoss_rangeChecked_triggersClose", () -> scratch(this::test_stopLoss));
+        addTest("closeOnly_onlyReducingOrders", () -> scratch(this::test_closeOnly));
+        addTest("maintenance_restingOrdersPlacedAgain", () -> scratch(this::test_maintenance));
+        addTest("restart_restingOrdersPlacedAgain_crashBeforeSave", () -> scratch(this::test_restart));
     }
 
     @Override
@@ -325,6 +336,217 @@ public class InvestmentTestSuite extends TestSuite
         long expected = BANK_MONEY + profit;
         if (bank(nr) != expected) return fail("bank " + bank(nr) + " expected " + expected);
         return pass("closeInvestmentAccount closes at the last price and pays everything into the bank");
+    }
+
+    // ── SM-434: resting orders ───────────────────────────────────────────────
+
+    /** Test body on scratch accounts; the accounts it lists are dropped afterwards so their orders leave the book. */
+    private interface Scratch { TestResult run(List<Integer> accounts) throws Exception; }
+
+    private TestResult scratch(Scratch body)
+    {
+        List<Integer> accounts = new java.util.ArrayList<>();
+        try {
+            return body.run(accounts);
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            for (int nr : accounts) manager.test_removeAccount(nr);
+        }
+    }
+
+    /** Investment orders in the book or its input buffers. */
+    private List<Order> bookCopies()
+    {
+        List<Order> list = new java.util.ArrayList<>(market.getLimitOrders());
+        list.addAll(((ServerMarket) market).getIncomingOrders());
+        return list.stream().filter(Order::isInvestmentOrder).toList();
+    }
+
+    /** A bot market order (the other side of a fill). */
+    private void botOrder(long volume)
+    {
+        market.putOrder(new Order(item, Order.Type.MARKET, volume, 0, 0));
+    }
+
+    private InvestmentSnapshot.Item snap(int nr)
+    {
+        return manager.snapshot(nr).items().stream().filter(i -> i.itemID().equals(item)).findFirst().orElse(null);
+    }
+
+    private TestResult test_limitEntry(List<Integer> accounts)
+    {
+        resetMarket(false, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        long vol = 10L * scale;
+        if (manager.placeLimitOrder(nr, item, vol, 9500, false, 2, null) != Result.SUCCESS) return fail("entry refused");
+        long reserve = InvestmentMath.entryReserve(vol, 9500, 2, scale);
+        if (manager.snapshot(nr).crossAvailable() != 100_000 - reserve) return fail("reserve not held: available " + manager.snapshot(nr).crossAvailable());
+        if (manager.placeLimitOrder(nr, item, -scale, 10500, false, 2, null) != Result.WRONG_DIRECTION) return fail("entry against the pending entry allowed");
+        if (manager.placeLimitOrder(nr, item, 20L * scale, 9000, false, 2, null) != Result.NOT_ENOUGH_MONEY) return fail("reserve beyond the free money allowed");
+        if (manager.placeLimitOrder(nr, item, scale, 9000, true, 2, null) != Result.SETTINGS_LOCKED) return fail("mode changed while an entry rests");
+        step(1);
+        if (bookCopies().size() != 1) return fail("expected one copy in the book, got " + bookCopies().size());
+        botOrder(-vol);
+        step(1);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size != vol) return fail("entry not filled, size=" + s.size);
+        if (s.entryValue != InvestmentMath.marketValue(vol, 9500, scale)) return fail("entry value " + s.entryValue);
+        if (!s.orders.isEmpty() || !bookCopies().isEmpty()) return fail("filled entry still listed");
+        InvestmentSnapshot snap = manager.snapshot(nr);
+        long required = InvestmentMath.requiredMargin(s.entryValue, 2);
+        if (snap.crossRequired() != required || snap.crossAvailable() != InvestmentMath.available(100_000, 100_000 + snap.crossUnrealized(), required))
+            return fail("reserve not turned into the position's margin: required " + snap.crossRequired());
+        return pass("a limit entry reserves its margin, refuses the other direction and opens the position when filled");
+    }
+
+    private TestResult test_takeProfit(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 6L * scale, false, 1, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size != 6L * scale) return fail("position not opened, size=" + s.size);
+        resetMarket(false, PRICE);
+        if (manager.placeTakeProfit(nr, item, 2L * scale, 10500, null) != Result.SUCCESS) return fail("take profit 1 refused");
+        if (manager.placeTakeProfit(nr, item, 4L * scale, 11000, null) != Result.SUCCESS) return fail("take profit 2 refused");
+        if (manager.placeTakeProfit(nr, item, 1, 12000, null) != Result.EXCEEDS_POSITION) return fail("take profits beyond the position allowed");
+        if (manager.placeLimitOrder(nr, item, -scale, 10500, false, 1, null) != Result.WRONG_DIRECTION) return fail("entry against the position allowed");
+        step(1);
+        long realizedBefore = s.realizedProfit;
+        botOrder(2L * scale); // lifts the lowest ask: take profit 1
+        step(1);
+        if (s.size != 4L * scale) return fail("take profit 1 not filled, size=" + s.size);
+        if (s.realizedProfit <= realizedBefore) return fail("take profit realized no profit");
+        if (s.orders.size() != 1 || s.orders.get(0).volume != -4L * scale) return fail("expected take profit 2 left");
+        // Partial close by hand: the take profits shrink to what is left of the position.
+        resetMarket(true, PRICE); // also drops the book copy: placed again by the engine step
+        if (manager.placeMarketOrder(nr, item, -scale, false, 1, null) != Result.SUCCESS) return fail("partial close refused");
+        if (s.orders.get(0).volume != -3L * scale) return fail("take profit not trimmed at once: " + s.orders.get(0).volume);
+        step(2);
+        if (s.size != 3L * scale) return fail("partial close not filled, size=" + s.size);
+        List<Order> copies = bookCopies();
+        if (copies.size() != 1 || copies.get(0).getRemainingVolume() != -3L * scale) return fail("book copy not the trimmed order: " + copies);
+        if (manager.closePosition(nr, item, null) != Result.SUCCESS) return fail("close refused");
+        step(2);
+        if (s.size != 0) return fail("not flat, size=" + s.size);
+        if (!s.orders.isEmpty() || !bookCopies().isEmpty()) return fail("flat position kept orders");
+        return pass("take profits fill, never exceed the position, shrink with a partial close and vanish when flat");
+    }
+
+    private TestResult test_stopLoss(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, null);
+        manager.placeMarketOrder(nr, item, scale, true, 2, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position opened");
+        long price = market.getCurrentMarketPrice();
+        long liq = snap(nr).liquidationPrice();
+        if (liq <= 0 || liq >= price) return fail("liquidation price " + liq + " not below " + price);
+        if (manager.setStopLoss(nr, item, price + 100) != Result.INVALID_PRICE) return fail("stop above the price allowed");
+        if (manager.setStopLoss(nr, item, liq) != Result.INVALID_PRICE) return fail("stop at the liquidation price allowed");
+        if (manager.setStopLoss(nr, item, liq - 1) != Result.INVALID_PRICE) return fail("stop beyond the liquidation price allowed");
+        if (manager.setStopLoss(nr, item, price - 500) != Result.SUCCESS) return fail("valid stop refused");
+        if (manager.setStopLoss(nr, item, 0) != Result.SUCCESS || s.stopLoss != 0) return fail("stop not removed");
+        manager.setStopLoss(nr, item, price - 500);
+        market.test_setCurrentMarketPrice(price - 300);
+        manager.tick();
+        if (s.pendingOrder != null) return fail("triggered above the stop");
+        market.test_setCurrentMarketPrice(price - 600);
+        manager.tick();
+        if (s.pendingOrder == null) return fail("stop not triggered at " + (price - 600));
+        step(3);
+        if (s.size != 0 || s.stopLoss != 0) return fail("stop did not close: size=" + s.size + " stop=" + s.stopLoss);
+        return pass("a stop loss lies between liquidation and price and closes the position when reached");
+    }
+
+    private TestResult test_closeOnly(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size != 2L * scale) return fail("position not opened, size=" + s.size);
+        if (manager.placeLimitOrder(nr, item, scale, 9000, false, 1, null) != Result.SUCCESS) return fail("entry refused");
+        var settings = ((ServerMarket) market).getSettings();
+        boolean before = settings.virtualOrderbookEnabled;
+        settings.virtualOrderbookEnabled = false;
+        try {
+            if (manager.placeLimitOrder(nr, item, scale, 9000, false, 1, null) != Result.NOT_ALLOWED) return fail("entry on a close-only market");
+            if (manager.placeMarketOrder(nr, item, scale, false, 1, null) != Result.NOT_ALLOWED) return fail("enlarging on a close-only market");
+            manager.tick();
+            if (s.orders.stream().anyMatch(r -> !r.takeProfit)) return fail("resting entry kept on a close-only market");
+            if (manager.placeTakeProfit(nr, item, scale, 11000, null) != Result.SUCCESS) return fail("take profit refused");
+            if (manager.placeMarketOrder(nr, item, -10L * scale, false, 1, null) != Result.SUCCESS) return fail("reducing refused");
+        } finally {
+            settings.virtualOrderbookEnabled = before;
+        }
+        return pass("a close-only market takes only reducing orders and drops resting entries");
+    }
+
+    private TestResult test_maintenance(List<Integer> accounts)
+    {
+        resetMarket(false, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        if (manager.placeLimitOrder(nr, item, 2L * scale, 9500, false, 1, null) != Result.SUCCESS) return fail("entry refused");
+        step(1);
+        if (bookCopies().size() != 1) return fail("copy not in the book");
+        long available = manager.snapshot(nr).crossAvailable();
+        try {
+            market.setMaintenance(true);
+            step(2);
+            if (!bookCopies().isEmpty()) return fail("copy survived maintenance");
+            InvestmentAccount.ItemState s = state(nr);
+            if (s.orders.size() != 1 || s.orders.get(0).volume != 2L * scale) return fail("resting order lost in maintenance");
+            if (manager.snapshot(nr).crossAvailable() != available) return fail("reserve released in maintenance");
+            if (manager.placeLimitOrder(nr, item, scale, 9000, false, 1, null) != Result.MARKET_CLOSED) return fail("new order in maintenance");
+        } finally {
+            market.setMaintenance(false);
+        }
+        step(3);
+        List<Order> copies = bookCopies();
+        if (copies.size() != 1 || copies.get(0).getRemainingVolume() != 2L * scale || copies.get(0).getStartPrice() != 9500)
+            return fail("expected the order back once, got " + copies);
+        return pass("maintenance takes the copy out; the order is placed again when the market reopens");
+    }
+
+    private TestResult test_restart(List<Integer> accounts)
+    {
+        resetMarket(false, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        long vol = 4L * scale;
+        if (manager.placeLimitOrder(nr, item, vol, 9500, false, 1, null) != Result.SUCCESS) return fail("entry refused");
+        if (manager.placeLimitOrder(nr, item, scale, 9400, false, 1, null) != Result.SUCCESS) return fail("entry 2 refused");
+        manager.cancelOrder(nr, item, state(nr).orders.get(1).id);
+        step(1);
+        if (!manager.save()) return fail("save failed");
+        // Restart: the book forgets the copies, the manager places them again.
+        if (!manager.test_reload()) return fail("load failed");
+        if (state(nr).orders.size() != 1 || state(nr).orders.get(0).book != null) return fail("resting order not loaded");
+        step(2);
+        if (bookCopies().size() != 1 || bookCopies().get(0).getRemainingVolume() != vol) return fail("not placed again after the restart: " + bookCopies());
+        // Crash between a fill and the save: the investment file is the truth, the lost fill never happened.
+        botOrder(-scale);
+        step(1);
+        if (state(nr).size != scale || state(nr).orders.get(0).volume != vol - scale) return fail("partial fill not booked");
+        if (!manager.test_reload()) return fail("load failed");
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size != 0 || s.orders.size() != 1 || s.orders.get(0).volume != vol) return fail("state not the saved one");
+        step(2);
+        List<Order> copies = bookCopies();
+        if (copies.size() != 1 || copies.get(0).getRemainingVolume() != vol) return fail("expected one full copy after the crash, got " + copies);
+        return pass("resting orders come back after a restart, from the saved state also after a crash");
     }
 
     /** Small helpers over the pure math, so the tests read like the design. */

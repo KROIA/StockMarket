@@ -44,6 +44,9 @@ import java.util.*;
  * Callers (requests) check the sender's membership with {@link #checkAccess} first; the operations themselves check
  * the feature switch, the locks and the market rules. Persistence: one NBT file in {@code data/StockMarket/Investments},
  * saved {@value #SAVE_DELAY_MS} ms after a change and at once after every bank ↔ main balance transfer.
+ * <p>
+ * SM-434: also holds the resting limit entries, take profits and stop losses. Its list is the source of truth; the
+ * orders in the book are copies that the engine step places again after a restart or maintenance (design 2.3).
  */
 public final class InvestmentManager implements IInvestmentFillListener
 {
@@ -52,7 +55,15 @@ public final class InvestmentManager implements IInvestmentFillListener
     {
         SUCCESS, DISABLED, NO_ACCOUNT, NO_PERMISSION, BANK_LOCKED, ACCOUNT_LOCKED, ITEM_LOCKED, NO_MARKET,
         MARKET_CLOSED, NOT_ALLOWED, INVALID_AMOUNT, NOT_ENOUGH_MONEY, LEVERAGE_NOT_ALLOWED, SETTINGS_LOCKED,
-        ORDER_PENDING, LIQUIDATING, ORDER_TOO_LARGE, TRADING_TOO_FAST, BANK_FAILED, NO_POSITION
+        ORDER_PENDING, LIQUIDATING, ORDER_TOO_LARGE, TRADING_TOO_FAST, BANK_FAILED, NO_POSITION,
+        /** SM-434: against the position (only take profits reduce) or against the pending entries of a flat item. */
+        WRONG_DIRECTION,
+        /** SM-434: the take profits together would be larger than the position. */
+        EXCEEDS_POSITION,
+        /** SM-434: no resting order with that number. */
+        NO_ORDER,
+        /** SM-434: limit price ≤ 0, or a stop loss not between the liquidation price and the current price. */
+        INVALID_PRICE
     }
 
     /** Direction of a money transfer. */
@@ -197,10 +208,19 @@ public final class InvestmentManager implements IInvestmentFillListener
         return s.size == 0 ? 0 : InvestmentMath.mulDiv(s.entryValue, scale(), Math.abs(s.size));
     }
 
+    /** SM-434: margin reserved by the item's resting limit entries (take profits reserve nothing). */
+    private long reserve(InvestmentAccount.ItemState s)
+    {
+        long sum = 0;
+        for (InvestmentAccount.RestingOrder r : s.orders)
+            if (!r.takeProfit) sum += InvestmentMath.entryReserve(r.volume, r.price, s.leverage, scale());
+        return sum;
+    }
+
     private Pool isolatedPool(ItemID id, InvestmentAccount.ItemState s)
     {
         return new Pool(s.isolatedBalance, InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale()),
-                InvestmentMath.requiredMargin(s.entryValue, s.leverage));
+                InvestmentMath.requiredMargin(s.entryValue, s.leverage) + reserve(s));
     }
 
     private Pool crossPool(InvestmentAccount a)
@@ -209,11 +229,26 @@ public final class InvestmentManager implements IInvestmentFillListener
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
         {
             InvestmentAccount.ItemState s = e.getValue();
-            if (s.isolated || s.size == 0) continue;
+            if (s.isolated) continue;
+            required += reserve(s);
+            if (s.size == 0) continue;
             unrealized += InvestmentMath.unrealized(s.size, s.entryValue, priceOf(e.getKey(), s), scale());
             required += InvestmentMath.requiredMargin(s.entryValue, s.leverage);
         }
         return new Pool(a.mainBalance, unrealized, required);
+    }
+
+    /**
+     * SM-434: liquidation price of a position; for a cross position at the current prices of the other cross
+     * positions (design section 3.3).
+     */
+    private long liquidationPriceOf(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s)
+    {
+        if (s.isolated)
+            return InvestmentMath.liquidationPrice(s.size, s.entryValue, s.isolatedBalance, liquidationThreshold(), scale());
+        long own = InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
+        return InvestmentMath.liquidationPrice(s.size, s.entryValue, a.mainBalance, crossPool(a).unrealized() - own,
+                liquidationThreshold(), scale());
     }
 
     private Pool poolOf(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s)
@@ -291,7 +326,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 if (a == null || itemID == null) return a == null ? Result.NOT_ENOUGH_MONEY : Result.NO_MARKET;
                 InvestmentAccount.ItemState s = a.items.get(itemID);
                 if (s != null && s.locked) return Result.ITEM_LOCKED;
-                if (s != null && !s.isolated && (s.size != 0 || s.pendingOrder != null)) return Result.SETTINGS_LOCKED;
+                if (s != null && !s.isolated && (s.size != 0 || s.pendingOrder != null || !s.orders.isEmpty())) return Result.SETTINGS_LOCKED;
                 if (amount > crossPool(a).available()) return Result.NOT_ENOUGH_MONEY;
                 s = a.getOrCreate(itemID, settings().getLeverages()[0]);
                 s.isolated = true;
@@ -373,13 +408,16 @@ public final class InvestmentManager implements IInvestmentFillListener
 
         long size = s == null ? 0 : s.size;
         long price = m.getCurrentMarketPrice();
-        if (size != 0 && Long.signum(volume) != Long.signum(size))
+        boolean reducing = size != 0 && Long.signum(volume) != Long.signum(size);
+        if (reducing)
             volume = Long.signum(volume) * Math.min(Math.abs(volume), Math.abs(size)); // reduce only, no flip
         else
         {
             if (!isTradable(m)) return Result.NOT_ALLOWED;
             if (Arrays.stream(settings().getLeverages()).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
-            if (s != null && size != 0 && (s.isolated != isolated || s.leverage != leverage)) return Result.SETTINGS_LOCKED;
+            if (s != null && size == 0 && hasEntryAgainst(s, volume, null)) return Result.WRONG_DIRECTION;
+            if (s != null && (size != 0 || !s.orders.isEmpty()) && (s.isolated != isolated || s.leverage != leverage))
+                return Result.SETTINGS_LOCKED;
             if (s == null) s = a.getOrCreate(itemID, leverage);
             if (size == 0 && (s.isolated != isolated || s.leverage != leverage))
             {
@@ -403,7 +441,21 @@ public final class InvestmentManager implements IInvestmentFillListener
 
         Order order = Order.createInvestmentOrder(itemID, Order.Type.MARKET, volume, price, System.currentTimeMillis(), accountNr);
         m.setInvestmentFillListener(this);
-        Result placed = switch (m.placeInvestmentOrder(order, player, player == null))
+        Result placed = toResult(m.placeInvestmentOrder(order, player, player == null));
+        if (placed == Result.SUCCESS)
+        {
+            s.pendingOrder = order;
+            // SM-434 reduce-only: the take profits may cover only what this close leaves of the position
+            if (reducing) trimTakeProfits(itemID, s, Math.abs(size) - Math.abs(volume));
+            changed(a);
+        }
+        else if (s.isEmpty()) a.items.remove(itemID);
+        return placed;
+    }
+
+    private static Result toResult(ServerMarket.InvestmentPlacement placement)
+    {
+        return switch (placement)
         {
             case PLACED -> Result.SUCCESS;
             case MARKET_CLOSED -> Result.MARKET_CLOSED;
@@ -411,13 +463,336 @@ public final class InvestmentManager implements IInvestmentFillListener
             case TRADING_TOO_FAST -> Result.TRADING_TOO_FAST;
             case REJECTED -> Result.NOT_ALLOWED;
         };
-        if (placed == Result.SUCCESS)
+    }
+
+    // ── Resting orders: limit entries, take profits, stop loss (SM-434) ──────
+
+    /** @return true if a limit entry of the item (other than {@code except}) points against {@code volume} */
+    private static boolean hasEntryAgainst(InvestmentAccount.ItemState s, long volume, @Nullable InvestmentAccount.RestingOrder except)
+    {
+        for (InvestmentAccount.RestingOrder r : s.orders)
+            if (r != except && !r.takeProfit && Long.signum(r.volume) != Long.signum(volume)) return true;
+        return false;
+    }
+
+    private static @Nullable InvestmentAccount.RestingOrder findOrder(InvestmentAccount.ItemState s, long orderId)
+    {
+        for (InvestmentAccount.RestingOrder r : s.orders)
+            if (r.id == orderId) return r;
+        return null;
+    }
+
+    /**
+     * Places a resting limit entry (design section 4.1): opens or enlarges a position when filled and reserves
+     * volume × limit price ÷ leverage of the pool until then. Not against the position (that is a take profit), and
+     * on a flat item all entries point the same way. Refused on a close-only market. The margin mode and leverage
+     * are set and fixed like for a market order.
+     *
+     * @param volume   raw signed volume (+ buy / long, − sell / short)
+     * @param price    raw limit price, &gt; 0
+     * @param isolated margin mode
+     * @param leverage leverage, one of the allowed values
+     * @param player   the player (trade cooldown and max order volume apply); null = system, no limits
+     */
+    public Result placeLimitOrder(int accountNr, ItemID itemID, long volume, long price, boolean isolated, int leverage, @Nullable UUID player)
+    {
+        return placeResting(accountNr, itemID, null, false, volume, price, isolated, leverage, player);
+    }
+
+    /**
+     * Places a take profit (design sections 4.1, 4.3): a reduce-only limit order against the position. All take
+     * profits of the position together are at most its size. Allowed on a close-only market.
+     *
+     * @param amount raw volume to close, &gt; 0 (the direction follows from the position)
+     * @param price  raw limit price, &gt; 0
+     * @param player the player (trade cooldown and max order volume apply); null = system, no limits
+     */
+    public Result placeTakeProfit(int accountNr, ItemID itemID, long amount, long price, @Nullable UUID player)
+    {
+        return placeResting(accountNr, itemID, null, true, -Math.abs(amount), price, false, 0, player);
+    }
+
+    /**
+     * Changes the price and amount of a resting order (limit entry or take profit, e.g. a line dragged in the chart).
+     * Checked like a new order of the same kind and direction; on failure the order stays as it was.
+     *
+     * @param orderId the order's number ({@link InvestmentAccount.RestingOrder#id})
+     * @param amount  new raw volume, &gt; 0 (the direction stays)
+     * @param price   new raw limit price, &gt; 0
+     */
+    public Result changeOrder(int accountNr, ItemID itemID, long orderId, long amount, long price, @Nullable UUID player)
+    {
+        InvestmentAccount a = accounts.get(accountNr);
+        InvestmentAccount.ItemState s = a == null ? null : a.items.get(itemID);
+        InvestmentAccount.RestingOrder r = s == null ? null : findOrder(s, orderId);
+        if (r == null) return Result.NO_ORDER;
+        return placeResting(accountNr, itemID, r, r.takeProfit, Long.signum(r.volume) * Math.abs(amount), price,
+                s.isolated, s.leverage, player);
+    }
+
+    /**
+     * Shared checks and placement of limit entries and take profits.
+     *
+     * @param old the order being changed, or null for a new one
+     */
+    private Result placeResting(int accountNr, ItemID itemID, @Nullable InvestmentAccount.RestingOrder old, boolean takeProfit,
+                                long volume, long price, boolean isolated, int leverage, @Nullable UUID player)
+    {
+        if (!isEnabled()) return Result.DISABLED;
+        if (volume == 0) return Result.INVALID_AMOUNT;
+        if (price <= 0) return Result.INVALID_PRICE;
+        InvestmentAccount a = accounts.get(accountNr);
+        Result lock = checkLocks(accountNr, a);
+        if (lock != Result.SUCCESS) return lock;
+        ServerMarket m = market(itemID);
+        if (m == null) return Result.NO_MARKET;
+        if (a == null) return takeProfit ? Result.NO_POSITION : Result.NOT_ENOUGH_MONEY;
+        InvestmentAccount.ItemState s = a.items.get(itemID);
+        if (s != null)
+        {
+            if (s.locked) return Result.ITEM_LOCKED;
+            if (s.liquidating) return Result.LIQUIDATING;
+        }
+        if (m.getTradingState() != MarketSettings.TradingState.OPEN) return Result.MARKET_CLOSED;
+        long size = s == null ? 0 : s.size;
+        if (takeProfit)
+        {
+            if (size == 0) return Result.NO_POSITION;
+            volume = -Long.signum(size) * Math.abs(volume);
+            long total = Math.abs(volume);
+            for (InvestmentAccount.RestingOrder r : s.orders)
+                if (r != old && r.takeProfit) total += Math.abs(r.volume);
+            if (total > Math.abs(size)) return Result.EXCEEDS_POSITION;
+        }
+        else
+        {
+            if (size != 0 && Long.signum(volume) != Long.signum(size)) return Result.WRONG_DIRECTION;
+            if (s != null && size == 0 && hasEntryAgainst(s, volume, old)) return Result.WRONG_DIRECTION;
+            if (!isTradable(m)) return Result.NOT_ALLOWED;
+            if (Arrays.stream(settings().getLeverages()).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
+            boolean fixed = s != null && (size != 0 || s.pendingOrder != null || s.orders.stream().anyMatch(r -> r != old));
+            if (fixed && (s.isolated != isolated || s.leverage != leverage)) return Result.SETTINGS_LOCKED;
+            if (s == null) s = a.getOrCreate(itemID, leverage);
+            if (s.isolated != isolated || s.leverage != leverage)
+            {
+                if (s.isolated && !isolated)
+                {
+                    a.mainBalance += s.isolatedBalance;
+                    s.isolatedBalance = 0;
+                }
+                s.isolated = isolated;
+                s.leverage = leverage;
+                changed(a);
+            }
+            long freed = old == null ? 0 : InvestmentMath.entryReserve(old.volume, old.price, s.leverage, scale());
+            if (InvestmentMath.entryReserve(volume, price, s.leverage, scale()) > poolOf(a, itemID, s).available() + freed)
+            {
+                if (s.isEmpty()) a.items.remove(itemID);
+                return Result.NOT_ENOUGH_MONEY;
+            }
+        }
+
+        Order order = Order.createInvestmentOrder(itemID, Order.Type.LIMIT, volume, price, System.currentTimeMillis(), accountNr);
+        m.setInvestmentFillListener(this);
+        Result placed = toResult(m.placeInvestmentOrder(order, player, player == null));
+        if (placed != Result.SUCCESS)
+        {
+            if (s.isEmpty()) a.items.remove(itemID);
+            return placed;
+        }
+        if (old != null)
+        {
+            removeCopy(m, old);
+            old.price = price;
+            old.volume = volume;
+            old.book = order;
+        }
+        else
+        {
+            InvestmentAccount.RestingOrder r = new InvestmentAccount.RestingOrder(++a.lastOrderId, takeProfit, price, volume);
+            r.book = order;
+            s.orders.add(r);
+        }
+        changed(a);
+        return Result.SUCCESS;
+    }
+
+    /** Cancels a resting limit entry or take profit; an entry's reserve is released. Allowed while the market is closed. */
+    public Result cancelOrder(int accountNr, ItemID itemID, long orderId)
+    {
+        InvestmentAccount a = accounts.get(accountNr);
+        Result lock = checkLocks(accountNr, a);
+        if (lock != Result.SUCCESS) return lock;
+        InvestmentAccount.ItemState s = a == null ? null : a.items.get(itemID);
+        InvestmentAccount.RestingOrder r = s == null ? null : findOrder(s, orderId);
+        if (r == null) return Result.NO_ORDER;
+        if (s.locked) return Result.ITEM_LOCKED;
+        removeCopy(market(itemID), r);
+        s.orders.remove(r);
+        if (s.isEmpty()) a.items.remove(itemID);
+        changed(a);
+        return Result.SUCCESS;
+    }
+
+    /**
+     * Sets or removes the stop loss of a position (design section 4.1). The trigger must lie strictly between the
+     * liquidation price and the current price; when the price reaches it, the engine closes the whole position with a
+     * market order. Cleared when the position is flat.
+     *
+     * @param price raw trigger price; 0 = off
+     */
+    public Result setStopLoss(int accountNr, ItemID itemID, long price)
+    {
+        if (price < 0) return Result.INVALID_PRICE;
+        InvestmentAccount a = accounts.get(accountNr);
+        Result lock = checkLocks(accountNr, a);
+        if (lock != Result.SUCCESS) return lock;
+        InvestmentAccount.ItemState s = a == null ? null : a.items.get(itemID);
+        if (s == null || s.size == 0) return Result.NO_POSITION;
+        if (s.locked) return Result.ITEM_LOCKED;
+        if (s.liquidating) return Result.LIQUIDATING;
+        if (price != 0)
+        {
+            if (!isEnabled()) return Result.DISABLED;
+            ServerMarket m = market(itemID);
+            if (m == null) return Result.NO_MARKET;
+            if (!InvestmentMath.stopLossValid(s.size, price, liquidationPriceOf(a, itemID, s), m.getCurrentMarketPrice()))
+                return Result.INVALID_PRICE;
+        }
+        s.stopLoss = price;
+        changed(a);
+        return Result.SUCCESS;
+    }
+
+    /** Takes the book copy of a resting order out of the market (book and input buffers). */
+    private static void removeCopy(@Nullable ServerMarket m, InvestmentAccount.RestingOrder r)
+    {
+        if (r.book == null) return;
+        if (m != null)
+        {
+            m.getOrderbook().removeOrder(r.book);
+            removeFromBuffers(m, r.book);
+        }
+        r.book = null;
+    }
+
+    /** Cancels every resting order of an item (liquidation, stop loss, flat position, closing without an order). */
+    private void cancelResting(ItemID id, InvestmentAccount.ItemState s)
+    {
+        if (s.orders.isEmpty()) return;
+        ServerMarket m = market(id);
+        for (InvestmentAccount.RestingOrder r : s.orders) removeCopy(m, r);
+        s.orders.clear();
+    }
+
+    /**
+     * Reduce-only (design section 4.3): cuts the take profits so their total is at most {@code max}; the newest
+     * shrink first. Cut orders lose their book copy at once and are placed again with the new amount by the next
+     * {@link #syncResting} (same tick). A flat position ({@code max} 0) loses all its orders and its stop loss.
+     */
+    private void trimTakeProfits(ItemID id, InvestmentAccount.ItemState s, long max)
+    {
+        if (max <= 0 && s.size == 0)
+        {
+            cancelResting(id, s);
+            s.stopLoss = 0;
+            return;
+        }
+        List<InvestmentAccount.RestingOrder> tps = s.orders.stream().filter(r -> r.takeProfit).toList();
+        long[] trimmed = InvestmentMath.trimToTotal(tps.stream().mapToLong(r -> Math.abs(r.volume)).toArray(), max);
+        ServerMarket m = market(id);
+        for (int i = 0; i < trimmed.length; i++)
+        {
+            InvestmentAccount.RestingOrder r = tps.get(i);
+            if (trimmed[i] == Math.abs(r.volume)) continue;
+            removeCopy(m, r);
+            if (trimmed[i] == 0) s.orders.remove(r);
+            else r.volume = Long.signum(r.volume) * trimmed[i];
+        }
+    }
+
+    /**
+     * Keeps the book copies in line with the resting orders (design section 2.3). A copy that left the book without
+     * being filled (maintenance, restart, a crossed rest the engine cancelled) is placed again with what is left of
+     * it, once the market is open. Entries of a close-only market are dropped and their reserve released.
+     */
+    private void syncResting()
+    {
+        for (InvestmentAccount a : accounts.values())
+            for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+            {
+                InvestmentAccount.ItemState s = e.getValue();
+                if (s.orders.isEmpty()) continue;
+                ServerMarket m = market(e.getKey());
+                if (m == null) continue;
+                for (Iterator<InvestmentAccount.RestingOrder> it = s.orders.iterator(); it.hasNext(); )
+                {
+                    InvestmentAccount.RestingOrder r = it.next();
+                    if (!r.takeProfit && !isTradable(m))
+                    {
+                        removeCopy(m, r);
+                        it.remove();
+                        changed(a);
+                        continue;
+                    }
+                    if (r.book != null)
+                    {
+                        if (isInMarket(m, r.book)) continue;
+                        // The copy left the book: what it did not fill is still open (a late fill report books itself)
+                        r.volume = r.book.getRemainingVolume();
+                        r.book = null;
+                        changed(a);
+                        if (r.volume == 0)
+                        {
+                            it.remove();
+                            continue;
+                        }
+                    }
+                    if (m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
+                    Order order = Order.createInvestmentOrder(e.getKey(), Order.Type.LIMIT, r.volume, r.price,
+                            System.currentTimeMillis(), a.accountNr);
+                    m.setInvestmentFillListener(this);
+                    if (m.placeInvestmentOrder(order, null, true) == ServerMarket.InvestmentPlacement.PLACED)
+                        r.book = order;
+                }
+            }
+    }
+
+    // ponytail: linear scan of the book per resting order and tick; index the copies if books get large
+    private static boolean isInMarket(ServerMarket m, Order order)
+    {
+        return (order.isBuyOrder() ? m.getOrderbook().getBuyLimitOrders() : m.getOrderbook().getSellLimitOrders()).contains(order)
+                || m.getIncomingBuyLimitOrders().contains(order) || m.getIncomingSellLimitOrders().contains(order);
+    }
+
+    /** Closes a position whose stop loss was reached with an engine market order (no volume limit, no cooldown). */
+    private void stopOut(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, ServerMarket m)
+    {
+        cancelResting(id, s);
+        Order order = Order.createInvestmentOrder(id, Order.Type.MARKET, -s.size, m.getCurrentMarketPrice(),
+                System.currentTimeMillis(), a.accountNr);
+        m.setInvestmentFillListener(this);
+        if (m.placeInvestmentOrder(order, null, true) == ServerMarket.InvestmentPlacement.PLACED)
         {
             s.pendingOrder = order;
-            changed(a);
+            backend.LOGGER.info("[Investment] account " + a.accountNr + ": stop loss of " + id + " reached at "
+                    + m.getCurrentMarketPrice() + " (size " + s.size + ")");
         }
-        else if (s.isEmpty()) a.items.remove(itemID);
-        return placed;
+        changed(a);
+    }
+
+    /** Stop losses, after the liquidations (design section 4.4); retried while the position is not flat. */
+    private void checkStopLosses(InvestmentAccount a)
+    {
+        for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+        {
+            InvestmentAccount.ItemState s = e.getValue();
+            if (s.stopLoss == 0 || s.size == 0 || s.liquidating || s.pendingOrder != null) continue;
+            ServerMarket m = market(e.getKey());
+            if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
+            if (InvestmentMath.stopLossTriggered(s.size, s.stopLoss, m.getCurrentMarketPrice()))
+                stopOut(a, e.getKey(), s, m);
+        }
     }
 
     /**
@@ -447,11 +822,24 @@ public final class InvestmentManager implements IInvestmentFillListener
             return;
         }
         InvestmentAccount.ItemState s = a.getOrCreate(order.getItemID(), settings().getLeverages()[0]);
+        long sizeBefore = s.size;
         InvestmentMath.Fill f = InvestmentMath.applyFill(s.size, s.entryValue, filledVolume, money);
         s.size = f.size();
         s.entryValue = f.entryValue();
         s.realizedProfit += f.realized();
         addToPool(a, order.getItemID(), s, f.realized());
+        // SM-434: a resting order follows its copy; a filled one is done
+        for (Iterator<InvestmentAccount.RestingOrder> it = s.orders.iterator(); it.hasNext(); )
+        {
+            InvestmentAccount.RestingOrder r = it.next();
+            if (r.book != order) continue;
+            r.volume = order.getRemainingVolume();
+            if (r.volume == 0) it.remove();
+            break;
+        }
+        // Reduce-only: a shrinking position trims its take profits, a flat one loses all its orders
+        if (Math.abs(s.size) < Math.abs(sizeBefore))
+            trimTakeProfits(order.getItemID(), s, Math.abs(s.size));
         changed(a);
     }
 
@@ -480,6 +868,8 @@ public final class InvestmentManager implements IInvestmentFillListener
     public void closeAtLastPrice(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, String reason)
     {
         cancelPending(id, s);
+        cancelResting(id, s);
+        s.stopLoss = 0;
         if (s.size != 0)
         {
             long realized = InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
@@ -581,7 +971,11 @@ public final class InvestmentManager implements IInvestmentFillListener
                     }
                 }
             for (InvestmentAccount a : new ArrayList<>(accounts.values()))
+            {
                 evaluate(a, changedMarkets);
+                checkStopLosses(a); // SM-434: after the liquidations
+            }
+            syncResting(); // SM-434: (re)place the book copies of the resting orders
         }
         if (dirty && System.currentTimeMillis() - dirtySinceMs >= SAVE_DELAY_MS)
             save();
@@ -681,7 +1075,11 @@ public final class InvestmentManager implements IInvestmentFillListener
             {
                 // Pending player orders of the pool are cancelled first.
                 for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
-                    if (!e.getValue().isolated) cancelPending(e.getKey(), e.getValue());
+                    if (!e.getValue().isolated)
+                    {
+                        cancelPending(e.getKey(), e.getValue());
+                        cancelResting(e.getKey(), e.getValue());
+                    }
                 liquidate(a, worst, a.items.get(worst), market(worst));
             }
             return;
@@ -695,6 +1093,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (!s.liquidating)
         {
             cancelPending(id, s);
+            cancelResting(id, s);
             s.liquidating = true;
             backend.LOGGER.info("[Investment] account " + a.accountNr + ": liquidating " + id + " (size " + s.size + ")");
             notifyMembers(a.accountNr, Component.translatable("message.stockmarket.investment.liquidation",
@@ -759,8 +1158,8 @@ public final class InvestmentManager implements IInvestmentFillListener
             items.add(new InvestmentSnapshot.Item(id, s.isolated, s.leverage, s.isolatedBalance, s.size, s.entryValue,
                     price, InvestmentMath.unrealized(s.size, s.entryValue, price, scale()),
                     InvestmentMath.requiredMargin(s.entryValue, s.leverage), pool.available(), pool.loss(),
-                    s.isolated ? InvestmentMath.liquidationPrice(s.size, s.entryValue, s.isolatedBalance, liq, scale()) : 0,
-                    s.realizedProfit, s.liquidating, s.pendingOrder != null, s.locked));
+                    liquidationPriceOf(a, id, s), s.realizedProfit, s.liquidating, s.pendingOrder != null, s.locked,
+                    s.stopLoss, s.orders.stream().map(r -> new InvestmentSnapshot.Resting(r.id, r.takeProfit, r.price, r.volume)).toList()));
         }
         List<Integer> leverages = Arrays.stream(settings().getLeverages()).boxed().toList();
         return new InvestmentSnapshot(accountNr, a.revision, isEnabled(), a.mainBalance, a.paidIn, a.locked,
@@ -831,11 +1230,54 @@ public final class InvestmentManager implements IInvestmentFillListener
         return true;
     }
 
+    /**
+     * Test helper (SM-434): a restart without a restart. Takes every book copy out of the markets (the book does not
+     * save them) and loads the investment file again, dropping what changed since the last save.
+     */
+    public boolean test_reload()
+    {
+        for (InvestmentAccount a : accounts.values())
+            for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+            {
+                ServerMarket m = market(e.getKey());
+                for (InvestmentAccount.RestingOrder r : e.getValue().orders) removeCopy(m, r);
+            }
+        lastPrices.clear();
+        crossRecheck.clear();
+        return load();
+    }
+
     /** Test helper: drops an account without payout (scratch accounts of the in-game suite). */
     public void test_removeAccount(int accountNr)
     {
+        InvestmentAccount a = accounts.get(accountNr);
+        if (a != null)
+            for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+            {
+                cancelPending(e.getKey(), e.getValue());
+                cancelResting(e.getKey(), e.getValue());
+            }
         accounts.remove(accountNr);
         crossRecheck.remove(accountNr);
         markDirty();
+    }
+
+    /**
+     * SM-437: open interest of one market, summed over the open positions of all accounts (read only).
+     *
+     * @param market the market's item
+     * @return {@code {long, short}} in raw item units, both &ge; 0
+     */
+    public long[] getOpenInterest(ItemID market)
+    {
+        long lng = 0, sht = 0;
+        for (InvestmentAccount a : accounts.values())
+        {
+            InvestmentAccount.ItemState s = a.items.get(market);
+            if (s == null) continue;
+            if (s.size > 0) lng += s.size;
+            else sht -= s.size;
+        }
+        return new long[]{lng, sht};
     }
 }
