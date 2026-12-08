@@ -89,7 +89,9 @@ public class FixtureHooksTestSuite extends TestSuite {
         UUID tester = players.get(0).getUUID();
 
         List<ItemID> markets = await(backend.MARKET_MANAGER.getAsync().getAvailableMarketIDsAsync(), WAIT_MS);
-        ItemID item = itemWithoutMarket(markets);
+        // blacklisted items (e.g. command blocks) can't get a market: the master refuses createMarket
+        ItemID item = itemWithoutMarket(markets, id -> Boolean.TRUE.equals(
+                await(backend.BANK_SYSTEM_API.getServerBankManager().getAsync().isItemIDBlacklistedAsync(id), WAIT_MS)));
         if (item == null) return skip("every registered vanilla item already has a market");
 
         IAsyncBankManager bank = backend.BANK_SYSTEM_API.getServerBankManager().getAsync();
@@ -174,8 +176,13 @@ public class FixtureHooksTestSuite extends TestSuite {
         }
     }
 
-    /** @return a random vanilla item this slave has an ItemID for and that has no market yet, or null */
-    static @Nullable ItemID itemWithoutMarket(List<ItemID> markets) {
+    /**
+     * @param markets ItemIDs that already have a market
+     * @param skip    extra exclusion, e.g. BankSystem's blacklist (the master refuses createMarket for those)
+     * @return a random vanilla item this slave has an ItemID for, that has no market yet and that BankSystem
+     *         does not blacklist, or null
+     */
+    static @Nullable ItemID itemWithoutMarket(List<ItemID> markets, java.util.function.Predicate<ItemID> skip) {
         // random, not the first free one: two slaves of one master run this test at the same time,
         // and the same item would give them one shared market (overlapping backfills, early delete)
         List<Item> items = new ArrayList<>();
@@ -185,7 +192,7 @@ public class FixtureHooksTestSuite extends TestSuite {
             if (item == Items.AIR || !"minecraft".equals(BuiltInRegistries.ITEM.getKey(item).getNamespace()))
                 continue;
             ItemID id = ItemIDManager.getItemID(new ItemStack(item));
-            if (id.isValid() && !markets.contains(id))
+            if (id.isValid() && !markets.contains(id) && !skip.test(id))
                 return id;
         }
         return null;
