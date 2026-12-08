@@ -32,7 +32,7 @@ public class VolatilityPlugin extends ServerPlugin<VolatilityPlugin.Settings, Vo
     /**
      * Default amplitude of the price noise relative to the equilibrium price. At 0.1 the target price usually
      * deviates about +-3% from the equilibrium, 90% of the time within +-8%, mostly as multi-day trends; hourly
-     * moves are about 0.7%. SM-438: lowered from 0.3 (the default of 2.1.0 to 2.2.2); {@link #load} switches
+     * moves are about 0.8%. SM-438: lowered from 0.3 (the default of 2.1.0 to 2.2.2); {@link #load} switches
      * markets still on the old default once.
      * The noise is four mean-reverting walks (tau 5 min / 1 h / 8 h / 60 h, total sigma ~0.47 noise), see
      * {@link NormalizedRandomPriceGenerator}.
@@ -49,7 +49,7 @@ public class VolatilityPlugin extends ServerPlugin<VolatilityPlugin.Settings, Vo
      * Custom per-market settings of the noise.
      *
      * @param volatilityScale multiplier of the noise relative to the equilibrium price (0.1 = target usually
-     *                        about +-3%, 90% of the time within +-8%, mostly as multi-day trends; hourly moves about 0.7%;
+     *                        about +-3%, 90% of the time within +-8%, mostly as multi-day trends; hourly moves about 0.8%;
      *                        see {@link NormalizedRandomPriceGenerator})
      */
     public record Settings(float volatilityScale) {
