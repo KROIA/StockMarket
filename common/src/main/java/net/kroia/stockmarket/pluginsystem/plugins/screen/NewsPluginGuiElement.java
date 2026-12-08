@@ -1100,78 +1100,6 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     }
 
     /**
-     * SM-452: true if the definition matches the filter text. The text is split at
-     * whitespace and EVERY word must match (AND); an empty text matches everything.
-     * A word matches if it is a substring (case-insensitive) of the event id, any
-     * headline or newspaper text (all languages), the registry name of any affected
-     * market (event level or per step), or one of the property words:
-     * permanent / temporary (from the sequences, or the legacy reversal), crash / boom
-     * (sign of the step with the largest target factor, or the legacy peak factor), plus "disabled" and
-     * "adminonly". Property words match in English and in the given localized words.
-     *
-     * @param details        the definition snapshot
-     * @param query          the raw filter text
-     * @param localizedProps localized words in the order permanent, temporary, crash, boom
-     *                       (may be empty; the English words always match)
-     * @return true if the definition passes the filter
-     */
-    public static boolean eventMatches(NewsAdminRequest.EventDetails details, String query, String... localizedProps) {
-        String q = query == null ? "" : query.toLowerCase(Locale.ROOT).trim();
-        if (q.isEmpty()) return true;
-
-        // Haystack of free text: id, headlines, texts, affected market names.
-        StringBuilder hay = new StringBuilder(details.id()).append('\n');
-        for (String h : details.headline().values()) hay.append(h).append('\n');
-        for (String t : details.text().values()) hay.append(t).append('\n');
-        for (NewsAdminRequest.EventDetails.MarketImpact m : details.markets()) hay.append(m.displayName()).append('\n');
-        for (NewsAdminRequest.EventDetails.SequenceInfo seq : details.sequences()) {
-            for (NewsAdminRequest.EventDetails.StepInfo step : seq.steps()) {
-                for (NewsAdminRequest.EventDetails.MarketImpact m : step.markets()) hay.append(m.displayName()).append('\n');
-            }
-        }
-        String haystack = hay.toString().toLowerCase(Locale.ROOT);
-
-        // Property flags. Permanent = any permanent step, or legacy reversal "none".
-        boolean permanent = "none".equals(details.reversal());
-        double direction = details.peakFactor();
-        for (NewsAdminRequest.EventDetails.SequenceInfo seq : details.sequences()) {
-            for (NewsAdminRequest.EventDetails.StepInfo step : seq.steps()) {
-                permanent |= step.permanent();
-            }
-        }
-        // Direction = sign of the step with the largest |targetFactor| over all sequences
-        // (a temporary event's last step returns to 0, so the last step is no indicator).
-        double maxAbs = 0;
-        for (NewsAdminRequest.EventDetails.SequenceInfo seq : details.sequences()) {
-            for (NewsAdminRequest.EventDetails.StepInfo step : seq.steps()) {
-                if (Math.abs(step.targetFactor()) > maxAbs) {
-                    maxAbs = Math.abs(step.targetFactor());
-                    direction = step.targetFactor();
-                }
-            }
-        }
-        List<String> props = new ArrayList<>();
-        props.add(permanent ? "permanent" : "temporary");
-        props.add(direction < 0 ? "crash" : "boom");
-        if (!details.enabled()) props.add("disabled");
-        if (details.adminOnly()) props.add("adminonly");
-        // Localized words: indices 0/1 permanent/temporary, 2/3 crash/boom.
-        if (localizedProps.length >= 4) {
-            props.add(localizedProps[permanent ? 0 : 1]);
-            props.add(localizedProps[direction < 0 ? 2 : 3]);
-        }
-
-        for (String word : q.split("\\s+")) {
-            boolean hit = haystack.contains(word);
-            for (int i = 0; !hit && i < props.size(); i++) {
-                hit = props.get(i).toLowerCase(Locale.ROOT).contains(word);
-            }
-            if (!hit) return false;
-        }
-        return true;
-    }
-
-    /**
      * Resolves the locale display headline of a definition (exact language →
      * {@code en_us} → first entry), falling back to the definition id when the
      * definition ships no headline at all.
@@ -1438,7 +1366,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             }
             rows.clear();
             for (NewsAdminRequest.EventDetails details : allEventDetails) {
-                if (!eventMatches(details, filterField.getText(),
+                if (!NewsAdminRequest.eventMatches(details, filterField.getText(),
                         Texts.FILTER_WORD_PERMANENT.getString(), Texts.FILTER_WORD_TEMPORARY.getString(),
                         Texts.FILTER_WORD_CRASH.getString(), Texts.FILTER_WORD_BOOM.getString())) {
                     continue;
