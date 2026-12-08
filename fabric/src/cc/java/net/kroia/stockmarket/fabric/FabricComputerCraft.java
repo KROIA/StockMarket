@@ -20,5 +20,12 @@ public final class FabricComputerCraft {
                 IPeripheral.class, net.minecraft.core.Direction.class).registerForBlockEntity(
                 (be, direction) -> new MarketInterfacePeripheral(be),
                 (BlockEntityType<MarketInterfaceBlockEntity>) (BlockEntityType<?>) StockMarketEntities.MARKET_INTERFACE_BLOCK_ENTITY.get());
+        // SM-447: the display block's view control
+        net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup.get(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("computercraft", "peripheral"), // mc<=1.21.10
+                //net.minecraft.resources.Identifier.fromNamespaceAndPath("computercraft", "peripheral"), // mc>=1.21.11
+                IPeripheral.class, net.minecraft.core.Direction.class).registerForBlockEntity(
+                (be, direction) -> new net.kroia.stockmarket.integration.computercraft.cc.MarketDisplayPeripheral(be),
+                (BlockEntityType<net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity>) (BlockEntityType<?>) StockMarketEntities.STOCKMARKET_DISPLAY_BLOCK_ENTITY.get());
     }
 }
