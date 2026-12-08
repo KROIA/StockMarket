@@ -158,12 +158,16 @@ public class DisplayViewLogicTestSuite extends TestSuite {
             return fail("unknown item not refused");
         ItemID a = fixture.createMarket("a").getItemID();
         ItemID b = fixture.createMarket("b").getItemID();
-        if (await(logic.setMarket(a.getName())).length != 1 || host.market == null || host.market.getShort() != a.getShort())
-            return fail("setMarket did not reach the display");
-        if (await(logic.setPair(b.getName())).length != 1 || host.pair == null || host.pair.getShort() != b.getShort())
-            return fail("setPair did not reach the display");
-        if (await(logic.setMarket(b.getName())).length != 1 || host.pair == null || host.pair.getShort() != b.getShort())
-            return fail("setMarket dropped the pair");
+        // scratch markets are paper + marker component: a name resolves to plain paper, so address them by ItemID number like Lua does
+        Object[] r = await(logic.setMarket((double) a.getShort()));
+        if (r.length != 1 || host.market == null || host.market.getShort() != a.getShort())
+            return fail("setMarket did not reach the display: " + java.util.Arrays.toString(r) + " market=" + host.market + " pair=" + host.pair);
+        r = await(logic.setPair((double) b.getShort()));
+        if (r.length != 1 || host.pair == null || host.pair.getShort() != b.getShort())
+            return fail("setPair did not reach the display: " + java.util.Arrays.toString(r) + " market=" + host.market + " pair=" + host.pair);
+        r = await(logic.setMarket((double) b.getShort()));
+        if (r.length != 1 || host.pair == null || host.pair.getShort() != b.getShort())
+            return fail("setMarket dropped the pair: " + java.util.Arrays.toString(r) + " market=" + host.market + " pair=" + host.pair);
         await(logic.clearPair());
         return host.pair == null && host.market != null ? pass("market and pair rules ok") : fail("clearPair left the pair");
     }
