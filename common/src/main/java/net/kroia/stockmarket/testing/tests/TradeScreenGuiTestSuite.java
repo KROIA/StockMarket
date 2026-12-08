@@ -607,7 +607,12 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             // SM-429: a long maintenance reason or frozen-account text scrolls inside the label (render clips it, Label.java:172)
             String problem = scrollProblem((Label) shown.get(0).handle());
             if (problem != null) return fail("market-closed label: " + problem);
-            List<Layout.Problem> longText = Gui.layoutProblems(1920, 1080, 3);
+            // SM-429: the scrolling banner label is wider than its box on purpose, so its TEXT problem is expected;
+            // every other problem (OUTSIDE, OVERLAP, TEXT of other elements) still counts.
+            Object bannerHandle = shown.get(0).handle();
+            List<Layout.Problem> longText = Gui.layoutProblems(1920, 1080, 3).stream()
+                    .filter(pr -> !(pr.kind() == Layout.Kind.TEXT && pr.node().handle() == bannerHandle))
+                    .toList();
             return assertTrue("market closed with a long reason, 1920x1080 @3: " + longText, longText.isEmpty());
         });
     }
