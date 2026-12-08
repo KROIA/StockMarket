@@ -604,11 +604,27 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             List<Layout.Problem> scale3 = Gui.layoutProblems(1920, 1080, 3);
             r = assertTrue("market closed, 1920x1080 @3: " + scale3, scale3.isEmpty());
             if (!r.passed()) return r;
-            // a long maintenance reason ends in "..." instead of running out of the label
-            String problem = ellipsisProblem((Label) shown.get(0).handle());
+            // SM-429: a long maintenance reason or frozen-account text scrolls inside the label (render clips it, Label.java:172)
+            String problem = scrollProblem((Label) shown.get(0).handle());
             if (problem != null) return fail("market-closed label: " + problem);
             List<Layout.Problem> longText = Gui.layoutProblems(1920, 1080, 3);
             return assertTrue("market closed with a long reason, 1920x1080 @3: " + longText, longText.isEmpty());
+        });
+    }
+
+    /**
+     * SM-429: puts a long text on {@code label}, which must scroll it (no "...") and keep the full text.
+     *
+     * @return what is wrong with the label, or null
+     */
+    private static @Nullable String scrollProblem(Label label) {
+        return Gui.onClient(() -> {
+            String text = "A text far too long for this label to show in one piece ".repeat(6);
+            label.setText(text);
+            if (label.isEllipsisEnabled()) return "ellipsis is on, the text would be cut instead of scrolling";
+            if (!label.isAutoScrollEnabled()) return "auto-scroll is off, the long text could not be read";
+            if (!text.equals(label.getDisplayedText())) return "displayed text is not the full text: " + label.getDisplayedText();
+            return null;
         });
     }
 
