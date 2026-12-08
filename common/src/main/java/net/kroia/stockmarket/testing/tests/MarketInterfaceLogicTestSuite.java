@@ -321,9 +321,9 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
             return fail("accounts() answered " + java.util.Arrays.deepToString(list));
         String text = InterfaceSettings.notExposedText(nr);
         if (!isRefusal(await(logic.orders(nr)), text)) return fail("orders on a hidden account");
-        if (!isRefusal(await(logic.buy(nr, itemID.getName(), 1)), text)) return fail("buy on a hidden account");
-        if (!isRefusal(await(logic.sell(nr, itemID.getName(), 1)), text)) return fail("sell on a hidden account");
-        if (!isRefusal(await(logic.limit(nr, itemID.getName(), 1, 10)), text)) return fail("limit on a hidden account");
+        if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 1)), text)) return fail("buy on a hidden account");
+        if (!isRefusal(await(logic.sell(nr, (double) itemID.getShort(), 1)), text)) return fail("sell on a hidden account");
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), 1, 10)), text)) return fail("limit on a hidden account");
         Object[] open = await(logic.list());
         return open.length == 1 && open[0] instanceof Map<?, ?> m && !m.isEmpty()
                 ? pass("a new block exposes no account, market-only list() still works") : fail("list() needs no account");
@@ -344,13 +344,13 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         if (orders.length != 1 || !(orders[0] instanceof Map<?, ?>))
             return fail("read-only orders() answered " + java.util.Arrays.deepToString(orders));
         String text = InterfaceSettings.notAllowedText(InterfaceRight.TRADE, nr);
-        if (!isRefusal(await(logic.limit(nr, itemID.getName(), 1, 10)), text)) return fail("limit without TRADE");
-        if (!isRefusal(await(logic.buy(nr, itemID.getName(), 1)), text)) return fail("buy without TRADE");
-        if (!isRefusal(await(logic.sell(nr, itemID.getName(), 1)), text)) return fail("sell without TRADE");
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), 1, 10)), text)) return fail("limit without TRADE");
+        if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 1)), text)) return fail("buy without TRADE");
+        if (!isRefusal(await(logic.sell(nr, (double) itemID.getShort(), 1)), text)) return fail("sell without TRADE");
 
         // an order placed with TRADE cannot be cancelled once the right is taken away again
         expose(settings, nr, InterfaceRight.TRADE);
-        Object[] placed = await(logic.limit(nr, itemID.getName(), 1, 10));
+        Object[] placed = await(logic.limit(nr, (double) itemID.getShort(), 1, 10));
         if (placed.length != 1 || !(placed[0] instanceof Double id))
             return fail("limit with TRADE answered " + java.util.Arrays.deepToString(placed));
         market.update();
@@ -372,13 +372,13 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         MarketInterfaceLogic logic = new MarketInterfaceLogic(hostOf(owner, settings));
         settings.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 5);
         String text = "order too large for this block (max 5)";
-        if (!isRefusal(await(logic.limit(nr, itemID.getName(), 6, 10)), text)) return fail("amount 6 over max 5 not refused");
-        if (!isRefusal(await(logic.limit(nr, itemID.getName(), -6, 10)), text)) return fail("sell amount -6 over max 5 not refused");
-        if (!isRefusal(await(logic.buy(nr, itemID.getName(), 6)), text)) return fail("market buy 6 over max 5 not refused");
-        Object[] ok = await(logic.limit(nr, itemID.getName(), 5, 10));
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), 6, 10)), text)) return fail("amount 6 over max 5 not refused");
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), -6, 10)), text)) return fail("sell amount -6 over max 5 not refused");
+        if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 6)), text)) return fail("market buy 6 over max 5 not refused");
+        Object[] ok = await(logic.limit(nr, (double) itemID.getShort(), 5, 10));
         if (ok.length != 1 || !(ok[0] instanceof Double)) return fail("amount 5 at the limit refused: " + java.util.Arrays.deepToString(ok));
         settings.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 0);
-        Object[] unlimited = await(logic.limit(nr, itemID.getName(), 6, 10));
+        Object[] unlimited = await(logic.limit(nr, (double) itemID.getShort(), 6, 10));
         return unlimited.length == 1 && unlimited[0] instanceof Double
                 ? pass("larger orders refused, 0 = no limit") : fail("limit 0 refused: " + java.util.Arrays.deepToString(unlimited));
     }
