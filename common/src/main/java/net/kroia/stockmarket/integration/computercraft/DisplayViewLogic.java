@@ -1,0 +1,168 @@
+package net.kroia.stockmarket.integration.computercraft;
+
+import net.kroia.banksystem.integration.computercraft.ComputerCraftSupport;
+import net.kroia.banksystem.integration.computercraft.LuaFailure;
+import net.kroia.banksystem.integration.computercraft.LuaItems;
+import net.kroia.banksystem.integration.computercraft.LuaResult;
+import net.kroia.banksystem.minecraft.item.custom.money.MoneyItem;
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.NbtCompat;
+import net.kroia.stockmarket.StockMarketModBackend;
+import net.minecraft.nbt.CompoundTag;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+
+/**
+ * SM-447: the Lua API of the StockMarket display block (view control only) as plain Java, so it runs and is tested
+ * without CC: Tweaked. Same rules as {@link MarketInterfaceLogic}: owner and the StockMarket CC setting are checked per
+ * call, the future completes with the Lua values ({@link LuaResult}: value, or {@code nil, errorText}).
+ * <p>
+ * The calls offer what a player has at the display: the market ("I want" item), the pair item ("I have" / currency),
+ * the chart view and the Y auto-scale. The chart view is in candles, like a player's zoom and drag: x counts candles
+ * back from the newest one, y is the real price. Time-to-candle mapping for drawing is {@code ChartSpaceMapper}.
+ */
+public final class DisplayViewLogic {
+
+    /** Smallest view width in candles (the chart's own zoom floor, CandlestickChart.MIN_ZOOM_CANDLES). */
+    public static final double MIN_VISIBLE_CANDLES = 5.0;
+
+    private final DisplayViewHost host;
+
+    public DisplayViewLogic(DisplayViewHost host) {
+        this.host = host;
+    }
+
+    /** getMarket() -> {item, id, pairItem, pairId, autoScale}; item and id are nil while the display shows nothing. */
+    public CompletableFuture<Object[]> getMarket() {
+        return run(() -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            ItemID market = host.market(), pair = host.pair();
+            if (market != null) {
+                row.put("item", LuaItems.name(market));
+                row.put("id", (int) market.getShort());
+            }
+            if (pair != null) {
+                row.put("pairItem", LuaItems.name(pair));
+                row.put("pairId", (int) pair.getShort());
+            }
+            row.put("autoScale", host.autoScale());
+            return CompletableFuture.completedFuture(row);
+        });
+    }
+
+    /** setMarket(item): shows the market of the item ("I want"); the pair item stays. Drops the stored view. */
+    public CompletableFuture<Object[]> setMarket(Object item) {
+        return run(() -> withMarket(item, id -> host.applyMarket(id, host.pair())));
+    }
+
+    /** setPair(item): makes the chart an item/item cross rate ("I have" = item). A display without a market answers an error. */
+    public CompletableFuture<Object[]> setPair(Object item) {
+        return run(() -> {
+            ItemID market = host.market();
+            if (market == null)
+                throw new LuaFailure("no market set");
+            return withMarket(item, id -> host.applyMarket(market, id));
+        });
+    }
+
+    /** clearPair(): back to the item/money chart. */
+    public CompletableFuture<Object[]> clearPair() {
+        return run(() -> {
+            ItemID market = host.market();
+            if (market == null)
+                throw new LuaFailure("no market set");
+            host.applyMarket(market, null);
+            return CompletableFuture.completedFuture(true);
+        });
+    }
+
+    /** setAutoScale(on): the Y axis follows the visible candles (on) or stays where the view puts it. */
+    public CompletableFuture<Object[]> setAutoScale(boolean on) {
+        return run(() -> {
+            host.applyAutoScale(on);
+            return CompletableFuture.completedFuture(true);
+        });
+    }
+
+    /**
+     * setView(candles, back, minPrice, maxPrice [, timeframeMs]): shows {@code candles} candles ending {@code back} candles
+     * before the newest, between the two real prices. The timeframe is optional (a candle delta in ms; one the chart does
+     * not know falls back to its first). Without a stored view the timeframe stays the chart's own.
+     */
+    public CompletableFuture<Object[]> setView(double candles, double back, double minPrice, double maxPrice, @Nullable Long timeframeMs) {
+        return run(() -> {
+            CompoundTag tag = viewTag(host.view(), candles, back, minPrice, maxPrice, timeframeMs);
+            host.applyView(tag);
+            return CompletableFuture.completedFuture(true);
+        });
+    }
+
+    /** getView() -> {candles, back, minPrice, maxPrice, timeframeMs, autoScale}, or nothing while no view is stored (the chart fits itself). */
+    public CompletableFuture<Object[]> getView() {
+        return run(() -> {
+            CompoundTag v = host.view();
+            if (v == null)
+                return CompletableFuture.completedFuture(null);
+            Map<String, Object> row = new LinkedHashMap<>();
+            double w = NbtCompat.getDouble(v, "viewW");
+            row.put("candles", w);
+            row.put("back", NbtCompat.getDouble(v, "viewX") - w);
+            row.put("minPrice", NbtCompat.getDouble(v, "viewY"));
+            row.put("maxPrice", NbtCompat.getDouble(v, "viewY") + NbtCompat.getDouble(v, "viewH"));
+            if (v.contains("candleDeltaMs"))
+                row.put("timeframeMs", NbtCompat.getLong(v, "candleDeltaMs"));
+            row.put("autoScale", host.autoScale());
+            return CompletableFuture.completedFuture(row);
+        });
+    }
+
+    /**
+     * The chart view tag for a script's view, in the format of CandlestickChart.serializeViewport. Keeps the timeframe and
+     * auto-scale entries of {@code old}. Throws {@link LuaFailure} for a view the chart cannot show.
+     */
+    public static CompoundTag viewTag(@Nullable CompoundTag old, double candles, double back, double minPrice, double maxPrice, @Nullable Long timeframeMs) {
+        if (!(candles >= MIN_VISIBLE_CANDLES) || Double.isInfinite(candles))
+            throw new LuaFailure("candles must be at least " + (int) MIN_VISIBLE_CANDLES);
+        if (!(back >= 0) || Double.isInfinite(back))
+            throw new LuaFailure("back must be 0 or more");
+        if (!(minPrice >= 0) || !(maxPrice > minPrice) || Double.isInfinite(maxPrice))
+            throw new LuaFailure("price range must be 0 <= minPrice < maxPrice");
+        if (timeframeMs != null && timeframeMs <= 0)
+            throw new LuaFailure("timeframe must be positive");
+        CompoundTag tag = old == null ? new CompoundTag() : old.copy();
+        tag.putDouble("viewX", candles + back); // left (older) edge, candle index back from the newest
+        tag.putDouble("viewW", candles);
+        tag.putDouble("viewY", minPrice);
+        tag.putDouble("viewH", maxPrice - minPrice);
+        tag.putDouble("zoom", candles);
+        if (timeframeMs != null)
+            tag.putLong("candleDeltaMs", timeframeMs);
+        return tag;
+    }
+
+    // ---------------------------------------------------------------- plumbing
+
+    /** Resolves the item (exact, no money), checks the market exists on this server's view, then applies. */
+    private CompletableFuture<Object> withMarket(Object item, java.util.function.Consumer<ItemID> apply) {
+        ItemID id = LuaItems.exact(item);
+        if (MoneyItem.isMoney(id))
+            throw new LuaFailure("no market for " + LuaItems.MONEY);
+        return StockMarketModBackend.getServerInstances().MARKET_MANAGER.getAsync().getAvailableMarketIDsAsync().thenApply(ids -> {
+            if (ids.stream().noneMatch(m -> m.getShort() == id.getShort()))
+                throw new LuaFailure("no market for " + LuaItems.name(id));
+            apply.accept(id);
+            return true;
+        });
+    }
+
+    /** The StockMarket CC setting (read live) first, then BankSystem's refusal rules (its own setting, no owner). */
+    private CompletableFuture<Object[]> run(Supplier<CompletableFuture<?>> body) {
+        if (!MarketInterfaceLogic.isEnabled())
+            return CompletableFuture.completedFuture(LuaResult.error(ComputerCraftSupport.ERR_DISABLED));
+        return LuaResult.run(host.owner(), body);
+    }
+}
