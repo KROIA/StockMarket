@@ -210,6 +210,7 @@
   "gui.stockmarket.create_market_tab.deselect_all": "Uuswahl ufhebe",
   "gui.stockmarket.create_market_tab.category_search.tooltip": "Kategorie nach Itemname oder ID filtere",
   "gui.stockmarket.preset_editor_tab.search": "Suechi",
+  "gui.stockmarket.preset_editor_tab.category_search.tooltip": "Kategorie nach Itemname oder ID filtere",
   "gui.stockmarket.preset_editor_tab.save": "Änderige speichere",
   "gui.stockmarket.preset_editor_tab.price": "Priis",
   "gui.stockmarket.preset_editor_tab.abundance": "Hüfigkeit",

@@ -210,6 +210,7 @@
   "gui.stockmarket.create_market_tab.deselect_all": "Auswahl aufheben",
   "gui.stockmarket.create_market_tab.category_search.tooltip": "Kategorien nach Itemname oder ID filtern",
   "gui.stockmarket.preset_editor_tab.search": "Suche",
+  "gui.stockmarket.preset_editor_tab.category_search.tooltip": "Kategorien nach Itemname oder ID filtern",
   "gui.stockmarket.preset_editor_tab.save": "Änderungen speichern",
   "gui.stockmarket.preset_editor_tab.price": "Preis",
   "gui.stockmarket.preset_editor_tab.abundance": "Häufigkeit",
