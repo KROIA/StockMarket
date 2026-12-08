@@ -606,16 +606,26 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             Gui.sendCommand("fill 46 -60 -3 58 -52 3 air");
             Gui.sendCommand("setblock 50 -60 0 stockmarket:market_interface_block");
             Gui.sendCommand("data modify block 50 -60 0 Owner set from entity @s UUID");
-            // All six monitors in ONE server task: a monitor checks the corners of its rectangle on its first tick and
-            // resets to 1x1 when one is missing, which happens when the setblock commands run on different ticks.
-            // yIndex counts upwards from the bottom row, xIndex to the right of the front (east for facing south).
+            // CC merges monitors in MonitorBlockEntity.expand(), which a player placing a monitor triggers through
+            // MonitorBlock.setPlacedBy (it also sets the block state "state" that draws one connected frame). Setting
+            // the size by NBT does neither (the six stay separate frames), so: place the six plain monitors, then call
+            // setPlacedBy with the player once each, all in one server task. ServerPlayer: not a fake player.
             Boolean placed = await(server.submit(() -> {
                 var commands = server.getCommands();
                 var source = server.createCommandSourceStack().withSuppressedOutput();
+                var level = server.overworld();
+                var player = server.getPlayerList().getPlayers().get(0);
+                var positions = new ArrayList<BlockPos>();
                 for (int y = 0; y < 2; y++)
-                    for (int x = 0; x < 3; x++)
-                        commands.performPrefixedCommand(source, "setblock " + (51 + x) + " " + (-59 + y) + " 0 computercraft:monitor_advanced[facing=south,orientation=north]"
-                                + "{XIndex:" + x + ",YIndex:" + y + ",Width:3,Height:2}");
+                    for (int x = 0; x < 3; x++) {
+                        positions.add(new BlockPos(51 + x, -59 + y, 0));
+                        commands.performPrefixedCommand(source, "setblock " + (51 + x) + " " + (-59 + y)
+                                + " 0 computercraft:monitor_advanced[facing=south,orientation=north]");
+                    }
+                for (BlockPos pos : positions) {
+                    var state = level.getBlockState(pos);
+                    state.getBlock().setPlacedBy(level, pos, state, player, ItemStack.EMPTY);
+                }
                 return true;
             }), WAIT_MS);
             if (!Boolean.TRUE.equals(placed)) return fail("the monitors were not placed");
