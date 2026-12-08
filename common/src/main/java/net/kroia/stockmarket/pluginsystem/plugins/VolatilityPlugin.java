@@ -5,6 +5,7 @@ import net.kroia.modutilities.NbtCompat;
 import io.netty.buffer.ByteBuf;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.TimerMillis;
+import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.ServerPlugin;
 import net.kroia.stockmarket.pluginsystem.interaction.MarketInterface;
 import net.kroia.stockmarket.util.NormalizedRandomPriceGenerator;
@@ -29,18 +30,26 @@ import java.util.function.LongSupplier;
 public class VolatilityPlugin extends ServerPlugin<VolatilityPlugin.Settings, Void> {
 
     /**
-     * Default amplitude of the price noise relative to the equilibrium price. At 0.3 the target price swings
-     * about +-14% (1 sigma) around the equilibrium, mostly as multi-day trends; hourly moves are about 3%.
+     * Default amplitude of the price noise relative to the equilibrium price. At 0.1 the target price usually
+     * deviates about +-3% from the equilibrium, 90% of the time within +-8%, mostly as multi-day trends; hourly
+     * moves are about 0.7%. SM-438: lowered from 0.3 (the default of 2.1.0 to 2.2.2); {@link #load} switches
+     * markets still on the old default once.
      * The noise is four mean-reverting walks (tau 5 min / 1 h / 8 h / 60 h, total sigma ~0.47 noise), see
      * {@link NormalizedRandomPriceGenerator}.
      */
-    public static final float DEFAULT_VOLATILITY_SCALE = 0.3f;
+    public static final float DEFAULT_VOLATILITY_SCALE = 0.1f;
+
+    /** SM-438: the default before 2.4.0; markets still on it are switched to {@link #DEFAULT_VOLATILITY_SCALE} once. */
+    public static final float OLD_DEFAULT_VOLATILITY_SCALE = 0.3f;
+
+    /** SM-438: plugin NBT flag, written by every save; its absence marks a save from before the default change. */
+    public static final String SCALE_SWITCH_DONE_KEY = "volatilityDefault01Done";
 
     /**
      * Custom per-market settings of the noise.
      *
-     * @param volatilityScale multiplier of the noise relative to the equilibrium price (0.3 = target swings
-     *                        about +-14% at 1 sigma, mostly as multi-day trends; hourly moves about 3%;
+     * @param volatilityScale multiplier of the noise relative to the equilibrium price (0.1 = target usually
+     *                        about +-3%, 90% of the time within +-8%, mostly as multi-day trends; hourly moves about 0.7%;
      *                        see {@link NormalizedRandomPriceGenerator})
      */
     public record Settings(float volatilityScale) {
@@ -214,6 +223,7 @@ public class VolatilityPlugin extends ServerPlugin<VolatilityPlugin.Settings, Vo
             marketsTag.add(marketTag);
         }
         tag.put("marketData", marketsTag);
+        tag.putBoolean(SCALE_SWITCH_DONE_KEY, true);
         return true;
     }
 
@@ -241,7 +251,30 @@ public class VolatilityPlugin extends ServerPlugin<VolatilityPlugin.Settings, Vo
                 }
             }
         }
+        if (!NbtCompat.getBoolean(tag, SCALE_SWITCH_DONE_KEY))
+            switchOldDefaultScale();
         return true;
+    }
+
+    /**
+     * SM-438: one-time switch of every market whose scale is still the old default 0.3 (tolerance 1e-3) to the
+     * new default 0.1; other values stay. Runs from {@link #load} only for saves without
+     * {@link #SCALE_SWITCH_DONE_KEY}, and every save writes the flag, so a scale an admin sets to 0.3 later
+     * is kept. Logs how many markets were switched and left.
+     */
+    private void switchOldDefaultScale() {
+        int switched = 0;
+        int left = 0;
+        for (Map.Entry<ItemID, MarketData> entry : marketData.entrySet()) {
+            if (Math.abs(entry.getValue().settings.volatilityScale() - OLD_DEFAULT_VOLATILITY_SCALE) < 1e-3f) {
+                // replaceCustomSettings also updates the per-market settings map that is saved and shown in the UI
+                replaceCustomSettings(entry.getKey(), new Settings(DEFAULT_VOLATILITY_SCALE));
+                switched++;
+            } else
+                left++;
+        }
+        StockMarketMod.LOGGER.info("[StockMarket] Default volatility scale 0.3 -> 0.1: switched {} markets, left {} unchanged",
+                switched, left);
     }
 
     /** SM-327: called after the NetFlowPlugin split has succeeded; later saves write only this plugin's own keys. */
