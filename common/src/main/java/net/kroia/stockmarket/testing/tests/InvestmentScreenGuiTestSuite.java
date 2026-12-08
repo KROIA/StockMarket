@@ -80,6 +80,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("portfolio_statistics_match_server", () -> portfolio(true, this::test_portfolioStatistics));
         // SM-442: investment settings screen and the switch-off warning
         addTest("settings_use_default_on_off_and_save", () -> settingsTest(this::test_settingsUseDefault));
+        addTest("mod_settings_investment_button_is_reachable", () -> settingsTest(this::test_modSettingsLayout));
         addTest("switch_off_warning_cancel_keeps_feature_on", () -> settingsTest(c -> test_switchOff(c, false)));
         addTest("switch_off_warning_confirm_pays_out", () -> settingsTest(c -> test_switchOff(c, true)));
     }
@@ -669,6 +670,55 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         int[] after = await(c.server().submit(() -> backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings().investmentLeverages), WAIT_MS);
         if (after != null && after.length > 0) return fail("server market still has its own leverages " + java.util.Arrays.toString(after));
         return pass("use default greys out and follows the global list, save stores the market's own list, use default removes it");
+    }
+
+    /**
+     * The expanded Investment section of the mod settings screen holds the "Investment settings" button: it lies
+     * inside the section's bounds, can be scrolled into the visible list area, and clicking it opens the screen.
+     */
+    private TestResult test_modSettingsLayout(Ctx2 c) {
+        Gui.onClient(() -> ModSettingsScreen.open(null));
+        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, 40);
+        if (screen == null) return skip("the mod settings screen needs operator level 2 on the master");
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        if (!Gui.waitUntil(screen::isLoaded, OPEN_TICKS)) return fail("mod settings never loaded");
+        var section = screen.getInvestmentSection();
+        Gui.onClient(() -> section.setExpanded(true));
+        Gui.waitTicks(4);
+        Button button = screen.getInvestmentButton();
+        if (button.getHeight() <= 0) return fail("the button has no height");
+        if (section.getHeight() < section.getHeaderHeight() + section.getContentHeight())
+            return fail("section height " + section.getHeight() + " is smaller than its content "
+                    + (section.getHeaderHeight() + section.getContentHeight()));
+        GuiNode list = node(screen.getSettingsList());
+        if (list == null) return fail("the settings list is not on screen");
+        // scroll the list down in steps until the button is shown inside it (offsets, not wheel: the direction is certain)
+        var listView = screen.getSettingsList();
+        for (int off = 0; off < 3000 && (node(button) == null || !inside(node(button), list)); off += 20) {
+            int o = off;
+            Gui.onClient(() -> listView.setScrollOffset(o));
+            Gui.waitTicks(1);
+        }
+        GuiNode b = node(button);
+        GuiNode sectionNode = node(section);
+        String numbers = " [section top " + section.getTop() + " height " + section.getHeight() + " expanded " + section.isExpanded()
+                + ", button top " + button.getTop() + " height " + button.getHeight() + " enabled " + button.isEnabled()
+                + ", list height " + listView.getHeight() + " scroll " + listView.getScrollOffset()
+                + ", section node " + sectionNode + ", button node " + b + ", list node " + list + "]";
+        if (b == null || sectionNode == null) return fail("button or section not on screen" + numbers);
+        if (!inside(b, sectionNode)) return fail("the button lies outside its section" + numbers);
+        if (!inside(b, list)) return fail("the button cannot be scrolled into the list area" + numbers);
+        if (!button.isClickable()) return fail("the button is not clickable");
+        Gui.click(b);
+        if (Gui.waitForScreen(InvestmentSettingsScreen.class, OPEN_TICKS) == null) return fail("clicking the button did not open the investment settings");
+        return pass("the Investment settings button is inside its section and the visible list, and opens the screen");
+    }
+
+    /** @return true if {@code inner} lies fully inside {@code outer} */
+    private static boolean inside(GuiNode inner, GuiNode outer) {
+        return inner.x() >= outer.x() && inner.y() >= outer.y()
+                && inner.x() + inner.width() <= outer.x() + outer.width()
+                && inner.y() + inner.height() <= outer.y() + outer.height();
     }
 
     /**

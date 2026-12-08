@@ -219,6 +219,8 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     private CheckBox usePresetPricesCheckBox = null;
     /** SM-442: the Investment section (check box = Investment.ENABLED). */
     private FeatureToggleSection investmentSection = null;
+    /** SM-442: the "Investment settings" button inside {@link #investmentSection}. */
+    private Button investmentButton = null;
     /** SM-442: Investment.ENABLED as last loaded from the master; the warning dialog compares against it. */
     private boolean loadedInvestmentEnabled = false;
     /** SM-442: the trading currency as last loaded from the master (null until loaded). */
@@ -387,11 +389,14 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      */
     private void buildInvestmentSection(StockMarketModSettings.Investment group) {
         investmentSection = addSection(group, group.ENABLED);
-        investmentSection.setExpanded(true);
-        Button open = new Button(Texts.INVESTMENT_BUTTON.getString(), () -> InvestmentSettingsScreen.open(this));
-        open.setHoverTooltipSupplier(Texts.INVESTMENT_BUTTON_TOOLTIP::getString);
-        open.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        investmentSection.addChild(open);
+        investmentButton = new Button(Texts.INVESTMENT_BUTTON.getString(), () -> InvestmentSettingsScreen.open(this));
+        investmentButton.setHoverTooltipSupplier(Texts.INVESTMENT_BUTTON_TOOLTIP::getString);
+        investmentButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        // The section sums the heights of its children: a button without an explicit height has none and is
+        // invisible (the user saw only the two text lines).
+        investmentButton.setHeight(ELEMENT_HEIGHT);
+        investmentSection.addChild(investmentButton);
+        investmentSection.setExpanded(true); // after the children, so the first layout counts all of them
     }
 
     /**
@@ -978,6 +983,16 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     /** @return the Investment section; its check box is Investment.ENABLED (GUI tests) */
     public FeatureToggleSection getInvestmentSection() {
         return investmentSection;
+    }
+
+    /** @return the "Investment settings" button (GUI tests) */
+    public Button getInvestmentButton() {
+        return investmentButton;
+    }
+
+    /** @return the scrolling list of all settings (GUI tests) */
+    public ListView getSettingsList() {
+        return listView;
     }
 
     /** @return the Apply button (GUI tests) */
