@@ -598,8 +598,11 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("ticker.lua"), ticker.group(1));
             Files.writeString(dir.resolve("startup.lua"), "shell.run(\"ticker\")\n");
-            Gui.sendCommand("tp @s 52.0 -59.6 5.0 180 8");
+            Gui.sendCommand("tp @s 52.0 -59.9 8.0 180 2");
             Gui.waitTicks(60);
+            // the close-up's white stage (market_interface_block) would show in the background: back to grass
+            Gui.sendCommand("fill 28 -60 -30 38 -54 -22 air");
+            Gui.sendCommand("fill 28 -61 -30 38 -61 -22 grass_block");
             Gui.sendCommand("fill 46 -60 -3 58 -52 3 air");
             Gui.sendCommand("setblock 50 -60 0 stockmarket:market_interface_block");
             Gui.sendCommand("data modify block 50 -60 0 Owner set from entity @s UUID");
@@ -608,8 +611,9 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
                     Gui.sendCommand("setblock " + (51 + x) + " " + (-59 + y) + " 0 computercraft:monitor_advanced[facing=south,orientation=north]"
                             + "{XIndex:" + x + ",YIndex:" + y + ",Width:3,Height:2}");
             Gui.sendCommand("setblock 51 -60 0 computercraft:computer_advanced[facing=south]{ComputerId:1,On:1b}");
-            Gui.waitTicks(200); // the computer boots, the ticker lists the markets on the monitor
-            return withFov(50, () -> corner("stockmarket/market-interface-setup.png", SCENE, 52.0, -59.6, 5.0, 180f, 8f, null));
+            Gui.waitTicks(300); // the computer boots, the ticker lists the markets on the monitor
+            // the whole station (x 50..54, y -60..-57) from 8 blocks with a margin; a narrow view keeps it large
+            return withFov(40, () -> corner("stockmarket/market-interface-setup.png", SCENE, 52.0, -59.9, 8.0, 180f, 2f, null));
         } catch (IOException | RuntimeException e) {
             return fail("market-interface-setup.png: " + e);
         }
