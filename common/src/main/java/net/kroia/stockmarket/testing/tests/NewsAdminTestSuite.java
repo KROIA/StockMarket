@@ -1549,6 +1549,6 @@ public class NewsAdminTestSuite extends TestSuite {
         if (NewsPluginGuiElement.eventMatches(crash, "diamond boom")) return fail("AND: boom word rejects crash event");
         if (!NewsPluginGuiElement.eventMatches(tempCrash, "crash temporary")) return fail("temporary crash with last step 0");
         if (NewsPluginGuiElement.eventMatches(tempCrash, "boom")) return fail("temporary crash is not a boom");
-        return pass();
+        return pass("filter matched item id/name, headline, text, properties, AND words, empty query");
     }
 }
