@@ -2,6 +2,13 @@ package net.kroia.stockmarket.minecraft.entity.custom;
 
 import net.kroia.modutilities.NbtCompat;
 
+import net.kroia.banksystem.integration.computercraft.ComputerCraftSupport;
+import net.kroia.banksystem.integration.computercraft.drawing.DisplayDrawing;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawFrame;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingHost;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingLayer;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingLogic;
+import net.kroia.banksystem.networking.entity.DisplayFramePacket;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ColorUtilities;
 import net.kroia.modutilities.gui.Gui;
@@ -26,7 +33,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity implements net.kroia.stockmarket.integration.computercraft.DisplayViewHost {
+public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity implements net.kroia.stockmarket.integration.computercraft.DisplayViewHost, DrawingHost {
 
     // ── DisplayType enum ──
 
@@ -90,12 +97,6 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     private boolean autoScaleY = false;
 
     /**
-     * SM-447: the player who placed the display; owner of the CC: Tweaked peripheral (null = every Lua call answers
-     * "no owner"). Saved as "Owner".
-     */
-    private @org.jetbrains.annotations.Nullable java.util.UUID owner = null;
-
-    /**
      * SM-447: counts the views a script set. The client applies the stored view to its live chart when this changes
      * (a view a player set is never re-applied by a block update). Saved as "viewRev".
      */
@@ -103,6 +104,14 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
 
     private final net.kroia.stockmarket.integration.computercraft.DisplayViewLogic viewLogic =
             new net.kroia.stockmarket.integration.computercraft.DisplayViewLogic(this);
+
+    // ── SM-447: Lua drawing (the drawing core lives in BankSystem) ──
+
+    /** The frame a script drew (shown on the client on top of the chart); the controller's is the screen's. */
+    private final DisplayDrawing drawing = new DisplayDrawing(ComputerCraftSupport.DISPLAY_LIMITS);
+    private final DrawingLogic drawingLogic = new DrawingLogic(this);
+    /** Client: the layer of the current GUI that draws {@link #drawing}, or null. */
+    private @org.jetbrains.annotations.Nullable DrawingLayer drawingLayer;
 
     // ── Constructor ──
 
@@ -124,13 +133,50 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
 
     // ── SM-447: DisplayViewHost (CC: Tweaked view control) ──
 
+    /** Displays have no owner (any script may control any display); the controller's position identifies the whole screen. */
     @Override
-    public @org.jetbrains.annotations.Nullable java.util.UUID owner() { return owner; }
+    public BlockPos displayPos() { return target().getBlockPos(); }
 
-    /** Set when the block is placed: the placing player, or null (a machine, /setblock). */
-    public void setOwner(@org.jetbrains.annotations.Nullable java.util.UUID owner) {
-        this.owner = owner;
-        setChanged();
+    /** SM-447: the Lua drawing methods; always call it on {@link #getControllerEntity()}. */
+    public DrawingLogic getDrawingLogic() { return drawingLogic; }
+
+    // ── SM-447: DrawingHost (CC: Tweaked drawing) ──
+
+    /** The state of the whole screen lives in its controller block; a block outside any screen uses itself. */
+    private StockMarketDisplayBlockEntity target() {
+        return getControllerEntity() instanceof StockMarketDisplayBlockEntity c ? c : this;
+    }
+
+    @Override public BlockEntity blockEntity() { return this; }
+    @Override public DisplayDrawing drawing() { return target().drawing; }
+
+    @Override
+    public int[] canvasSize() {
+        StockMarketDisplayBlockEntity t = target();
+        return new int[]{Math.max(1, t.getGroupWidth()) * DISPLAY_CONFIG.virtualWidth(), Math.max(1, t.getGroupHeight()) * DISPLAY_CONFIG.virtualHeight()};
+    }
+
+    /** Called on the script's thread: marks the block for saving and sends the frame once, both from the server thread. */
+    @Override
+    public void sendFrame(DrawFrame frame) {
+        StockMarketDisplayBlockEntity t = target();
+        if (level == null || level.getServer() == null) return;
+        Runnable task = () -> {
+            t.setChanged();
+            DisplayFramePacket.sendToTracking(t, frame);
+        };
+        if (level.getServer().isSameThread()) task.run(); else level.getServer().execute(task);
+    }
+
+    @Override
+    public void applyFrame(DrawFrame frame) {
+        if (drawing.setShown(frame) && drawingLayer != null)
+            drawingLayer.invalidate();
+    }
+
+    /** The chart's time/price mapping for script shapes in "chart" space; null while no chart with candles shows. */
+    private @org.jetbrains.annotations.Nullable net.kroia.banksystem.integration.computercraft.drawing.ChartSpaceMapper chartMapper() {
+        return displayType == DisplayType.PRICE_CHART && chart != null ? chart.asChartSpaceMapper() : null;
     }
 
     @Override public @org.jetbrains.annotations.Nullable ItemID market() { return selectedItemID; }
@@ -269,12 +315,12 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     @Override
     public ContentBuilder getContentBuilder() {
         return switch (displayType) {
-            case NONE -> StockMarketDisplayBlockEntity::buildUnconfiguredUI;
+            case NONE -> (gui, w, h) -> { buildUnconfiguredUI(gui, w, h); addDrawingLayer(gui, w, h); };
             case PRICE_CHART -> {
                 final ItemID itemID = selectedItemID;
                 final ItemID secondID = secondItemID;
                 final long blockKey = getBlockPos().asLong();
-                yield (gui, w, h) -> buildPriceChart(gui, w, h, itemID, secondID, blockKey);
+                yield (gui, w, h) -> { buildPriceChart(gui, w, h, itemID, secondID, blockKey); addDrawingLayer(gui, w, h); };
             }
         };
     }
@@ -318,10 +364,13 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     @Override
     protected void wireCallbacks(Gui gui) {
         CandlestickChart found = null;
+        drawingLayer = null;
         for (var el : gui.getElements()) {
-            if (el instanceof CandlestickChart c) {
+            if (el instanceof CandlestickChart c && found == null) {
                 found = c;
-                break;
+            } else if (el instanceof DrawingLayer layer) {
+                drawingLayer = layer;
+                layer.bind(drawing, this::chartMapper);
             }
         }
         if (found instanceof DisplayCandlestickChart f) f.setAutoScaleY(autoScaleY); // SM-420
@@ -372,8 +421,8 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
             tag.put("viewport", pendingViewport);
         }
         if (autoScaleY) tag.putBoolean("autoScaleY", true); // SM-420
-        if (owner != null) NbtCompat.putUUID(tag, "Owner", owner); // SM-447
         if (viewRevision != 0) tag.putInt("viewRev", viewRevision); // SM-447
+        drawing.shown().save(tag); // SM-447: the script's frame survives a reload and reaches joining clients
     }
 
     @Override
@@ -398,8 +447,8 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
         pendingViewport = view != null && CandlestickChart.isUntouchedDefaultViewport(view) ? null : view;
         // SM-420: own key, missing = off; keep the view tag consistent with it
         autoScaleY = tag.contains("autoScaleY") && NbtCompat.getBoolean(tag, "autoScaleY");
-        owner = tag.contains("Owner") ? NbtCompat.getUUID(tag, "Owner") : null; // SM-447
         viewRevision = tag.contains("viewRev") ? NbtCompat.getInt(tag, "viewRev") : 0; // SM-447
+        if (drawing.setShown(DrawFrame.load(tag)) && drawingLayer != null) drawingLayer.invalidate(); // SM-447
         // keep the view's entry in step with the field, but never add "off" or drop the key, so stored views load unchanged
         if (pendingViewport != null && (autoScaleY || pendingViewport.contains("autoScaleY")))
             pendingViewport.putBoolean("autoScaleY", autoScaleY);
@@ -512,6 +561,13 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
                 gui.addElement(icon);
             }
         }
+    }
+
+    /** SM-447: the top layer that draws the script's frame over the whole canvas. */
+    private static void addDrawingLayer(Gui gui, int w, int h) {
+        DrawingLayer layer = new DrawingLayer();
+        layer.setBounds(0, 0, w, h);
+        gui.addElement(layer);
     }
 
     // ── Utility ──
