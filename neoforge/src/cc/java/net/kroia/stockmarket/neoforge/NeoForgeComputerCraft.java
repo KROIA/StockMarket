@@ -17,5 +17,10 @@ public final class NeoForgeComputerCraft {
                 PeripheralCapability.get(),
                 (BlockEntityType<MarketInterfaceBlockEntity>) (BlockEntityType<?>) StockMarketEntities.MARKET_INTERFACE_BLOCK_ENTITY.get(),
                 (be, side) -> new MarketInterfacePeripheral(be));
+        // SM-447: the display block's view control
+        event.registerBlockEntity(
+                PeripheralCapability.get(),
+                (BlockEntityType<net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity>) (BlockEntityType<?>) StockMarketEntities.STOCKMARKET_DISPLAY_BLOCK_ENTITY.get(),
+                (be, side) -> new net.kroia.stockmarket.integration.computercraft.cc.MarketDisplayPeripheral(be));
     }
 }

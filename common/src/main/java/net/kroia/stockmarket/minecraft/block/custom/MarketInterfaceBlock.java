@@ -8,7 +8,9 @@ import net.minecraft.network.chat.Component;
 //import net.minecraft.resources.ResourceLocation; // mc<=1.21.10
 import net.minecraft.resources.Identifier; // mc>=1.21.11
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -17,6 +19,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -47,6 +50,14 @@ public class MarketInterfaceBlock extends Block implements EntityBlock {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (!level.isClientSide() && level.getBlockEntity(pos) instanceof MarketInterfaceBlockEntity be)
             be.setOwner(placer instanceof ServerPlayer player ? player.getUUID() : null);
+    }
+
+    /** Right-click opens the settings screen (owner and admins; anybody else gets a message). */
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
+        if (level.getBlockEntity(pos) instanceof MarketInterfaceBlockEntity be)
+            return net.kroia.banksystem.integration.computercraft.settings.InterfaceSettingsAccess.open(level, player, pos, be);
+        return InteractionResult.PASS;
     }
 
     /** The block's item: since 1.21.5 only items have a tooltip method, so the tooltip lives here for every version. */
