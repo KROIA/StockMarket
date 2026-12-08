@@ -9,9 +9,11 @@ import net.kroia.banksystem.api.ledger.LedgerType;
 import net.kroia.banksystem.banking.BankPermission;
 import net.kroia.banksystem.banking.clientdata.BankUserData;
 import net.kroia.banksystem.banking.clientdata.UserData;
+import net.kroia.banksystem.banking.ledger.AdminAudit;
 import net.kroia.banksystem.banking.ledger.TransactionLedger;
 import net.kroia.banksystem.minecraft.item.BankSystemItems;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.MoneyFormat;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.StockMarketModSettings;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
@@ -86,6 +88,10 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** SM-435: the history rows in stockdata.db. */
     private final InvestmentHistoryStore store;
     private long lastProfitSnapshotMs, lastProfitThinMs;
+    /** SM-450: per market the last written open-interest row {@code {time, long, short}}. Not saved. */
+    private final Map<ItemID, long[]> openInterestRows = new HashMap<>();
+    /** SM-450: the lazy read of a market's last row from the database (once per market after startup). */
+    private final Map<ItemID, CompletableFuture<long[]>> openInterestLoads = new HashMap<>();
     /** Losses that exceeded a pool's balance, per market: the virtual bank's shortfall (design section 4.4). */
     private final Map<ItemID, Long> shortfalls = new HashMap<>();
     /** SM-436: realized player profit (negative = loss) per market, for the virtual bank result. Saved. */
@@ -1126,10 +1132,19 @@ public final class InvestmentManager implements IInvestmentFillListener
      */
     public boolean closeAccount(int accountNr, String reason)
     {
+        return closeAccount(accountNr, reason, InvestmentHistory.Cause.SETTLEMENT, false);
+    }
+
+    /**
+     * {@link #closeAccount(int, String)} with the cause of the closes (SM-443: ADMIN) and the option to keep the account
+     * record while it carries an admin lock (the lock outlives a payout).
+     */
+    private boolean closeAccount(int accountNr, String reason, InvestmentHistory.Cause cause, boolean keepLocked)
+    {
         InvestmentAccount a = accounts.get(accountNr);
         if (a == null) return true;
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
-            closeAtLastPrice(a, e.getKey(), e.getValue(), InvestmentHistory.Cause.SETTLEMENT, reason);
+            closeAtLastPrice(a, e.getKey(), e.getValue(), cause, reason);
         for (InvestmentAccount.ItemState s : a.items.values())
         {
             a.mainBalance += s.isolatedBalance;
@@ -1164,7 +1179,9 @@ public final class InvestmentManager implements IInvestmentFillListener
         }
         boolean paidOut = a.mainBalance == 0;
         if (paidOut) a.payoutFailed = false;
-        if (paidOut) accounts.remove(accountNr);
+        if (paidOut && keepLocked && a.locked)
+            a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
+        else if (paidOut) accounts.remove(accountNr);
         changed(a);
         save();
         return paidOut;
@@ -1175,6 +1192,167 @@ public final class InvestmentManager implements IInvestmentFillListener
     {
         for (Integer nr : new ArrayList<>(accounts.keySet()))
             closeAccount(nr, reason);
+    }
+
+    // ── Admin actions (SM-443) ───────────────────────────────────────────────
+
+    /** Outcome of {@link #applyAdminActions}. */
+    public enum AdminResult
+    {
+        /** All actions applied. */
+        OK,
+        /** No such bank account. */
+        NO_ACCOUNT,
+        /** The account changed since the admin loaded it: nothing was applied. */
+        REVISION_CHANGED,
+        /** An action refers to something that does not exist or has an invalid value: nothing was applied. */
+        INVALID
+    }
+
+    /**
+     * SM-443: applies a list of admin actions to an account, all or nothing. Rejected as a whole when the account's
+     * revision is not {@code revision} or an action does not fit the current state. Each applied action is written to
+     * the account's events and to BankSystem's audit file with the admin's name. Admin actions ignore the locks (they
+     * are what sets them). The permission check is the caller's.
+     *
+     * @param revision  the account's revision the admin looked at (0 for an account without state)
+     * @param adminUuid the admin
+     * @param adminName the admin's name for events and audit
+     */
+    public AdminResult applyAdminActions(int accountNr, long revision, List<InvestmentAdminAction> actions, UUID adminUuid,
+                                         String adminName)
+    {
+        if (banks().getBankAccount(accountNr) == null) return AdminResult.NO_ACCOUNT;
+        InvestmentAccount a = accounts.get(accountNr);
+        if (revision != (a == null ? 0 : a.revision)) return AdminResult.REVISION_CHANGED;
+        for (InvestmentAdminAction act : actions)
+            if (!adminActionFits(a, act)) return AdminResult.INVALID;
+        LedgerActor actor = LedgerActor.admin(adminUuid, adminName);
+        for (InvestmentAdminAction act : actions)
+        {
+            a = accounts.get(accountNr);
+            if (a == null && act.kind() != InvestmentAdminAction.Kind.PAY_OUT && act.kind() != InvestmentAdminAction.Kind.CLEAR_ACCOUNT)
+                accounts.put(accountNr, a = new InvestmentAccount(accountNr));
+            if (a == null) continue; // an earlier action removed the account
+            applyAdminAction(a, act, adminName, actor);
+            a = accounts.get(accountNr);
+            if (a != null) a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
+        }
+        save();
+        return AdminResult.OK;
+    }
+
+    /** Whether the action refers to something that exists now, with a valid value. */
+    private boolean adminActionFits(@Nullable InvestmentAccount a, InvestmentAdminAction act)
+    {
+        InvestmentAccount.ItemState s = a == null || !act.item().isValid() ? null : a.items.get(act.item());
+        return switch (act.kind())
+        {
+            case CLOSE_POSITION -> s != null && s.size != 0;
+            case CANCEL_ORDER -> s != null && (act.orderId() < 0 ? s.stopLoss > 0 : findOrder(s, act.orderId()) != null);
+            case LOCK_ITEM -> act.item().isValid();
+            case LOCK_ACCOUNT -> true;
+            case SET_MAIN_BALANCE -> act.amount() >= 0;
+            case SET_ISOLATED_BALANCE -> act.amount() >= 0 && act.item().isValid()
+                    && (s == null || s.isolated || (s.size == 0 && s.orders.isEmpty()));
+            case PAY_OUT, CLEAR_ACCOUNT -> a != null;
+        };
+    }
+
+    private void applyAdminAction(InvestmentAccount a, InvestmentAdminAction act, String adminName, LedgerActor actor)
+    {
+        int nr = a.accountNr;
+        ItemID id = act.item();
+        String item = id.isValid() ? id.getName() : "";
+        InvestmentAccount.ItemState s = id.isValid() ? a.items.get(id) : null;
+        String type = "investment_" + act.kind().name().toLowerCase(Locale.ROOT);
+        String state;
+        String event = null; // null = the action writes its own event
+        switch (act.kind())
+        {
+            case CLOSE_POSITION -> {
+                if (s == null || s.size == 0) return;
+                closeAtLastPrice(a, id, s, InvestmentHistory.Cause.ADMIN, adminName); // writes the ADMIN_CLOSE event
+                state = "closed_at_last_price";
+            }
+            case CANCEL_ORDER -> {
+                if (s == null) return;
+                if (act.orderId() < 0) s.stopLoss = 0;
+                else
+                {
+                    InvestmentAccount.RestingOrder r = findOrder(s, act.orderId());
+                    if (r == null) return;
+                    removeCopy(market(id), r);
+                    s.orders.remove(r);
+                }
+                changed(a);
+                state = "cancelled_" + (act.orderId() < 0 ? "stop_loss" : "order_" + act.orderId());
+                event = adminName + ": cancelled " + (act.orderId() < 0 ? "the stop loss" : "an order") + " of " + item;
+            }
+            case LOCK_ITEM -> {
+                if (s == null) s = a.getOrCreate(id, settings().getLeverages()[0]);
+                s.locked = act.flag();
+                changed(a);
+                state = act.flag() ? "locked" : "unlocked";
+                event = adminName + ": " + (act.flag() ? "locked " : "unlocked ") + item;
+            }
+            case LOCK_ACCOUNT -> {
+                a.locked = act.flag();
+                changed(a);
+                state = act.flag() ? "locked" : "unlocked";
+                event = adminName + ": " + (act.flag() ? "locked" : "unlocked") + " the investment account";
+            }
+            case SET_MAIN_BALANCE -> {
+                long delta = act.amount() - a.mainBalance;
+                state = "main_balance " + a.mainBalance + "->" + act.amount();
+                a.mainBalance = act.amount();
+                a.paidIn += delta; // the edit counts as paid in / out, so the profit percentage is not distorted
+                if (a.mainBalance == 0) a.payoutFailed = false;
+                changed(a);
+                event = adminName + ": set the main balance to " + MoneyFormat.format(act.amount())
+                        + (delta >= 0 ? " (created " : " (removed ") + MoneyFormat.format(Math.abs(delta)) + ")";
+            }
+            case SET_ISOLATED_BALANCE -> {
+                if (s == null) s = a.getOrCreate(id, settings().getLeverages()[0]);
+                long delta = act.amount() - s.isolatedBalance;
+                state = "isolated_balance " + s.isolatedBalance + "->" + act.amount();
+                s.isolated = true;
+                s.isolatedBalance = act.amount();
+                a.paidIn += delta;
+                changed(a);
+                event = adminName + ": set the isolated balance of " + item + " to " + MoneyFormat.format(act.amount())
+                        + (delta >= 0 ? " (created " : " (removed ") + MoneyFormat.format(Math.abs(delta)) + ")";
+            }
+            case PAY_OUT -> {
+                boolean paidOut = closeAccount(nr, "admin " + adminName, InvestmentHistory.Cause.ADMIN, true);
+                state = paidOut ? "paid_out" : "payout_failed";
+            }
+            case CLEAR_ACCOUNT -> {
+                long money = a.mainBalance;
+                for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+                {
+                    InvestmentAccount.ItemState t = e.getValue();
+                    money += t.isolatedBalance;
+                    cancelPending(e.getKey(), t);
+                    cancelResting(e.getKey(), t);
+                    t.size = t.entryValue = t.isolatedBalance = t.stopLoss = 0;
+                    t.liquidating = t.marginCalled = false;
+                }
+                a.mainBalance = a.paidIn = 0;
+                a.payoutFailed = a.crossMarginCalled = false;
+                a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
+                changed(a);
+                state = "cleared money " + money;
+                event = adminName + ": cleared the account (deleted " + MoneyFormat.format(money) + " and all positions and orders)";
+            }
+            default -> { return; }
+        }
+        if (event != null) addAdminEvent(nr, event);
+        AdminAudit.adminChange(type, "account " + nr + (item.isEmpty() ? "" : " item " + AdminAudit.quote(item)), state, actor);
+        InvestmentAccount now = accounts.get(nr);
+        if (now != null && now.items.isEmpty() && !now.locked && now.mainBalance == 0 && !now.payoutFailed
+                && act.kind() == InvestmentAdminAction.Kind.CLEAR_ACCOUNT)
+            accounts.remove(nr);
     }
 
     /** Market deleted: closes its positions at the last price before the market is removed; isolated money returns to the main balance. */
@@ -1352,6 +1530,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             syncResting(); // SM-434: (re)place the book copies of the resting orders
         }
         long now = System.currentTimeMillis();
+        sampleOpenInterest(now);
         if (now - lastProfitSnapshotMs >= PROFIT_SNAPSHOT_INTERVAL_MS)
             recordProfits(now);
         store.flush(); // SM-435: this tick's history rows, one db-worker job
@@ -1570,6 +1749,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         {
             lastProfitThinMs = now;
             store.thinProfits(null, now);
+            store.thinOpenInterest(null, now);
         }
     }
 
@@ -1830,6 +2010,18 @@ public final class InvestmentManager implements IInvestmentFillListener
         markDirty();
     }
 
+    /** SM-443: number of accounts holding an open position in the market. */
+    public int getAccountsWithPosition(ItemID market)
+    {
+        int n = 0;
+        for (InvestmentAccount a : accounts.values())
+        {
+            InvestmentAccount.ItemState s = a.items.get(market);
+            if (s != null && s.size != 0) n++;
+        }
+        return n;
+    }
+
     /**
      * SM-437: open interest of one market, summed over the open positions of all accounts (read only).
      *
@@ -1847,5 +2039,101 @@ public final class InvestmentManager implements IInvestmentFillListener
             else sht -= s.size;
         }
         return new long[]{lng, sht};
+    }
+
+    // ── SM-450: open-interest history ────────────────────────────────────────
+
+    /** @return the smallest candle period in milliseconds: the open-interest history keeps one row per such period */
+    public long openInterestPeriodMs()
+    {
+        Long t = backend.SERVER_SETTINGS.MARKET.CANDLE_TIME.get();
+        return Math.max(1000L, t == null ? 60_000L : t);
+    }
+
+    /**
+     * Writes a row for every market whose open interest changed since its last row (and the markets that fell back to
+     * zero). Called by {@link #tick()}; public for the tests.
+     *
+     * @param now epoch milliseconds
+     */
+    public void sampleOpenInterest(long now)
+    {
+        if (accounts.isEmpty() && openInterestRows.isEmpty()) return;
+        Map<ItemID, long[]> current = new HashMap<>();
+        for (InvestmentAccount a : accounts.values())
+            for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+            {
+                long size = e.getValue().size;
+                if (size == 0) continue;
+                long[] oi = current.computeIfAbsent(e.getKey(), k -> new long[2]);
+                if (size > 0) oi[0] += size;
+                else oi[1] -= size;
+            }
+        for (Map.Entry<ItemID, long[]> e : current.entrySet()) recordOpenInterest(e.getKey(), e.getValue()[0], e.getValue()[1], now);
+        for (ItemID id : new ArrayList<>(openInterestRows.keySet()))
+            if (!current.containsKey(id)) recordOpenInterest(id, 0, 0, now);
+    }
+
+    /**
+     * Records the open interest of a market when it differs from the last row. A market without a row and without
+     * open interest writes nothing. Within one {@link #openInterestPeriodMs() period} the row of the period is
+     * overwritten (the last value wins), so a market never gets more than one row per period.
+     *
+     * @param id        the market
+     * @param openLong  open long positions (raw item units)
+     * @param openShort open short positions (raw item units)
+     * @param now       epoch milliseconds
+     */
+    public void recordOpenInterest(ItemID id, long openLong, long openShort, long now)
+    {
+        long[] last = openInterestRows.get(id);
+        if (last == null && (openLong != 0 || openShort != 0))
+        {
+            // after a restart the last row of the market is in the database: wait for it, so no duplicate row is written
+            CompletableFuture<long[]> load = openInterestLoads.computeIfAbsent(id, store::lastOpenInterest);
+            if (!load.isDone()) return; // the next sample asks again
+            last = load.getNow(null);
+            if (last != null) openInterestRows.put(id, last);
+        }
+        if (last == null ? openLong == 0 && openShort == 0 : last[1] == openLong && last[2] == openShort) return;
+        long period = openInterestPeriodMs();
+        if (last != null && Math.floorDiv(last[0], period) == Math.floorDiv(now, period))
+        {
+            store.updateOpenInterest(id, last[0], openLong, openShort);
+            last[1] = openLong;
+            last[2] = openShort;
+        }
+        else
+        {
+            store.insertOpenInterest(id, now, openLong, openShort);
+            openInterestRows.put(id, new long[]{now, openLong, openShort});
+        }
+    }
+
+    /**
+     * The open-interest history of a market in a time range, ascending; the last row before {@code fromMs} is included.
+     * The answer completes on the database thread.
+     */
+    public CompletableFuture<List<InvestmentMath.OpenInterestPoint>> openInterestHistory(ItemID id, long fromMs, long toMs)
+    {
+        return store.openInterestSeries(id, fromMs, toMs).thenApply(rows -> {
+            List<InvestmentMath.OpenInterestPoint> out = new ArrayList<>(rows.size());
+            for (long[] r : rows) out.add(new InvestmentMath.OpenInterestPoint(r[0], r[1], r[2]));
+            return out;
+        });
+    }
+
+    /** Test hook: the thinning of one market's open-interest rows at a chosen time. */
+    public void test_thinOpenInterest(ItemID id, long now)
+    {
+        store.thinOpenInterest(id, now);
+    }
+
+    /** Test hook: forgets and deletes the open-interest rows of a (test) market. */
+    public void test_removeOpenInterest(ItemID id)
+    {
+        openInterestRows.remove(id);
+        openInterestLoads.put(id, CompletableFuture.completedFuture(null)); // nothing to load for a test market
+        store.deleteOpenInterest(id);
     }
 }

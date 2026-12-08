@@ -109,10 +109,11 @@ public class InvestmentSettingsRequest extends StockMarketGenericRequest<Investm
      * @param realizedProfit     realized player profit on the market (raw money)
      * @param shortfall          liquidation shortfalls of the market (raw money)
      * @param virtualBankResult  realizedProfit + shortfall (raw money); positive = the virtual bank paid out more
+     * @param accountsWithPosition number of accounts holding an open position in this market
      */
     public record MarketRow(MarketOverride override, boolean tradable, List<Integer> leverages, long openInterestCap,
                             long defaultCap, long openLong, long openShort, long realizedProfit, long shortfall,
-                            long virtualBankResult)
+                            long virtualBankResult, int accountsWithPosition)
     {
         public static final StreamCodec<RegistryFriendlyByteBuf, MarketRow> STREAM_CODEC = StreamCodec.of(
                 (buf, r) -> {
@@ -126,9 +127,11 @@ public class InvestmentSettingsRequest extends StockMarketGenericRequest<Investm
                     buf.writeLong(r.realizedProfit);
                     buf.writeLong(r.shortfall);
                     buf.writeLong(r.virtualBankResult);
+                    buf.writeVarInt(r.accountsWithPosition);
                 },
                 buf -> new MarketRow(MarketOverride.STREAM_CODEC.decode(buf), buf.readBoolean(), readInts(buf), buf.readLong(),
-                        buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong()));
+                        buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(),
+                        buf.readVarInt()));
     }
 
     /** Wire form of {@link InvestmentManager.AffectedAccount}. */
@@ -314,7 +317,8 @@ public class InvestmentSettingsRequest extends StockMarketGenericRequest<Investm
             long[] oi = manager.getOpenInterest(id);
             rows.add(new MarketRow(o, manager.isTradable(m), Arrays.stream(manager.getLeverages(m)).boxed().toList(),
                     cap == Long.MAX_VALUE ? 0 : cap / scale, def == Long.MAX_VALUE ? 0 : def / scale, oi[0], oi[1],
-                    manager.getRealizedProfit(id), manager.getShortfall(id), manager.getVirtualBankResult(id)));
+                    manager.getRealizedProfit(id), manager.getShortfall(id), manager.getVirtualBankResult(id),
+                    manager.getAccountsWithPosition(id)));
         }
         return new OutputData(success, message, Global.of(settings.INVESTMENT), rows, manager.getAffectedAccounts(),
                 manager.getPayoutFailedAccounts());

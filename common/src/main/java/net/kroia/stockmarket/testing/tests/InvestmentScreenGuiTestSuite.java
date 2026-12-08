@@ -16,7 +16,10 @@ import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.investment.InvestmentManager.TransferKind;
 import net.kroia.stockmarket.screen.investment.InvestmentOrderPanel;
+import net.kroia.stockmarket.screen.ModSettingsScreen;
 import net.kroia.stockmarket.screen.investment.InvestmentPortfolioView;
+import net.kroia.stockmarket.screen.investment.InvestmentSettingsScreen;
+import net.kroia.stockmarket.screen.investment.InvestmentSwitchOffDialog;
 import net.kroia.stockmarket.screen.investment.InvestmentPositionPanel;
 import net.kroia.stockmarket.screen.investment.InvestmentTradeScreen;
 import net.kroia.stockmarket.screen.investment.InvestmentTradeView;
@@ -63,11 +66,22 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     @Override
     public void registerTests() {
         addTest("trade_view_places_short_market_order", this::test_tradeView);
+        // SM-440 review findings
+        addTest("trade_view_submit_disabled_after_leverage_drop", () -> tradeView(0, this::test_submitDisabledAfterLeverageDrop));
+        addTest("trade_view_max_order_size_info", () -> tradeView(2, this::test_maxOrderSizeInfo));
+        addTest("trade_view_margin_call_listed_before_liquidation", () -> tradeView(0, this::test_marginCallFirst));
+        addTest("trade_view_panel_buttons_share_right_edge", () -> tradeView(0, this::test_rightEdges));
+        // MU-188
+        addTest("trade_view_typing_replaces_selection_in_decimal_box", () -> tradeView(0, this::test_typeOverSelection));
         // SM-441: portfolio view, history tables, sorting, statistics
         addTest("portfolio_opens_with_key_widgets", () -> portfolio(false, this::test_portfolioWidgets));
         addTest("portfolio_history_and_fills_after_closed_trade", () -> portfolio(true, this::test_portfolioHistory));
         addTest("portfolio_sorting_reorders_rows", () -> portfolio(false, this::test_portfolioSorting));
         addTest("portfolio_statistics_match_server", () -> portfolio(true, this::test_portfolioStatistics));
+        // SM-442: investment settings screen and the switch-off warning
+        addTest("settings_use_default_on_off_and_save", () -> settingsTest(this::test_settingsUseDefault));
+        addTest("switch_off_warning_cancel_keeps_feature_on", () -> settingsTest(c -> test_switchOff(c, false)));
+        addTest("switch_off_warning_confirm_pays_out", () -> settingsTest(c -> test_switchOff(c, true)));
     }
 
     /** Everything the test sets up on the integrated server, and what it restores. */
@@ -161,6 +175,184 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 // best effort: the fixture is gone with the world
             }
         }
+    }
+
+    // ── SM-440 review findings: the trade view's order panel ─────────────────
+
+    /** What a trade-view test gets: the server, its setup and the open view. */
+    private record TCtx(MinecraftServer server, Setup setup, InvestmentTradeScreen screen, InvestmentTradeView view) {}
+
+    @FunctionalInterface
+    private interface TradeTest {
+        TestResult run(TCtx ctx) throws Exception;
+    }
+
+    /**
+     * Opens the trade view on a fixture market with the funded account (see {@link #test_tradeView}), sets the market's
+     * max order volume to {@code maxOrder} (0 = unlimited) and waits until the client has it, runs the test and
+     * cleans up.
+     */
+    private TestResult tradeView(long maxOrder, TradeTest test) {
+        MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+        if (server == null) return skip("needs the integrated server (singleplayer) to fund the investment account");
+        StockMarketModBackend.ServerInstances srv = StockMarketModBackend.getServerInstances();
+        if (srv == null || srv.MARKET_MANAGER.isSlave()) return skip("investments are master only");
+        StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
+        if (client == null) return skip("not in a world");
+        UUID self = Gui.onClient(() -> Minecraft.getInstance().player.getUUID());
+        Setup setup;
+        try {
+            setup = await(server.submit(() -> setUp(self)), WAIT_MS);
+        } catch (RuntimeException e) {
+            return fail("server setup failed: " + e.getMessage());
+        }
+        try {
+            ItemID id = setup.market;
+            await(server.submit(() -> {
+                backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings().maxOrderVolume = maxOrder;
+                return null;
+            }), WAIT_MS);
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS)) {
+                Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
+                if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
+                    return fail("fixture market " + id + " never reached the client");
+            }
+            Gui.onClient(() -> InvestmentTradeScreen.openScreen(id, -1));
+            InvestmentTradeScreen screen = Gui.waitForScreen(InvestmentTradeScreen.class, OPEN_TICKS);
+            if (screen == null) return fail("investment trade screen did not open");
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty())
+                return skip("needs the ModUtilities GuiLocator");
+            InvestmentTradeView view = screen.getView();
+            if (!Gui.waitUntil(() -> view.getSnapshot() != null && id.equals(view.getShownMarket()), OPEN_TICKS))
+                return fail("no snapshot or market: account " + view.getAccountNr() + ", market " + view.getShownMarket());
+            if (!Gui.waitUntil(() -> view.getSnapshot().mainBalance() == MAIN, DATA_TICKS))
+                return fail("main balance " + view.getSnapshot().mainBalance() + ", expected " + MAIN);
+            if (!Gui.waitUntil(() -> {
+                var st = client.MARKET_MANAGER.getMarket(id).getTradingStatus();
+                return st != null && st.maxOrderVolume() == maxOrder;
+            }, OPEN_TICKS)) return fail("the client never got the max order volume " + maxOrder + " of the market");
+            return test.run(new TCtx(server, setup, screen, view));
+        } catch (Exception e) {
+            return fail("exception: " + e);
+        } finally {
+            Gui.close();
+            try {
+                await(server.submit(() -> tearDown(setup)), WAIT_MS);
+            } catch (RuntimeException ignored) {
+                // best effort: the fixture is gone with the world
+            }
+        }
+    }
+
+    /**
+     * Leverage highest, Max, then the lowest leverage: the amount stays but the main balance no longer backs it, so the
+     * submit button has to be disabled with a reason in the hint; Max at the low leverage enables it again.
+     */
+    private TestResult test_submitDisabledAfterLeverageDrop(TCtx c) {
+        InvestmentOrderPanel panel = c.view().getOrderPanel();
+        List<Button> lev = panel.getLeverageButtons();
+        if (lev.size() < 2) return skip("needs at least two leverages, have " + lev.size());
+        String problem = click(panel.getMarginButtons()[1]);
+        if (problem == null) problem = click(lev.get(lev.size() - 1));
+        if (problem == null) problem = click(panel.getMaxButton());
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> panel.getAmountBox().getDouble() > 0 && panel.getSubmitButton().isInteractive(), DATA_TICKS))
+            return fail("highest leverage + Max: submit not enabled (amount '" + panel.getAmountBox().getText()
+                    + "', hint '" + panel.getHint().getText() + "')");
+        problem = click(lev.get(0));
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> !panel.getSubmitButton().isInteractive(), DATA_TICKS))
+            return fail("lowest leverage with the amount of the highest: submit stays enabled");
+        if (panel.getHint().getText().isEmpty()) return fail("submit disabled without a reason in the hint");
+        problem = click(panel.getMaxButton());
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> panel.getSubmitButton().isInteractive(), DATA_TICKS))
+            return fail("Max at the lowest leverage: submit stays disabled (hint '" + panel.getHint().getText() + "')");
+        return pass("an amount the balance cannot back disables submit with a reason; Max enables it again");
+    }
+
+    /**
+     * With a max order size of 2 items an amount of 10 shows "max order size is 2" and disables submit; 1 item is
+     * accepted. Typing a limit price also re-validates.
+     */
+    private TestResult test_maxOrderSizeInfo(TCtx c) {
+        InvestmentOrderPanel panel = c.view().getOrderPanel();
+        String problem = click(panel.getMarginButtons()[1]);
+        if (problem == null) problem = clickText("+10");
+        if (problem != null) return fail(problem);
+        String expected = InvestmentOrderPanel.maxOrderHintText(2 * MoneyFormat.SCALE);
+        if (!Gui.waitUntil(() -> expected.equals(panel.getHint().getText()), DATA_TICKS))
+            return fail("hint '" + panel.getHint().getText() + "', expected '" + expected + "'");
+        if (panel.getSubmitButton().isInteractive()) return fail("submit enabled above the max order size");
+        Gui.onClient(() -> panel.getAmountBox().setText("1"));
+        if (!Gui.waitUntil(() -> panel.getSubmitButton().isInteractive() && panel.getHint().getText().isEmpty(), DATA_TICKS))
+            return fail("1 item (max 2): submit '" + panel.getSubmitButton().isInteractive() + "', hint '" + panel.getHint().getText() + "'");
+        return pass("an amount above the max order size says so and disables submit; a smaller one is accepted");
+    }
+
+    /** The margin call row comes before the liquidation row, in the order panel's summary and the position panel. */
+    private TestResult test_marginCallFirst(TCtx c) {
+        InvestmentOrderPanel panel = c.view().getOrderPanel();
+        String mc = Gui.onClient(() -> InvestmentOrderPanel.keyText("margin_call_at"));
+        String liq = Gui.onClient(() -> InvestmentOrderPanel.keyText("liquidation_at"));
+        var keys = panel.getSummaryKeys();
+        int mcAt = -1, liqAt = -1;
+        for (int k = 0; k < keys.length; k++) {
+            if (keys[k].getText().equals(mc)) mcAt = k;
+            if (keys[k].getText().equals(liq)) liqAt = k;
+        }
+        if (mcAt < 0 || liqAt < 0) return fail("summary rows missing: margin call at " + mcAt + ", liquidation at " + liqAt);
+        if (mcAt + 1 != liqAt) return fail("order panel: margin call row " + mcAt + ", liquidation row " + liqAt);
+        var pos = c.view().getPositionPanel().getKeyLabels();
+        mcAt = liqAt = -1;
+        for (int k = 0; k < pos.length; k++) {
+            if (pos[k].getText().equals(mc)) mcAt = k;
+            if (pos[k].getText().equals(liq)) liqAt = k;
+        }
+        if (mcAt < 0 || liqAt != mcAt + 1) return fail("position panel: margin call row " + mcAt + ", liquidation row " + liqAt);
+        return pass("margin call is listed first, the liquidation below it, in both panels");
+    }
+
+    /** Every button that ends a row of the order panel ends at the same x (Long/Short, margin mode, leverage, Remove, Limit, Max, +, Set, submit). */
+    private TestResult test_rightEdges(TCtx c) {
+        InvestmentOrderPanel panel = c.view().getOrderPanel();
+        if (!Gui.waitUntil(() -> !panel.getLeverageButtons().isEmpty(), DATA_TICKS)) return fail("no leverage buttons");
+        // the panel is wider than its rows: also check an odd width, where the remainder of the division used to leave a gap
+        for (int extra = 0; extra < 3; extra++) {
+            final int e = extra;
+            List<Integer> rights = Gui.onClient(() -> {
+                panel.setSize(panel.getWidth() + e, panel.getHeight());
+                return panel.getRightEdgeButtons().stream().map(GuiElement::getRight).toList();
+            });
+            if (rights.stream().distinct().count() != 1)
+                return fail("right edges differ at width +" + e + ": " + rights);
+        }
+        return pass("all right-most buttons end at the same x for three panel widths");
+    }
+
+    /** MU-188: with the whole text of the amount box selected, typing a digit replaces it (it is not refused as "12.345"). */
+    private TestResult test_typeOverSelection(TCtx c) throws Exception {
+        InvestmentOrderPanel panel = c.view().getOrderPanel();
+        net.kroia.modutilities.gui.elements.TextBox box = panel.getAmountBox();
+        String problem = click(box);
+        if (problem != null) return fail(problem);
+        Gui.onClient(() -> box.setText("12.34"));
+        java.lang.reflect.Field start = net.kroia.modutilities.gui.elements.TextBox.class.getDeclaredField("selectionCursonIdxStart");
+        java.lang.reflect.Field end = net.kroia.modutilities.gui.elements.TextBox.class.getDeclaredField("selectionCursonIdxEnd");
+        start.setAccessible(true);
+        end.setAccessible(true);
+        Gui.onClient(() -> {
+            try {
+                start.setInt(box, 0);
+                end.setInt(box, box.getText().length());
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        Gui.type("5");
+        String text = Gui.onClient(box::getText);
+        if (!text.equals("5")) return fail("typing '5' over the selected '12.34' gave '" + text + "'");
+        return pass("a typed digit replaces the selection in a field limited to two decimals");
     }
 
     // ── SM-441: portfolio view ───────────────────────────────────────────────
@@ -368,6 +560,157 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         Gui.click(n.x() + (header.getColumnX(column) + header.getColumnWidth(column) / 2.0) * scale, n.centerY(), 0);
         Gui.waitTicks(2);
         return null;
+    }
+
+    // ── SM-442: investment settings ──────────────────────────────────────────
+
+    @FunctionalInterface
+    private interface SettingsTest {
+        TestResult run(Ctx2 ctx) throws Exception;
+    }
+
+    /** What a settings test gets: the server and its setup. */
+    private record Ctx2(MinecraftServer server, Setup setup) {}
+
+    /**
+     * Sets up the fixture market and the funded account, runs the test and cleans up: the account is paid out, the
+     * market deleted and Investment.ENABLED, the leverage list, and every other value the test changed are put back.
+     */
+    private TestResult settingsTest(SettingsTest test) {
+        MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+        if (server == null) return skip("needs the integrated server (singleplayer) to fund the investment account");
+        StockMarketModBackend.ServerInstances srv = StockMarketModBackend.getServerInstances();
+        if (srv == null || srv.MARKET_MANAGER.isSlave()) return skip("investments are master only");
+        if (StockMarketModBackend.getClientInstances() == null) return skip("not in a world");
+        UUID self = Gui.onClient(() -> Minecraft.getInstance().player.getUUID());
+        // the requests need operator level 2 and the StockMarket admin flag (same pattern as ClientSettingsSyncTestSuite)
+        boolean op = await(server.submit(() -> net.kroia.modutilities.PermissionCompat.hasPermission(
+                server.getPlayerList().getPlayer(self), net.kroia.stockmarket.util.StockMarketPermissions.FALLBACK_LEVEL)), WAIT_MS);
+        if (!op) return skip("the player has no operator level 2 (cheats off)");
+        boolean wasAdmin = await(server.submit(() -> srv.MARKET_MANAGER.getSync().isStockmarketAdmin(self)), WAIT_MS);
+        Setup setup;
+        String leverageBefore;
+        try {
+            if (!wasAdmin) await(server.submit(() -> srv.MARKET_MANAGER.getSync().setStockmarketAdminMode(self, true)), WAIT_MS);
+            setup = await(server.submit(() -> setUp(self)), WAIT_MS);
+            leverageBefore = await(server.submit(() -> backend().SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.get()), WAIT_MS);
+        } catch (RuntimeException e) {
+            return fail("server setup failed: " + e.getMessage());
+        }
+        try {
+            return test.run(new Ctx2(server, setup));
+        } catch (Exception e) {
+            return fail("exception: " + e);
+        } finally {
+            Gui.close();
+            try {
+                await(server.submit(() -> {
+                    backend().SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set(leverageBefore);
+                    if (!wasAdmin) srv.MARKET_MANAGER.getSync().setStockmarketAdminMode(self, false);
+                    return tearDown(setup);
+                }), WAIT_MS);
+            } catch (RuntimeException ignored) {
+                // best effort: the fixture is gone with the world
+            }
+        }
+    }
+
+    /**
+     * "Use default" greys the market's value out and shows the global one; unchecking makes it editable; saving
+     * sends the market's own list and the changed global list; checking "use default" again and saving removes the
+     * market's own list.
+     */
+    private TestResult test_settingsUseDefault(Ctx2 c) {
+        ItemID id = c.setup().market;
+        Gui.onClient(() -> net.kroia.modutilities.gui.client.ClientCompat.setScreen(new InvestmentSettingsScreen(null)));
+        InvestmentSettingsScreen screen = Gui.waitForScreen(InvestmentSettingsScreen.class, OPEN_TICKS);
+        if (screen == null) return fail("investment settings screen did not open");
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        if (!Gui.waitUntil(screen::isLoaded, OPEN_TICKS)) return fail("settings never loaded: " + screen.getStatusText());
+        Gui.onClient(() -> screen.select(id));
+        if (!id.equals(screen.getSelected())) return fail("fixture market cannot be selected (greyed out?)");
+        if (!Gui.waitUntil(() -> screen.getLeverageDefaultBox().isChecked() && !screen.getLeverageBox().isInteractive(), DATA_TICKS))
+            return fail("use default: the leverage field is not greyed out");
+        if (!screen.getLeverageBox().getText().equals(screen.getGlobalLeverageBox().getText()))
+            return fail("use default: the field shows '" + screen.getLeverageBox().getText() + "', not the global '"
+                    + screen.getGlobalLeverageBox().getText() + "'");
+        if (screen.hasUnsavedChanges()) return fail("unsaved changes right after loading");
+
+        String problem = click(screen.getLeverageDefaultBox());
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> !screen.getLeverageDefaultBox().isChecked() && screen.getLeverageBox().isInteractive(), DATA_TICKS))
+            return fail("use default off: the leverage field is not editable");
+        Gui.onClient(() -> {
+            screen.getLeverageBox().setText("2, 4");
+            screen.getGlobalLeverageBox().setText("1, 2, 3, 5");
+        });
+        if (!Gui.waitUntil(screen::hasUnsavedChanges, DATA_TICKS)) return fail("edits not counted as unsaved changes");
+        problem = click(screen.getSaveButton());
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> !screen.hasUnsavedChanges() && screen.isLoaded(), OPEN_TICKS))
+            return fail("save did not finish: " + screen.getStatusText());
+        int[] own = await(c.server().submit(() -> {
+            var ms = backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings();
+            return ms.investmentLeverages;
+        }), WAIT_MS);
+        if (!java.util.Arrays.equals(own, new int[]{2, 4})) return fail("server market leverages " + java.util.Arrays.toString(own) + ", expected [2, 4]");
+        String global = await(c.server().submit(() -> backend().SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.get()), WAIT_MS);
+        if (!java.util.Arrays.equals(net.kroia.stockmarket.StockMarketModSettings.Investment.parseLeverages(global), new int[]{1, 2, 3, 5}))
+            return fail("server global leverages '" + global + "', expected 1, 2, 3, 5");
+
+        problem = click(screen.getLeverageDefaultBox());
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> screen.getLeverageDefaultBox().isChecked() && screen.hasUnsavedChanges(), DATA_TICKS))
+            return fail("use default on again: not counted as a change");
+        problem = click(screen.getSaveButton());
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> !screen.hasUnsavedChanges() && screen.isLoaded(), OPEN_TICKS))
+            return fail("second save did not finish: " + screen.getStatusText());
+        int[] after = await(c.server().submit(() -> backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings().investmentLeverages), WAIT_MS);
+        if (after != null && after.length > 0) return fail("server market still has its own leverages " + java.util.Arrays.toString(after));
+        return pass("use default greys out and follows the global list, save stores the market's own list, use default removes it");
+    }
+
+    /**
+     * Switching the feature off in the mod settings screen and pressing Apply opens the warning with the funded
+     * account. Cancel sends nothing (the feature stays on, the money stays in the account); the confirm button
+     * switches the feature off and pays the account back into its bank account.
+     */
+    private TestResult test_switchOff(Ctx2 c, boolean confirm) {
+        Setup setup = c.setup();
+        Gui.onClient(() -> ModSettingsScreen.open(null));
+        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, 40);
+        if (screen == null) return skip("the mod settings screen needs operator level 2 on the master");
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        if (!Gui.waitUntil(screen::isLoaded, OPEN_TICKS)) return fail("mod settings never loaded");
+        Gui.onClient(() -> screen.getInvestmentSection().setFeatureEnabled(false));
+        String problem = click(screen.getApplyButton());
+        if (problem != null) return fail(problem);
+        InvestmentSwitchOffDialog dialog = Gui.waitForScreen(InvestmentSwitchOffDialog.class, OPEN_TICKS);
+        if (dialog == null) return fail("no warning dialog after switching the feature off");
+        if (dialog.getShownAccounts().stream().noneMatch(a -> a.accountNr() == setup.account))
+            return fail("the dialog does not list the funded account " + setup.account);
+        boolean enabled;
+        if (!confirm) {
+            problem = click(dialog.getCancelButton());
+            if (problem != null) return fail(problem);
+            if (Gui.waitForScreen(ModSettingsScreen.class, 40) == null) return fail("Cancel did not return to the mod settings");
+            Gui.waitTicks(20); // nothing may be sent after Cancel
+            enabled = await(c.server().submit(() -> backend().SERVER_SETTINGS.INVESTMENT.ENABLED.get()), WAIT_MS);
+            if (!enabled) return fail("Cancel switched the feature off");
+            long main = await(c.server().submit(() -> manager().snapshot(setup.account).mainBalance()), WAIT_MS);
+            if (main != MAIN) return fail("Cancel changed the main balance to " + main);
+            return pass("Cancel keeps the feature on and the money in the account");
+        }
+        problem = click(dialog.getConfirmButton());
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> !Boolean.TRUE.equals(backend().SERVER_SETTINGS.INVESTMENT.ENABLED.get())))
+            return fail("the feature is still on after confirming");
+        if (!waitServer(c.server(), () -> manager().getAffectedAccounts().stream().noneMatch(a -> a.accountNr() == setup.account)))
+            return fail("the account was not paid out");
+        long bank = await(c.server().submit(() -> currencyBank(setup.account).getBalance()), WAIT_MS);
+        if (bank < setup.bankBefore + MAIN) return fail("bank balance " + bank + ", expected at least " + (setup.bankBefore + MAIN));
+        return pass("confirming switches the feature off and pays " + MAIN + " back into the bank account");
     }
 
     // ── server side (integrated server thread) ───────────────────────────────

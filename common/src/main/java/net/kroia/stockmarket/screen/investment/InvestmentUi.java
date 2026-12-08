@@ -31,7 +31,8 @@ final class InvestmentUi
     static final int UNSELECTED = Button.DEFAULT_BACKGROUND_COLOR;
     /** Highlight of a button the player should press next (variant d: Add). */
     static final int HIGHLIGHT = 0xFFe8901c;
-    static final int TEXT_DIM = 0xFFAAAAAA;
+    /** Secondary text (hints, notes): light, because the GUI background is gray and mid-gray text is hard to read on it. */
+    static final int TEXT_DIM = 0xFFEDEDED;
     static final int TEXT_WARN = 0xFFFF7060;
     /** SM-441: positive profit. */
     static final int TEXT_GOOD = 0xFF7CFF9C;

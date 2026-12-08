@@ -64,7 +64,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
     private final Label emptyHint = InvestmentUi.label(InvestmentUi.tr("hint.until_first_order"));
     private final Label[] keys = new Label[10];
     private final Label[] values = new Label[10];
-    private final Button closeBtn, addBtn, removeBtn, addTpBtn;
+    private final Button closeBtn, addBtn, removeBtn;
     private final Label tpslTitle = InvestmentUi.label(InvestmentUi.tr("tpsl_title"));
     private final Label dragHint = InvestmentUi.label(InvestmentUi.tr("hint.drag_tags"));
     private final SortableListHeader<OrderRow> tpslHeader = new SortableListHeader<>();
@@ -93,9 +93,10 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         setEnableBackground(true);
 
         // Position tab
+        // the margin call comes first, the liquidation below it
         String[] keyNames = {"size", "entry_price", "price", "pl", "position_value",
-                "isolated_balance", "required_margin", "free_in_balance", "liquidation_at", "margin_call_at"};
-        String[] tipNames = {"size", "entry", "price", "pl", "position_value", "iso", "required", "isofree", "liq_at", "mc_at"};
+                "isolated_balance", "required_margin", "free_in_balance", "margin_call_at", "liquidation_at"};
+        String[] tipNames = {"size", "entry", "price", "pl", "position_value", "iso", "required", "isofree", "mc_at", "liq_at"};
         for (int k = 0; k < keys.length; k++)
         {
             keys[k] = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr(keyNames[k])), tipNames[k]);
@@ -108,7 +109,6 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
                 () -> view.openDialog(InvestmentTransferDialog.Mode.MOVE_MARGIN, true)), "add");
         removeBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("remove_margin"),
                 () -> view.openDialog(InvestmentTransferDialog.Mode.MOVE_MARGIN, false)), "rem");
-        addTpBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("add_take_profit"), this::addTakeProfit), "add_tp");
         emptyHint.setTextColor(InvestmentUi.TEXT_DIM);
         dragHint.setTextColor(InvestmentUi.TEXT_DIM);
         dragHint.setTextFontScale(0.6f);
@@ -120,7 +120,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
                 SortableListHeader.Column.<OrderRow>fixed("", 14, Alignment.CENTER, null)));
         tpslHeader.setOnSortChanged(this::refillLists);
         for (GuiElement e : new GuiElement[]{headLabel, emptyLabel, emptyHint, closeBtn, addBtn, removeBtn, tpslTitle,
-                tpslHeader, tpslList, addTpBtn, dragHint})
+                tpslHeader, tpslList, dragHint})
             positionTab.addChild(e);
 
         // Pending orders tab
@@ -168,25 +168,6 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         view.order(-i.size(), i.isolated(), i.leverage(), true);
     }
 
-    /** Adds a take profit 5 % beyond the price for the part of the position no take profit covers yet. */
-    private void addTakeProfit()
-    {
-        InvestmentSnapshot.Item i = view.item();
-        if (i == null || i.size() == 0) return;
-        long free = freeForTakeProfit(i);
-        if (free <= 0) return;
-        long price = view.price() * (i.size() > 0 ? 105 : 95) / 100;
-        view.limit(Action.PLACE_TAKE_PROFIT, 0, free, price, false, 0);
-    }
-
-    private static long freeForTakeProfit(InvestmentSnapshot.Item i)
-    {
-        long covered = 0;
-        for (InvestmentSnapshot.Resting r : i.orders())
-            if (r.takeProfit()) covered += Math.abs(r.volume());
-        return Math.abs(i.size()) - covered;
-    }
-
     // ── refresh ──────────────────────────────────────────────────────────────
 
     /** Updates the numbers and, when the item changed, the order lists. */
@@ -212,7 +193,6 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         closeBtn.setInteractive(!locked && open && !i.orderPending() && !i.liquidating());
         addBtn.setInteractive(!locked);
         removeBtn.setInteractive(!locked && open && i.available() > 0);
-        addTpBtn.setInteractive(!locked && open && freeForTakeProfit(i) > 0);
 
         if (open && s != null)
         {
@@ -232,9 +212,9 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
             values[5].setText(InvestmentUi.money(base));
             values[6].setText(InvestmentUi.money(i.requiredMargin()));
             values[7].setText(InvestmentUi.money(i.available()));
-            values[8].setText(target(i.liquidationPrice(), i.price(), !i.isolated()));
-            values[9].setText(target(view.thresholdPrice(i.size(), i.entryValue(), i.isolated(), i.isolatedBalance(),
+            values[8].setText(target(view.thresholdPrice(i.size(), i.entryValue(), i.isolated(), i.isolatedBalance(),
                     s.marginCallFraction()), i.price(), !i.isolated()));
+            values[9].setText(target(i.liquidationPrice(), i.price(), !i.isolated()));
         }
 
         if (!java.util.Objects.equals(i, shownItem))
@@ -356,6 +336,8 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
 
     /** @return the rows of the pending-orders list (GUI tests) */
     public List<OrderRow> getPendingRows() { return pendingRows; }
+    /** @return the key labels of the position tab's numbers, in the order they are listed (GUI tests) */
+    public Label[] getKeyLabels() { return keys; }
     /** @return the tabs (GUI tests) */
     public TabElement getTabs() { return tabs; }
 
@@ -394,27 +376,29 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         headLabel.setBounds(p, p, w, ROW);
         emptyLabel.setBounds(p, p, w, ROW);
         emptyHint.setBounds(p, p + ROW, w, ROW);
-        int colW = Math.max(60, w * 2 / 5) / 2;
+        // the numbers take the left half, the take profit / stop loss list the rest of the panel's width
+        int numW = w * 11 / 20;
+        int pairW = (numW - 4) / 2;
+        int keyW = pairW * 2 / 5, valW = pairW - keyW;
         int y0 = p + ROW + 2;
         for (int k = 0; k < keys.length; k++)
         {
             int col = k / 5, rowIdx = k % 5;
-            int x = p + col * (2 * colW + 4);
-            keys[k].setBounds(x, y0 + rowIdx * ROW, colW, ROW);
-            values[k].setBounds(x + colW, y0 + rowIdx * ROW, colW, ROW);
+            int x = p + col * (pairW + 4);
+            keys[k].setBounds(x, y0 + rowIdx * ROW, keyW, ROW);
+            values[k].setBounds(x + keyW, y0 + rowIdx * ROW, valW, ROW);
         }
         int btnY = y0 + 5 * ROW + 3;
-        int btnW = (4 * colW + 4 - 8) / 3;
+        int btnW = (numW - 8) / 3;
         closeBtn.setBounds(p, btnY, btnW, ROW + 2);
         addBtn.setBounds(closeBtn.getRight() + 4, btnY, btnW, ROW + 2);
         removeBtn.setBounds(addBtn.getRight() + 4, btnY, btnW, ROW + 2);
-        int listX = p + 4 * colW + 12;
+        int listX = p + numW + 8;
         int listW = p + w - listX;
         tpslTitle.setBounds(listX, p, listW, ROW);
-        int bottomH = ROW + 2;
+        int hintH = 9;
         InvestmentTable.place(tpslHeader, tpslList, listX, tpslTitle.getBottom(), listW,
-                Math.max(0, h - tpslTitle.getBottom() - bottomH - 9 - p));
-        addTpBtn.setBounds(listX, tpslList.getBottom() + 1, listW / 3, bottomH);
-        dragHint.setBounds(listX, addTpBtn.getBottom(), listW, 9);
+                Math.max(0, h - tpslTitle.getBottom() - hintH - p));
+        dragHint.setBounds(listX, tpslList.getBottom() + 1, listW, hintH);
     }
 }

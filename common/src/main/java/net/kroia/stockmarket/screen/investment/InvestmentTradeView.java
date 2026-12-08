@@ -625,7 +625,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         int leftW = w - rightW - 2 * p - s;
         int restH = h - y - p;
         int histW = leftW / 10;
-        int chartH = restH * 3 / 5;
+        int chartH = restH * 11 / 20; // the position panel needs the height for its take profit / stop loss list
         chart.setBounds(p, y, leftW - histW, chartH);
         histogram.setBounds(chart.getRight(), y, histW, chartH);
         positionPanel.setBounds(p, chart.getBottom() + s, leftW, restH - chartH - s);

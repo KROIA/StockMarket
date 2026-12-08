@@ -9,6 +9,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.investment.InvestmentAccount;
+import net.kroia.stockmarket.investment.InvestmentAdminAction;
 import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.stockmarket.investment.InvestmentStatistics;
 import net.kroia.stockmarket.investment.InvestmentManager;
@@ -106,6 +107,15 @@ public class InvestmentTestSuite extends TestSuite
         addTest("itemIdMerged_positionFollows_orClosed", () -> scratch(this::test_itemIdMerged));
         addTest("itemIdRemoved_closedAtLastPrice", () -> scratch(this::test_itemIdRemoved));
         addTest("virtualBank_realizedPlusShortfall_alerts", () -> scratch(this::test_virtualBank));
+        // SM-443: admin actions
+        addTest("admin_closePosition_atLastPrice_eventAndAudit", () -> scratch(this::test_adminClose));
+        addTest("admin_cancelOrder_andStopLoss", () -> scratch(this::test_adminCancel));
+        addTest("admin_locks_blockPlayer_liquidationRuns", () -> scratch(this::test_adminLocks));
+        addTest("admin_editBalances_createsAndRemovesMoney", () -> scratch(this::test_adminEdit));
+        addTest("admin_payOut_closesAndPaysBank_lockStays", () -> scratch(this::test_adminPayOut));
+        addTest("admin_clear_deletesWithoutPayout", () -> scratch(this::test_adminClear));
+        addTest("admin_save_rejectedAsAWhole", () -> scratch(this::test_adminRejected));
+        addTest("admin_request_permissionAndAnswer", () -> scratch(this::test_adminRequest));
     }
 
     @Override
@@ -1261,6 +1271,235 @@ public class InvestmentTestSuite extends TestSuite
             backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.set(profitThresholdBefore);
         }
         return pass("the virtual bank result is realized profit plus shortfall; shortfalls and fast profits alert the admins");
+    }
+
+    // ── SM-443: admin actions ────────────────────────────────────────────────
+
+    private static final java.util.UUID ADMIN = java.util.UUID.nameUUIDFromBytes("sm443-admin".getBytes());
+    private static final String ADMIN_NAME = "TestAdmin443";
+
+    private Manager_AdminResult adminSave(int nr, InvestmentAdminAction... actions)
+    {
+        return new Manager_AdminResult(manager.applyAdminActions(nr, manager.getAccount(nr) == null ? 0 : manager.getAccount(nr).revision,
+                List.of(actions), ADMIN, ADMIN_NAME));
+    }
+
+    /** Wrapper so the tests read "adminSave(...).is(OK)". */
+    private record Manager_AdminResult(InvestmentManager.AdminResult result)
+    {
+        boolean is(InvestmentManager.AdminResult r) { return result == r; }
+    }
+
+    private InvestmentAdminAction act(InvestmentAdminAction.Kind kind, long orderId, long amount, boolean flag)
+    {
+        return InvestmentAdminAction.of(kind, item, orderId, amount, flag);
+    }
+
+    /** An account with a 2x long position on an isolated pool of 10'000. */
+    private int accountWithPosition(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, null);
+        manager.placeMarketOrder(nr, item, scale, true, 2, null);
+        step(2);
+        return nr;
+    }
+
+    private List<InvestmentHistory.Event> adminEvents(int nr) throws Exception
+    {
+        return manager.historyPage(nr, InvestmentHistory.PageKind.EVENTS, 0, 100, false).get(30, TimeUnit.SECONDS).events();
+    }
+
+    private TestResult test_adminClose(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        if (state(nr).size <= 0) return fail("no position opened");
+        manager.placeLimitOrder(nr, item, scale, PRICE - 500, true, 2, null);
+        manager.placeTakeProfit(nr, item, scale, PRICE + 500, null);
+        long price = market.getCurrentMarketPrice();
+        long orders = market.getLimitOrders().size();
+        market.test_setCurrentMarketPrice(PRICE + 300); // an unrealized profit to realize
+        long pool = state(nr).isolatedBalance;
+        if (!adminSave(nr, act(InvestmentAdminAction.Kind.CLOSE_POSITION, 0, 0, false)).is(InvestmentManager.AdminResult.OK)) return fail("save refused");
+        InvestmentAccount.ItemState s = state(nr);
+        if (s != null && (s.size != 0 || !s.orders.isEmpty())) return fail("position or orders left: " + s.size + " / " + s.orders.size());
+        if (market.getCurrentMarketPrice() != PRICE + 300) return fail("the close moved the market price");
+        if (!bookCopies().isEmpty() || ((ServerMarket) market).getIncomingOrders().stream().anyMatch(Order::isInvestmentOrder)) return fail("order left in the book");
+        if (s == null || s.isolatedBalance <= pool) return fail("the profit was not booked into the pool");
+        boolean event = adminEvents(nr).stream().anyMatch(e -> e.kind() == InvestmentHistory.EventKind.ADMIN_CLOSE && e.text().contains(ADMIN_NAME));
+        if (!event) return fail("no admin close event with the admin's name");
+        java.nio.file.Path audit = net.kroia.banksystem.banking.ledger.AdminAudit.auditFile(java.time.LocalDate.now());
+        if (audit != null && java.nio.file.Files.exists(audit))
+        {
+            String text = java.nio.file.Files.readString(audit);
+            if (!text.contains("investment_close_position account " + nr) || !text.contains(ADMIN_NAME)) return fail("no audit line with the admin's name");
+        }
+        return pass("a close ends the position at the last price without an order, cancels its orders, writes the event and the audit line");
+    }
+
+    private TestResult test_adminCancel(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        manager.placeTakeProfit(nr, item, scale, PRICE + 800, null);
+        manager.setStopLoss(nr, item, PRICE - 500);
+        long orderId = state(nr).orders.get(0).id;
+        if (!adminSave(nr, act(InvestmentAdminAction.Kind.CANCEL_ORDER, orderId, 0, false),
+                act(InvestmentAdminAction.Kind.CANCEL_ORDER, -1, 0, false)).is(InvestmentManager.AdminResult.OK)) return fail("save refused");
+        InvestmentAccount.ItemState s = state(nr);
+        if (!s.orders.isEmpty() || s.stopLoss != 0) return fail("order or stop loss left");
+        if (s.size <= 0) return fail("the position must stay");
+        if (adminSave(nr, act(InvestmentAdminAction.Kind.CANCEL_ORDER, orderId, 0, false)).result() != InvestmentManager.AdminResult.INVALID)
+            return fail("cancelling a missing order was accepted");
+        return pass("an admin cancels a resting order and the stop loss, a missing order is refused");
+    }
+
+    private TestResult test_adminLocks(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        InvestmentAdminAction.Kind lockItem = InvestmentAdminAction.Kind.LOCK_ITEM;
+        if (!adminSave(nr, act(lockItem, 0, 0, true)).is(InvestmentManager.AdminResult.OK)) return fail("item lock refused");
+        if (manager.placeMarketOrder(nr, item, scale, true, 2, null) != Result.ITEM_LOCKED) return fail("item lock does not stop an order");
+        if (manager.closePosition(nr, item, null) != Result.ITEM_LOCKED) return fail("item lock does not stop a close");
+        if (manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 100, null) != Result.ITEM_LOCKED) return fail("item lock does not stop a margin move");
+        if (!manager.snapshot(nr).items().get(0).locked()) return fail("snapshot does not show the item lock");
+        if (!adminSave(nr, act(lockItem, 0, 0, false), InvestmentAdminAction.of(InvestmentAdminAction.Kind.LOCK_ACCOUNT, ItemID.INVALID_ID, 0, 0, true))
+                .is(InvestmentManager.AdminResult.OK)) return fail("account lock refused");
+        if (manager.placeMarketOrder(nr, item, scale, true, 2, null) != Result.ACCOUNT_LOCKED) return fail("account lock does not stop an order");
+        if (manager.transfer(nr, TransferKind.MAIN_TO_BANK, null, 100, null) != Result.ACCOUNT_LOCKED) return fail("account lock does not stop a withdraw");
+        if (manager.transfer(nr, TransferKind.BANK_TO_MAIN, null, 100, null) != Result.ACCOUNT_LOCKED) return fail("account lock does not stop a deposit");
+        InvestmentSnapshot snapshot = manager.snapshot(nr);
+        if (!snapshot.locked() || snapshot.bankLocked()) return fail("the two locks are not separate in the snapshot");
+        // a frozen bank account shows as the separate bank lock
+        var banks = backend.BANK_SYSTEM_API.getServerBankManager().getSync();
+        banks.setAccountFrozen(nr, true, LedgerActor.system());
+        try {
+            if (!manager.snapshot(nr).bankLocked() || manager.placeMarketOrder(nr, item, scale, true, 2, null) != Result.BANK_LOCKED) return fail("bank lock not read");
+        } finally {
+            banks.setAccountFrozen(nr, false, LedgerActor.system());
+        }
+        // the engine keeps running: a liquidation happens under both locks
+        long shortfallBefore = manager.getShortfall(item);
+        // 2x on an isolated pool: only a fall to ~zero reaches the liquidation level (a -50 % move is a -50 % loss of the pool)
+        market.test_setCurrentMarketPrice(1);
+        manager.tick();
+        if (!state(nr).liquidating) return fail("a locked account is not liquidated");
+        step(10);
+        if (state(nr) != null && state(nr).size != 0) return fail("liquidation did not close the locked position");
+        if (manager.getShortfall(item) < shortfallBefore) return fail("shortfall went down");
+        return pass("item lock and account lock stop the player (orders, closes, transfers) and show separately from the bank lock; liquidation still runs");
+    }
+
+    private TestResult test_adminEdit(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        InvestmentAccount a = manager.getAccount(nr);
+        long main = a.mainBalance, paidIn = a.paidIn, iso = state(nr).isolatedBalance;
+        if (!adminSave(nr, InvestmentAdminAction.of(InvestmentAdminAction.Kind.SET_MAIN_BALANCE, ItemID.INVALID_ID, 0, main + 5000, false),
+                act(InvestmentAdminAction.Kind.SET_ISOLATED_BALANCE, 0, iso - 1000, false)).is(InvestmentManager.AdminResult.OK)) return fail("save refused");
+        if (a.mainBalance != main + 5000 || state(nr).isolatedBalance != iso - 1000) return fail("balances not set");
+        if (a.paidIn != paidIn + 4000) return fail("paidIn not moved by the created money: " + (a.paidIn - paidIn));
+        if (adminEvents(nr).stream().filter(e -> e.kind() == InvestmentHistory.EventKind.ADMIN).count() != 2) return fail("expected two admin events");
+        if (adminSave(nr, InvestmentAdminAction.of(InvestmentAdminAction.Kind.SET_MAIN_BALANCE, ItemID.INVALID_ID, 0, -1, false)).result() != InvestmentManager.AdminResult.INVALID)
+            return fail("a negative balance was accepted");
+        return pass("the main and isolated balance can be set; created or removed money moves paidIn and is written to the events");
+    }
+
+    private TestResult test_adminPayOut(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        long bankBefore = bank(nr);
+        long total = manager.getAccount(nr).mainBalance + state(nr).isolatedBalance;
+        if (!adminSave(nr, InvestmentAdminAction.of(InvestmentAdminAction.Kind.LOCK_ACCOUNT, ItemID.INVALID_ID, 0, 0, true),
+                InvestmentAdminAction.of(InvestmentAdminAction.Kind.PAY_OUT, ItemID.INVALID_ID, 0, 0, false)).is(InvestmentManager.AdminResult.OK))
+            return fail("save refused");
+        InvestmentAccount a = manager.getAccount(nr);
+        if (a == null || !a.locked) return fail("the lock did not outlive the payout");
+        if (a.mainBalance != 0 || a.hasOpenItems()) return fail("account not emptied");
+        if (bank(nr) < bankBefore + total - 1) return fail("the bank was not paid: " + (bank(nr) - bankBefore) + " of " + total);
+        boolean adminClose = manager.historyPage(nr, InvestmentHistory.PageKind.CLOSED, 0, 10, false).get(30, TimeUnit.SECONDS).closed().stream()
+                .anyMatch(c -> c.endedBy() == InvestmentHistory.Cause.ADMIN);
+        if (!adminClose) return fail("the closed position is not marked as ended by an admin");
+        return pass("pay out closes at the last price (cause ADMIN), moves all money to the bank account and keeps the lock");
+    }
+
+    private TestResult test_adminClear(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        manager.placeLimitOrder(nr, item, scale, PRICE - 500, true, 2, null);
+        long bankBefore = bank(nr);
+        if (!adminSave(nr, InvestmentAdminAction.of(InvestmentAdminAction.Kind.CLEAR_ACCOUNT)).is(InvestmentManager.AdminResult.OK)) return fail("save refused");
+        if (manager.getAccount(nr) != null && (manager.getAccount(nr).mainBalance != 0 || manager.getAccount(nr).hasOpenItems()))
+            return fail("account not cleared");
+        if (bank(nr) != bankBefore) return fail("clear paid something out");
+        if (!bookCopies().isEmpty()) return fail("an order stayed in the book");
+        if (adminEvents(nr).stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.ADMIN && e.text().contains(ADMIN_NAME))) return fail("no event");
+        return pass("clear deletes positions, orders and money without a payout");
+    }
+
+    private TestResult test_adminRejected(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        long revision = manager.getAccount(nr).revision;
+        // something happens on the account after the admin loaded it
+        manager.transfer(nr, TransferKind.BANK_TO_MAIN, null, 1000, null);
+        List<InvestmentAdminAction> actions = List.of(act(InvestmentAdminAction.Kind.CLOSE_POSITION, 0, 0, false),
+                InvestmentAdminAction.of(InvestmentAdminAction.Kind.LOCK_ACCOUNT, ItemID.INVALID_ID, 0, 0, true));
+        if (manager.applyAdminActions(nr, revision, actions, ADMIN, ADMIN_NAME) != InvestmentManager.AdminResult.REVISION_CHANGED) return fail("a stale revision was accepted");
+        if (state(nr).size <= 0 || manager.getAccount(nr).locked) return fail("a rejected save applied something");
+        // an invalid last action rejects the valid first one too
+        List<InvestmentAdminAction> bad = List.of(InvestmentAdminAction.of(InvestmentAdminAction.Kind.LOCK_ACCOUNT, ItemID.INVALID_ID, 0, 0, true),
+                act(InvestmentAdminAction.Kind.CANCEL_ORDER, 999, 0, false));
+        if (manager.applyAdminActions(nr, manager.getAccount(nr).revision, bad, ADMIN, ADMIN_NAME) != InvestmentManager.AdminResult.INVALID) return fail("invalid action accepted");
+        if (manager.getAccount(nr).locked) return fail("the valid part of a rejected list was applied");
+        if (manager.applyAdminActions(999_999_999, 0, actions, ADMIN, ADMIN_NAME) != InvestmentManager.AdminResult.NO_ACCOUNT) return fail("unknown account accepted");
+        return pass("a stale revision or an invalid action rejects the whole list, nothing is applied");
+    }
+
+    private TestResult test_adminRequest(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        java.util.UUID player = fixture.createUser("adm443");
+        var markets = backend.MARKET_MANAGER.getSync();
+        var banks = backend.BANK_SYSTEM_API.getServerBankManager().getSync();
+        var request = new net.kroia.stockmarket.networking.request.InvestmentAdminRequest();
+        var save = new net.kroia.stockmarket.networking.request.InvestmentAdminRequest.InputData(nr, true, manager.getAccount(nr).revision,
+                List.of(act(InvestmentAdminAction.Kind.CLOSE_POSITION, 0, 0, false)));
+        // the SM user list is separate from the bank users: the flag can only be set on a joined SM user
+        var serverMarkets = backend.MARKET_MANAGER.getServerMarketManager();
+        serverMarkets.onPlayerJoin(player, "adm443");
+        try {
+            // no flag, one flag, the other flag: all refused
+            for (int mode = 0; mode < 3; mode++)
+            {
+                markets.setStockmarketAdminMode(player, mode == 1);
+                banks.setBanksystemAdminMode(player, mode == 2);
+                var out = request.handleOnMasterServer(save, "", player).get(30, TimeUnit.SECONDS);
+                if (out.status() != net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.NO_PERMISSION) return fail("mode " + mode + " was not refused: " + out.status());
+                if (state(nr).size == 0) return fail("a refused request applied an action");
+            }
+            var anon = request.handleOnMasterServer(save, "", null).get(30, TimeUnit.SECONDS);
+            if (anon.status() != net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.NO_PERMISSION) return fail("no sender was not refused");
+            markets.setStockmarketAdminMode(player, true);
+            banks.setBanksystemAdminMode(player, true);
+            var get = request.handleOnMasterServer(net.kroia.stockmarket.networking.request.InvestmentAdminRequest.InputData.get(nr), "", player).get(30, TimeUnit.SECONDS);
+            if (get.status() != net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.OK || get.snapshot() == null) return fail("GET refused for an admin");
+            var row = get.markets().stream().filter(m -> m.override().itemID().equals(item)).findFirst().orElse(null);
+            if (row == null || row.openLong() <= 0 || row.accountsWithPosition() != 1) return fail("virtual bank row wrong: " + row);
+            var out = request.handleOnMasterServer(save, "", player).get(30, TimeUnit.SECONDS);
+            if (out.status() != net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.OK) return fail("admin save refused: " + out.status());
+            if (state(nr).size != 0) return fail("the admin save did not close the position");
+            if (out.snapshot() == null || out.snapshot().items().stream().anyMatch(i -> i.size() != 0)) return fail("the answer is not the new state");
+            var stale = request.handleOnMasterServer(save, "", player).get(30, TimeUnit.SECONDS);
+            if (stale.status() != net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.REVISION_CHANGED
+                    && stale.status() != net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.INVALID) return fail("a repeated save was accepted: " + stale.status());
+        } finally {
+            markets.setStockmarketAdminMode(player, false);
+            banks.setBanksystemAdminMode(player, false);
+            serverMarkets.removeUser(player);
+        }
+        return pass("the admin request needs BankSystem admin and StockMarket admin; GET carries the snapshot and the virtual bank, SAVE applies the list");
     }
 
     /** Small helpers over the pure math, so the tests read like the design. */

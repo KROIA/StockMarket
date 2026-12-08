@@ -141,6 +141,7 @@ public class StockMarketTestRegistration {
         // New master-only test suites
         TestRegistry.register(new MatchingEngineTestSuite());
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentTestSuite()); // SM-433
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentOpenInterestTestSuite()); // SM-450
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthTestSuite()); // SM-437
         TestRegistry.register(new OrderbookTestSuite());
         TestRegistry.register(new CreateOrderRequestTestSuite());

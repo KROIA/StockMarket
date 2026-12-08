@@ -69,7 +69,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     private final Label[] sumKeys = new Label[7];
     private final Label[] sumValues = new Label[7];
     private final Label footnote = InvestmentUi.label(InvestmentUi.tr("cross_footnote"));
-    private final Label hint = InvestmentUi.label("");
+    private final Hint hint = new Hint();
     private final Button submitBtn;
 
     /** Side of the order: buy (long) or sell (short). */
@@ -106,6 +106,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         amountBox.setTextFontScale(InvestmentUi.FONT);
         amountBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 2));
         amountBox.setOnTextChanged(t -> changed());
+        limitPriceBox.setOnTextChanged(t -> changed()); // SM-440: the order is re-validated on every input change
         for (int q : QUICK)
             quickButtons.add(InvestmentUi.button("+" + q, () -> { amountBox.setText(amountBox.getDouble() + q); changed(); }));
         maxBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("max"), this::fillMax), "max");
@@ -116,8 +117,9 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         tpAddBtn = InvestmentUi.tip(InvestmentUi.button("+", this::addTakeProfit), "add_tp");
         slCheck.setTextFontScale(InvestmentUi.FONT);
         slSetBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("set"), this::setStopLoss), "sl_set");
-        String[] keys = {"order_value", "required_margin", "largest_order", "liquidation_at", "margin_call_at", "new_entry", "liquidation_after"};
-        String[] tips = {"order_value", "required", "largest", "liq_at", "mc_at", "new_entry", "liq_after"};
+        // the margin call comes first, the liquidation below it
+        String[] keys = {"order_value", "required_margin", "largest_order", "margin_call_at", "liquidation_at", "new_entry", "liquidation_after"};
+        String[] tips = {"order_value", "required", "largest", "mc_at", "liq_at", "new_entry", "liq_after"};
         for (int k = 0; k < keys.length; k++)
         {
             sumKeys[k] = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr(keys[k])), tips[k]);
@@ -129,6 +131,8 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         fixedHint.setTextColor(InvestmentUi.TEXT_DIM);
         hint.setTextFontScale(0.65f);
         hint.setTextColor(InvestmentUi.TEXT_WARN);
+        hint.setEnableBackground(false);
+        hint.setEnableOutline(false);
         InvestmentUi.tip(balLabel, () -> isolated ? "iso" : "main");
         submitBtn = new Button("", this::submit);
         submitBtn.setTextFontScale(0.8f);
@@ -234,6 +238,14 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         long price = orderPrice();
         if (price <= 0) return 0;
         return InvestmentMath.mulDiv(InvestmentMath.maxOpenValue(available(), leverage), InvestmentTradeView.scale(), price);
+    }
+
+    /** @return the market's max order volume in raw units as pushed by its price stream; 0 = unlimited or not known yet */
+    private long maxOrderRaw()
+    {
+        net.kroia.stockmarket.stockmarket.market.ClientMarket m = view.market();
+        net.kroia.stockmarket.networking.stream.MarketPriceStream.TradingStatus st = m == null ? null : m.getTradingStatus();
+        return st == null ? 0 : st.maxOrderVolume() * InvestmentTradeView.scale();
     }
 
     private void fillMax()
@@ -372,15 +384,15 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         sumValues[2].setText(InvestmentUi.amount(maxVolume()));
         if (size != 0 && i != null)
         {
-            sumValues[3].setText(distance(i.liquidationPrice(), view.price(), !i.isolated()));
-            sumValues[4].setText(distance(view.thresholdPrice(size, entry, i.isolated(), isoBal, mcF), view.price(), !i.isolated()));
+            sumValues[3].setText(distance(view.thresholdPrice(size, entry, i.isolated(), isoBal, mcF), view.price(), !i.isolated()));
+            sumValues[4].setText(distance(i.liquidationPrice(), view.price(), !i.isolated()));
             sumValues[5].setText(after.size() == 0 ? "--" : InvestmentUi.money(InvestmentMath.mulDiv(after.entryValue(), scale, Math.abs(after.size()))));
             sumValues[6].setText(after.size() == 0 ? "--" : distance(liqAfter, view.price(), !isolated));
         }
         else
         {
-            sumValues[3].setText(volume > 0 ? distance(liqAfter, price, !isolated) : "--");
-            sumValues[4].setText(volume > 0 ? distance(mcAfter, price, !isolated) : "--");
+            sumValues[3].setText(volume > 0 ? distance(mcAfter, price, !isolated) : "--");
+            sumValues[4].setText(volume > 0 ? distance(liqAfter, price, !isolated) : "--");
         }
         boolean showAfter = size != 0;
         for (int k = 5; k < 7; k++)
@@ -393,6 +405,10 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         // hint and submit
         String hintText = "";
         boolean cannotCover = isolated && !reducing && volume > 0 && required > available;
+        // SM-440: every reason the order cannot be placed with the current inputs disables the button and is said in the hint
+        long maxOrder = maxOrderRaw();
+        boolean overMaxOrder = !limitMode && maxOrder > 0 && volume > maxOrder;
+        boolean overBalance = !isolated && !reducing && volume > 0 && required > available;
         highlightAdd = cannotCover;
         addBtn.setBackgroundColor(cannotCover ? InvestmentUi.HIGHLIGHT : InvestmentUi.UNSELECTED);
         if (s != null && !s.enabled()) hintText = "";
@@ -401,9 +417,12 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         else if (closeOnly && size == 0) hintText = InvestmentUi.tr("hint.close_only_flat");
         else if (closeOnly) hintText = InvestmentUi.tr("hint.close_only_max", InvestmentUi.amount(Math.abs(size)));
         else if (cannotCover) hintText = InvestmentUi.tr("hint.move_first", InvestmentUi.money(required - available));
+        else if (overMaxOrder) hintText = InvestmentUi.tr("hint.max_order", InvestmentUi.amount(maxOrder));
+        else if (overBalance) hintText = InvestmentUi.tr("hint.exceeds_balance", InvestmentUi.amount(maxVolume()));
         hint.setText(hintText);
+        if (hint.heightFor(Math.max(0, getWidth() - 6)) != hint.getHeight()) layoutChanged(); // the layout makes room for the lines
 
-        boolean canSend = !locked && volume > 0 && price > 0 && !cannotCover
+        boolean canSend = !locked && volume > 0 && price > 0 && !cannotCover && !overMaxOrder && !overBalance
                 && !(closeOnly && !reducing)
                 && !(i != null && (i.orderPending() || i.liquidating()));
         submitBtn.setInteractive(canSend);
@@ -454,7 +473,90 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     /** @return the submit button (GUI tests) */
     public Button getSubmitButton() { return submitBtn; }
     /** @return the hint below the summary (GUI tests) */
-    public Label getHint() { return hint; }
+    public Hint getHint() { return hint; }
+    /** @return the limit price box (GUI tests) */
+    public TextBox getLimitPriceBox() { return limitPriceBox; }
+    /** @return the Limit mode button (GUI tests) */
+    public Button getLimitButton() { return limitBtn; }
+    /** @return the Max button (GUI tests) */
+    public Button getMaxButton() { return maxBtn; }
+    /** @return the key labels of the summary rows, top to bottom (GUI tests) */
+    public Label[] getSummaryKeys() { return sumKeys; }
+    /** @return the translated text of a key label of the panel, e.g. {@code margin_call_at} (GUI tests) */
+    public static String keyText(String key)
+    {
+        return InvestmentUi.tr(key);
+    }
+    /**
+     * @return the buttons that end a row of the panel: every one has to end at the same x (GUI tests)
+     */
+    public List<Button> getRightEdgeButtons()
+    {
+        List<Button> out = new ArrayList<>(List.of(shortBtn, crossBtn, removeBtn, limitBtn, maxBtn, tpAddBtn, slSetBtn, submitBtn));
+        if (!levButtons.isEmpty()) out.add(levButtons.get(levButtons.size() - 1));
+        return out;
+    }
+    /** @return the text of the max-order-size hint for a size in raw units, as the panel words it (GUI tests) */
+    public static String maxOrderHintText(long raw)
+    {
+        return InvestmentUi.tr("hint.max_order", InvestmentUi.amount(raw));
+    }
+
+    /**
+     * The message line above the submit button: word-wrapped onto as many lines as the text needs, so a long reason is
+     * never cut off or scrolled. The panel's layout reads {@link #heightFor(int)} to make room.
+     */
+    public static final class Hint extends GuiElement
+    {
+        private String text = "";
+        private List<String> lines = List.of();
+        private int wrappedFor = -1;
+
+        /** Sets the message; empty = no lines. */
+        public void setText(String text)
+        {
+            if (text.equals(this.text)) return;
+            this.text = text;
+            wrappedFor = -1;
+        }
+
+        /** @return the message, not wrapped */
+        public String getText() { return text; }
+
+        /** @return the lines of the message as drawn at the current width (GUI tests) */
+        public List<String> getLines()
+        {
+            wrap(getWidth());
+            return lines;
+        }
+
+        private void wrap(int width)
+        {
+            if (width == wrappedFor) return;
+            wrappedFor = width;
+            lines = text.isEmpty() ? List.of() : List.of(GuiElement.wrapText(text, Math.max(1, width), this::getTextWidth).split("\n"));
+        }
+
+        private int lineHeight() { return getTextHeight() + 1; }
+
+        @Override
+        protected void layoutChanged() { wrappedFor = -1; }
+
+        /** @return the height the message needs at {@code width}; 10 when empty (the old single line) */
+        public int heightFor(int width)
+        {
+            wrap(width);
+            return Math.max(10, lines.size() * lineHeight());
+        }
+
+        @Override
+        protected void render()
+        {
+            wrap(getWidth());
+            for (int k = 0; k < lines.size(); k++)
+                drawText(lines.get(k), 0, k * lineHeight(), getTextColor(), getTextFontScale());
+        }
+    }
 
     // ── layout ───────────────────────────────────────────────────────────────
 
@@ -498,14 +600,16 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         quick.add(maxBtn);
         y = row(y, ROW, quick.toArray(new GuiElement[0]));
         tpLabel.setBounds(p, y, keyW, ROW);
+        // the buttons at the right end of these rows sit exactly at the panel's right edge, like every other row
+        int btnX = p + w - btnW;
         int boxW = (w - keyW - btnW - 2 * GAP) / 2;
         tpPriceBox.setBounds(p + keyW, y, boxW, ROW);
-        tpAmountBox.setBounds(tpPriceBox.getRight() + GAP, y, boxW, ROW);
-        tpAddBtn.setBounds(tpAmountBox.getRight() + GAP, y, btnW, ROW);
+        tpAmountBox.setBounds(tpPriceBox.getRight() + GAP, y, btnX - GAP - (tpPriceBox.getRight() + GAP), ROW);
+        tpAddBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + GAP;
         slCheck.setBounds(p, y, keyW, ROW);
-        slPriceBox.setBounds(p + keyW, y, boxW, ROW);
-        slSetBtn.setBounds(slPriceBox.getRight() + GAP, y, btnW, ROW);
+        slPriceBox.setBounds(p + keyW, y, btnX - GAP - (p + keyW), ROW);
+        slSetBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + 2 * GAP;
         int keyW2 = w / 2;
         for (int k = 0; k < sumKeys.length; k++)
@@ -517,7 +621,8 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         footnote.setBounds(p, y, w, 9);
         int submitH = 18;
         submitBtn.setBounds(p, getHeight() - p - submitH, w, submitH);
-        hint.setBounds(p, submitBtn.getTop() - 10 - GAP, w, 10);
+        int hintH = hint.heightFor(w);
+        hint.setBounds(p, submitBtn.getTop() - hintH - GAP, w, hintH);
     }
 
     /** Places elements side by side over the full width; @return the next row's y */
@@ -530,11 +635,13 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     private static void rowAt(int x, int y, int w, int h, GuiElement... es)
     {
         if (es.length == 0) return;
-        int ew = (w - GAP * (es.length - 1)) / es.length;
-        for (GuiElement e : es)
+        // the remainder of the division is spread over the elements, so the last one ends exactly at x + w
+        int n = es.length;
+        for (int k = 0; k < n; k++)
         {
-            e.setBounds(x, y, ew, h);
-            x += ew + GAP;
+            int left = x + (w + GAP) * k / n;
+            int right = x + (w + GAP) * (k + 1) / n - GAP;
+            es[k].setBounds(left, y, right - left, h);
         }
     }
 }

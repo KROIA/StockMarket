@@ -190,6 +190,15 @@ public final class InvestmentMath
     // ── SM-435: history and statistics ───────────────────────────────────────
 
     /**
+     * SM-450: one point of a market's open-interest history.
+     *
+     * @param time      epoch milliseconds
+     * @param openLong  open long positions (raw item units)
+     * @param openShort open short positions (raw item units)
+     */
+    public record OpenInterestPoint(long time, long openLong, long openShort) {}
+
+    /**
      * SM-435: one point of a profit series.
      *
      * @param time       epoch milliseconds
@@ -233,6 +242,15 @@ public final class InvestmentMath
      */
     public static boolean[] keepTiered(long[] times, long now)
     {
+        return keepTiered(times, now, true);
+    }
+
+    /**
+     * Like {@link #keepTiered(long[], long)}, but with {@code dropOld} false the rows older than a year are not
+     * dropped: they stay thinned to the newest row per day.
+     */
+    public static boolean[] keepTiered(long[] times, long now, boolean dropOld)
+    {
         boolean[] keep = new boolean[times.length];
         long prevBucket = Long.MIN_VALUE;
         long prevWidth = 0;
@@ -244,7 +262,8 @@ public final class InvestmentMath
             else if (age <= 7 * DAY_MS) width = 15 * MINUTE_MS;
             else if (age <= 30 * DAY_MS) width = HOUR_MS;
             else if (age <= 365 * DAY_MS) width = DAY_MS;
-            else continue;
+            else if (dropOld) continue;
+            else width = DAY_MS;
             long bucket = Math.floorDiv(times[i], width);
             if (width != prevWidth || bucket != prevBucket)
             {
