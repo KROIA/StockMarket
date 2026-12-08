@@ -14,6 +14,7 @@ import net.kroia.stockmarket.news.NewsRecord;
 import net.kroia.stockmarket.news.NewsWorldRegistry;
 import net.kroia.stockmarket.pluginsystem.interaction.MarketInterface;
 import net.kroia.stockmarket.pluginsystem.plugins.NewsPlugin;
+import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsPluginGuiElement;
 import net.kroia.stockmarket.pluginsystem.plugins.NewsPlugin.RuntimeStreamData;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
@@ -105,6 +106,9 @@ public class NewsAdminTestSuite extends TestSuite {
         addTest("skip_phase_walks_all_phases_to_normal_end", this::test_skipPhase_walksAllPhasesToNormalEnd);
         addTest("skip_phase_permanent_hold_bakes_like_completion", this::test_skipPhase_permanentHoldBakesLikeCompletion);
         addTest("stop_or_skip_non_active_is_clean_status", this::test_stopOrSkip_nonActiveIsCleanStatus);
+
+        // SM-452: all-events tab filter matcher
+        addTest("event_filter_matcher", this::test_eventFilterMatcher);
 
         // T-099: registry admin ops (REGISTRY_LIST/REGISTRY_CLEAR static cores)
         addTest("registry_list_renders_fires_and_values", this::test_registryList_rendersFiresAndValues);
@@ -1498,5 +1502,53 @@ public class NewsAdminTestSuite extends TestSuite {
         } finally {
             buf.release();
         }
+    }
+
+    /** SM-452: filter matcher: item id/name, headline/text, properties, AND of words, empty query. */
+    private TestResult test_eventFilterMatcher() {
+        Map<String, String> headline = new LinkedHashMap<>();
+        headline.put("en_us", "Diamond Rush");
+        Map<String, String> text = new LinkedHashMap<>();
+        text.put("en_us", "Miners found a huge vein.");
+        // Permanent crash: one step, permanent, negative target; legacy reversal "none".
+        EventDetails.StepInfo step = new EventDetails.StepInfo("s", 1000, 1000, -0.3, "linear", true, List.of());
+        EventDetails crash = new EventDetails("diamond_crash", true, false, false, 0, 1f, headline, text,
+                0, 0, -0.3, 10, 10, "none", 0,
+                List.of(new EventDetails.MarketImpact((short) 7, "minecraft:diamond", 1.0f)),
+                "", null, List.of(new EventDetails.SequenceInfo("impact", 1f, List.of(step))), List.of(), List.of());
+        // Temporary boom for gold.
+        EventDetails.StepInfo up = new EventDetails.StepInfo("s", 1000, 1000, 0.3, "linear", false, List.of());
+        EventDetails boom = new EventDetails("gold_boom", true, false, false, 0, 1f, new LinkedHashMap<>(), new LinkedHashMap<>(),
+                0, 0, 0.3, 10, 10, "ramp", 5,
+                List.of(new EventDetails.MarketImpact((short) 9, "minecraft:gold_ingot", 1.0f)),
+                "", null, List.of(new EventDetails.SequenceInfo("impact", 1f, List.of(up))), List.of(), List.of());
+
+        // Temporary crash: dips to -0.4, last step returns to 0.
+        EventDetails.StepInfo dip = new EventDetails.StepInfo("dip", 1000, 1000, -0.4, "linear", false, List.of());
+        EventDetails.StepInfo back = new EventDetails.StepInfo("back", 1000, 1000, 0.0, "linear", false, List.of());
+        EventDetails tempCrash = new EventDetails("temp_crash", true, false, false, 0, 1f, new LinkedHashMap<>(), new LinkedHashMap<>(),
+                0, 0, 0.0, 10, 10, "ramp", 5, List.of(), "", null,
+                List.of(new EventDetails.SequenceInfo("impact", 1f, List.of(dip, back))), List.of(), List.of());
+
+        String[] de = {"permanent", "temporär", "Absturz", "Boom"};
+        if (!NewsPluginGuiElement.eventMatches(crash, "")) return fail("empty query must match all");
+        if (!NewsPluginGuiElement.eventMatches(crash, "  ")) return fail("blank query must match all");
+        if (!NewsPluginGuiElement.eventMatches(crash, "minecraft:diamond")) return fail("item id");
+        if (NewsPluginGuiElement.eventMatches(boom, "minecraft:diamond")) return fail("item id must not match other item");
+        if (!NewsPluginGuiElement.eventMatches(crash, "DIAMOND")) return fail("item name case-insensitive");
+        if (!NewsPluginGuiElement.eventMatches(crash, "rush")) return fail("headline");
+        if (!NewsPluginGuiElement.eventMatches(crash, "huge vein")) return fail("text, two words");
+        if (!NewsPluginGuiElement.eventMatches(crash, "permanent")) return fail("permanent");
+        if (NewsPluginGuiElement.eventMatches(boom, "permanent")) return fail("temporary event is not permanent");
+        if (!NewsPluginGuiElement.eventMatches(boom, "temporary")) return fail("temporary");
+        if (!NewsPluginGuiElement.eventMatches(crash, "crash")) return fail("crash");
+        if (NewsPluginGuiElement.eventMatches(boom, "crash")) return fail("boom is not a crash");
+        if (!NewsPluginGuiElement.eventMatches(crash, "absturz", de)) return fail("localized crash word");
+        if (!NewsPluginGuiElement.eventMatches(crash, "diamond crash")) return fail("AND of two matching words");
+        if (NewsPluginGuiElement.eventMatches(boom, "diamond crash")) return fail("AND: one word failing rejects");
+        if (NewsPluginGuiElement.eventMatches(crash, "diamond boom")) return fail("AND: boom word rejects crash event");
+        if (!NewsPluginGuiElement.eventMatches(tempCrash, "crash temporary")) return fail("temporary crash with last step 0");
+        if (NewsPluginGuiElement.eventMatches(tempCrash, "boom")) return fail("temporary crash is not a boom");
+        return pass();
     }
 }
