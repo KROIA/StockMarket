@@ -386,6 +386,12 @@
   "gui.stockmarket.plugin_description.news": "Randomly publishes news events (defined in config/StockMarket/news/) that temporarily or permanently move market prices.",
   "gui.stockmarket.news_plugin.tab_active": "Active",
   "gui.stockmarket.news_plugin.tab_all_events": "All events",
+  "gui.stockmarket.news_plugin.filter": "Filter",
+  "gui.stockmarket.news_plugin.filter_tooltip": "Filter the events. Several words must all match. Searches:\n- affected items (minecraft:diamond or diamond)\n- the event name and its text\n- properties: permanent, temporary, crash, boom, disabled, adminonly",
+  "gui.stockmarket.news_plugin.filter_word_permanent": "permanent",
+  "gui.stockmarket.news_plugin.filter_word_temporary": "temporary",
+  "gui.stockmarket.news_plugin.filter_word_crash": "crash",
+  "gui.stockmarket.news_plugin.filter_word_boom": "boom",
   "gui.stockmarket.news_plugin.tab_scheduler": "Scheduler",
   "gui.stockmarket.news_plugin.all_events_title": "All news event definitions",
   "gui.stockmarket.news_plugin.scheduler_title": "News scheduler settings & upcoming timeline",
@@ -696,5 +702,7 @@
   "gui.stockmarket.load_refused.title": "StockMarket did not load this world",
   "gui.stockmarket.load_refused.too_new": "This world was saved by a newer version of StockMarket (data version %1$s, this version supports up to %2$s), so it was not loaded. Update StockMarket to open it. Nothing was changed.",
   "gui.stockmarket.load_refused.migration_failed": "Upgrading this world's StockMarket data to the new version failed, so the world was not loaded. Part of the data may already be upgraded. A backup of the StockMarket data from before the upgrade was saved here:\n%s\nThe reason is in the log file (logs/latest.log). Fix the cause and open the world again to continue the upgrade, or restore the backup.",
-  "gui.stockmarket.load_refused.migration_failed_no_backup": "Upgrading this world's StockMarket data to the new version failed before anything was changed, so the world was not loaded. The reason is in the log file (logs/latest.log)."
+  "gui.stockmarket.load_refused.migration_failed_no_backup": "Upgrading this world's StockMarket data to the new version failed before anything was changed, so the world was not loaded. The reason is in the log file (logs/latest.log).",
+  "gui.stockmarket.interface_settings.title.market_interface": "Market Interface Settings",
+  "gui.stockmarket.interface_settings.max_order_size": "Max order size (0 = no limit)"
 }

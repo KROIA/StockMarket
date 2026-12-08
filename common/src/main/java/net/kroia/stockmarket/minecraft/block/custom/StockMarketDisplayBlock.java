@@ -83,6 +83,14 @@ public class StockMarketDisplayBlock extends AbstractDisplayBlock {
         return InteractionResult.SUCCESS;
     }
 
+    /** SM-447: the placer becomes the owner of the display's CC: Tweaked peripheral; a placement without a player leaves it without one. */
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @org.jetbrains.annotations.Nullable net.minecraft.world.entity.LivingEntity placer, net.minecraft.world.item.ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (!level.isClientSide() && level.getBlockEntity(pos) instanceof StockMarketDisplayBlockEntity be)
+            be.setOwner(placer instanceof net.minecraft.server.level.ServerPlayer player ? player.getUUID() : null);
+    }
+
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new StockMarketDisplayBlockEntity(pos, state);
