@@ -13,7 +13,7 @@
   "gui.stockmarket.trade_screen.select_market": "Markt auswählen",
   "gui.stockmarket.trade_screen.market_closed": "Markt geschlossen",
   "gui.stockmarket.trade_screen.maintenance": "In Wartung",
-  "gui.stockmarket.trade_screen.account_frozen": "Konto eingefroren - kann nicht zum Handeln genutzt werden",
+  "gui.stockmarket.trade_screen.account_frozen": "Konto gesperrt - kann nicht zum Handeln genutzt werden",
   "gui.stockmarket.trade_screen.trading_hours": "Handelszeiten %s-%s",
   "gui.stockmarket.trade_screen.trading_hours_always": "24h",
   "gui.stockmarket.trade_screen.clock_ingame": "%s (im Spiel)",
