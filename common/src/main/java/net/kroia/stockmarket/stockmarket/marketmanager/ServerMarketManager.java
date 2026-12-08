@@ -312,6 +312,9 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
 
         // Remove from map
         markets.remove(marketID);
+        // SM-450: the market's series start fresh if the item gets a market again
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.series().remove(marketID);
 
         // Propagate the deletion to every connected client. deleteMarket only ever
         // executes here on the master (slaves and clients reach it through the ARRS

@@ -117,64 +117,6 @@ final class InvestmentHistoryStore
         });
     }
 
-    /** SM-450: a new open-interest row of a market. */
-    void insertOpenInterest(ItemID item, long time, long openLong, long openShort)
-    {
-        pending.add(c -> update(c, "INSERT INTO InvestmentOpenInterest (itemid, time, open_long, open_short) VALUES (?, ?, ?, ?)",
-                (int) item.getShort(), time, openLong, openShort));
-    }
-
-    /** SM-450: a later value in the period of the row at {@code time} replaces its values (the last value wins). */
-    void updateOpenInterest(ItemID item, long time, long openLong, long openShort)
-    {
-        pending.add(c -> update(c, "UPDATE InvestmentOpenInterest SET open_long = ?, open_short = ? WHERE itemid = ? AND time = ?",
-                openLong, openShort, (int) item.getShort(), time));
-    }
-
-    /** SM-450: deletes the open-interest rows of a market (test markets). */
-    void deleteOpenInterest(ItemID item)
-    {
-        pending.add(c -> update(c, "DELETE FROM InvestmentOpenInterest WHERE itemid = ?", (int) item.getShort()));
-    }
-
-    /**
-     * SM-450: thins the open-interest rows older than a day with the same tiers as the profit rows
-     * ({@link InvestmentMath#keepTiered}), but nothing is dropped by age: rows older than a year stay as the newest per day.
-     *
-     * @param item only this market, or null for all
-     */
-    void thinOpenInterest(@org.jetbrains.annotations.Nullable ItemID item, long now)
-    {
-        pending.add(c -> {
-            String sql = "SELECT id, itemid, time FROM InvestmentOpenInterest WHERE time < ?"
-                    + (item == null ? "" : " AND itemid = ?") + " ORDER BY itemid, time";
-            List<Long> drop = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement(sql))
-            {
-                ps.setLong(1, now - DAY_MS);
-                if (item != null) ps.setInt(2, item.getShort());
-                try (ResultSet rs = ps.executeQuery())
-                {
-                    List<long[]> series = new ArrayList<>(); // {id, time} of one market
-                    int key = Integer.MIN_VALUE;
-                    while (rs.next())
-                    {
-                        int k = rs.getShort(2);
-                        if (k != key) { thinSeries(series, now, drop, false); key = k; }
-                        series.add(new long[]{rs.getLong(1), rs.getLong(3)});
-                    }
-                    thinSeries(series, now, drop, false);
-                }
-            }
-            if (drop.isEmpty()) return;
-            try (PreparedStatement del = c.prepareStatement("DELETE FROM InvestmentOpenInterest WHERE id = ?"))
-            {
-                for (long id : drop) { del.setLong(1, id); del.addBatch(); }
-                del.executeBatch();
-            }
-        });
-    }
-
     private static void thinSeries(List<long[]> series, long now, List<Long> drop, boolean dropOld)
     {
         long[] times = new long[series.size()];
@@ -292,54 +234,6 @@ final class InvestmentHistoryStore
                 ps.setLong(2, fromMs);
                 ps.setLong(3, toMs);
                 addPoints(ps, out);
-            }
-            return out;
-        });
-    }
-
-    /** SM-450: the newest open-interest row {@code {time, long, short}} of a market, or null when it has none. */
-    CompletableFuture<long[]> lastOpenInterest(ItemID item)
-    {
-        return read(null, c -> {
-            try (PreparedStatement ps = c.prepareStatement("SELECT time, open_long, open_short FROM InvestmentOpenInterest"
-                    + " WHERE itemid = ? ORDER BY time DESC LIMIT 1"))
-            {
-                ps.setInt(1, item.getShort());
-                try (ResultSet rs = ps.executeQuery())
-                {
-                    return rs.next() ? new long[]{rs.getLong(1), rs.getLong(2), rs.getLong(3)} : null;
-                }
-            }
-        });
-    }
-
-    /**
-     * SM-450: the open-interest rows of a market in a time range, ascending; the last row before {@code fromMs} is
-     * included, so the lines start at the left edge.
-     *
-     * @return rows {@code {time, long, short}}
-     */
-    CompletableFuture<List<long[]>> openInterestSeries(ItemID item, long fromMs, long toMs)
-    {
-        return read(List.of(), c -> {
-            List<long[]> out = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT time, open_long, open_short FROM InvestmentOpenInterest"
-                    + " WHERE itemid = ? AND time < ? ORDER BY time DESC LIMIT 1"))
-            {
-                ps.setInt(1, item.getShort());
-                ps.setLong(2, fromMs);
-                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) out.add(new long[]{rs.getLong(1), rs.getLong(2), rs.getLong(3)}); }
-            }
-            try (PreparedStatement ps = c.prepareStatement("SELECT time, open_long, open_short FROM InvestmentOpenInterest"
-                    + " WHERE itemid = ? AND time >= ? AND time <= ? ORDER BY time"))
-            {
-                ps.setInt(1, item.getShort());
-                ps.setLong(2, fromMs);
-                ps.setLong(3, toMs);
-                try (ResultSet rs = ps.executeQuery())
-                {
-                    while (rs.next()) out.add(new long[]{rs.getLong(1), rs.getLong(2), rs.getLong(3)});
-                }
             }
             return out;
         });

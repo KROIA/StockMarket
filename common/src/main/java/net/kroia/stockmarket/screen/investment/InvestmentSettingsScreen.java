@@ -431,6 +431,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
                 addChild(statValues[i]);
             }
             pluginHint.setTextColor(InvestmentUi.TEXT_DIM);
+            for (Label l : new Label[]{allowedLabel, leverageLabel, oiLabel}) tableCell(l);
             for (GuiElement e : new GuiElement[]{icon, name, bookInfo, colSetting, colUseDefault, colValue,
                     allowedLabel, allowedDefault, allowedBox, allowedHint, leverageLabel, leverageDefault, leverageBox, leverageHint,
                     oiLabel, oiDefault, oiBox, oiHint, rightNow, pluginHint, pluginButton})
@@ -571,7 +572,9 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             y += 18;
             bookInfo.setBounds(p, y, w, 10);
             y += 14;
-            int c1 = p, c2 = p + (int) (w * 0.30), c3 = p + (int) (w * 0.50), c4 = p + (int) (w * 0.78);
+            int lw = columnWidth(allowedLabel, leverageLabel, oiLabel, colSetting);
+            int rest = Math.max(0, w - lw - 4);
+            int c1 = p, c2 = p + lw + 4, c3 = c2 + (int) (rest * 0.30), c4 = c3 + (int) (rest * 0.40);
             colSetting.setBounds(c1, y, c2 - c1, 10);
             colUseDefault.setBounds(c2, y, c3 - c2, 10);
             colValue.setBounds(c3, y, c4 - c3, 10);
@@ -605,6 +608,21 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         }
     }
 
+    /** The look of a setting name in both sections: right-aligned, with a border like a table cell. */
+    private static void tableCell(Label l)
+    {
+        l.setAlignment(Label.Alignment.RIGHT);
+        l.setEnableOutline(true);
+    }
+
+    /** @return the width a name column needs for these labels: the widest text plus the label's padding and a margin */
+    private static int columnWidth(Label... labels)
+    {
+        int w = 0;
+        for (Label l : labels) w = Math.max(w, l.getTextWidth(l.getText()) + 2 * l.getPadding());
+        return w + 6;
+    }
+
     // ── global rows ──────────────────────────────────────────────────────────
 
     /** One global value: label, text box and a short hint. */
@@ -613,12 +631,14 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         final Label label;
         final TextBox box = new TextBox();
         final Label hint;
+        /** Width of the name column, set by the screen from the widest label of all rows. */
+        int nameWidth = 100;
 
         GlobalRow(String labelKey, String hintKey, String tipKey, @Nullable String regex)
         {
             setEnableBackground(false);
             label = InvestmentUi.tip(new Label(InvestmentUi.tr(labelKey)), tipKey);
-            label.setAlignment(Label.Alignment.LEFT);
+            tableCell(label);
             hint = InvestmentUi.label(InvestmentUi.tr(hintKey));
             hint.setTextColor(InvestmentUi.TEXT_DIM);
             if (regex != null) box.setMatchRegex(regex);
@@ -635,10 +655,10 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         @Override
         protected void layoutChanged()
         {
-            int w = getWidth(), lw = (int) (w * 0.30), bw = (int) (w * 0.20);
+            int w = getWidth(), lw = nameWidth, bw = Math.max(80, (int) ((w - lw) * 0.35));
             label.setBounds(0, 0, lw, getHeight());
-            box.setBounds(lw, 0, bw, getHeight());
-            hint.setBounds(lw + bw + 6, 0, w - lw - bw - 6, getHeight());
+            box.setBounds(lw + 4, 0, bw, getHeight());
+            hint.setBounds(lw + bw + 10, 0, Math.max(0, w - lw - bw - 10), getHeight());
         }
     }
 
@@ -670,10 +690,11 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         int y = titleLabel.getBottom() + s;
         globalHeading.setBounds(p, y, w, 14);
         y = globalHeading.getBottom();
-        int gw = Math.min(w, 600);
+        int nameW = columnWidth(leverageRow.label, marginRow.label, liquidationRow.label, factorRow.label);
         for (GlobalRow r : new GlobalRow[]{leverageRow, marginRow, liquidationRow, factorRow})
         {
-            r.setBounds(p, y, gw, H);
+            r.nameWidth = nameW;
+            r.setBounds(p, y, w, H);
             y += H + 2;
         }
         y += s;
@@ -721,6 +742,10 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     public CheckBox getAllowedDefaultBox() { return detail.allowedDefault; }
     /** @return the "investment allowed" check box (GUI tests) */
     public CheckBox getAllowedBox() { return detail.allowedBox; }
+    /** @return the setting-name labels of the global defaults (GUI tests) */
+    public List<Label> getGlobalNameLabels() { return List.of(leverageRow.label, marginRow.label, liquidationRow.label, factorRow.label); }
+    /** @return the setting-name labels of the market section (GUI tests) */
+    public List<Label> getMarketNameLabels() { return List.of(detail.allowedLabel, detail.leverageLabel, detail.oiLabel); }
     /** @return the status text (GUI tests) */
     public String getStatusText() { return statusLabel.getText(); }
 }

@@ -80,9 +80,14 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("portfolio_statistics_match_server", () -> portfolio(true, this::test_portfolioStatistics));
         // SM-442: investment settings screen and the switch-off warning
         addTest("settings_use_default_on_off_and_save", () -> settingsTest(this::test_settingsUseDefault));
+        addTest("settings_name_labels_fit_and_are_right_aligned", () -> settingsTest(this::test_settingsLabels));
+        addTest("portfolio_tab_labels_fit_with_three_digit_count", () -> portfolio(false, this::test_tabLabels));
         addTest("mod_settings_investment_button_is_reachable", () -> settingsTest(this::test_modSettingsLayout));
         addTest("switch_off_warning_cancel_keeps_feature_on", () -> settingsTest(c -> test_switchOff(c, false)));
         addTest("switch_off_warning_confirm_pays_out", () -> settingsTest(c -> test_switchOff(c, true)));
+        // SM-450: market statistics
+        addTest("market_stats_checkboxes_toggle_lines", () -> settingsTest(this::test_statsToggles));
+        addTest("manage_screen_statistics_button_opens_stats", () -> settingsTest(this::test_manageButton));
     }
 
     /** Everything the test sets up on the integrated server, and what it restores. */
@@ -672,6 +677,41 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         return pass("use default greys out and follows the global list, save stores the market's own list, use default removes it");
     }
 
+    /** Every name label of the global defaults and of the selected market fits its column and is right-aligned. */
+    private TestResult test_settingsLabels(Ctx2 c) {
+        ItemID id = c.setup().market;
+        Gui.onClient(() -> net.kroia.modutilities.gui.client.ClientCompat.setScreen(new InvestmentSettingsScreen(null)));
+        InvestmentSettingsScreen screen = Gui.waitForScreen(InvestmentSettingsScreen.class, OPEN_TICKS);
+        if (screen == null) return fail("investment settings screen did not open");
+        if (!Gui.waitUntil(screen::isLoaded, OPEN_TICKS)) return fail("settings never loaded: " + screen.getStatusText());
+        Gui.onClient(() -> screen.select(id));
+        if (!id.equals(screen.getSelected())) return fail("fixture market cannot be selected (greyed out?)");
+        Gui.waitTicks(4);
+        List<net.kroia.modutilities.gui.elements.Label> all = new java.util.ArrayList<>(screen.getGlobalNameLabels());
+        all.addAll(screen.getMarketNameLabels());
+        for (var l : all) {
+            int need = l.getTextWidth(l.getText()) + 2 * l.getPadding();
+            if (need > l.getWidth()) return fail("label '" + l.getText() + "' needs " + need + " px, has " + l.getWidth());
+            if (l.getAlignment() != GuiElement.Alignment.RIGHT) return fail("label '" + l.getText() + "' is " + l.getAlignment() + ", not right-aligned");
+        }
+        return pass(all.size() + " name labels fit their column and are right-aligned");
+    }
+
+    /** The Pending orders and Events tab titles fit with a three-digit count (no scrolling text). */
+    private TestResult test_tabLabels(Ctx c) {
+        InvestmentPortfolioView v = c.view();
+        for (var l : List.of(v.getPendingTitle(), v.getEventsTitle())) {
+            String old = l.getText();
+            Gui.onClient(() -> l.setText(net.minecraft.network.chat.Component.translatable(
+                    l == v.getPendingTitle() ? "gui.stockmarket.investment.tab.pending" : "gui.stockmarket.investment.tab.events_unread", 999).getString()));
+            int need = l.getTextWidth(l.getText()) + 2 * l.getPadding();
+            int have = l.getWidth();
+            Gui.onClient(() -> l.setText(old));
+            if (need > have) return fail("tab '" + l.getText() + "' needs " + need + " px with 3 digits, has " + have);
+        }
+        return pass("both tab titles fit a three-digit count");
+    }
+
     /**
      * The expanded Investment section of the mod settings screen holds the "Investment settings" button: it lies
      * inside the section's bounds, can be scrolled into the visible list area, and clicking it opens the screen.
@@ -847,5 +887,51 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         Gui.click(found.get(0));
         Gui.waitTicks(2);
         return null;
+    }
+
+    // ── SM-450: market statistics ────────────────────────────────────────────
+
+    /** The chart holds five lines; the check boxes show and hide them (the bank result starts hidden). */
+    private TestResult test_statsToggles(Ctx2 c) {
+        ItemID id = c.setup().market;
+        Gui.onClient(() -> net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.open(null));
+        var screen = Gui.waitForScreen(net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.class, OPEN_TICKS);
+        if (screen == null) return fail("market statistics screen did not open");
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        if (!Gui.waitUntil(() -> !screen.getMarketButtons().isEmpty(), OPEN_TICKS)) return fail("no markets listed");
+        Gui.onClient(() -> screen.select(id));
+        if (!Gui.waitUntil(() -> screen.getLines().size() == 5, DATA_TICKS)) return fail("the chart has no five lines");
+        var boxes = screen.getToggles();
+        var lines = screen.getLines();
+        if (boxes.length != 5) return fail("expected 5 check boxes, got " + boxes.length);
+        boolean[] expected = {true, true, true, true, false};
+        String[] keys = {"long", "short", "combined", "flow", "bank"};
+        for (int i = 0; i < 5; i++)
+            if (boxes[i].isChecked() != expected[i] || lines.get(keys[i]).visible != expected[i])
+                return fail("start state of " + keys[i] + ": box " + boxes[i].isChecked() + ", line " + lines.get(keys[i]).visible);
+        String problem = click(boxes[4]);
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> screen.getLines().get("bank").visible, DATA_TICKS)) return fail("checking the bank box did not show the line");
+        problem = click(boxes[0]);
+        if (problem != null) return fail(problem);
+        if (!Gui.waitUntil(() -> !screen.getLines().get("long").visible, DATA_TICKS)) return fail("unchecking the long box did not hide the line");
+        if (!screen.getLines().get("short").visible) return fail("the short line followed the long box");
+        return pass("each check box shows or hides its own chart line");
+    }
+
+    /** The Market statistics button of the manage screen opens the stats screen. */
+    private TestResult test_manageButton(Ctx2 c) {
+        Gui.onClient(net.kroia.stockmarket.screen.ManagementScreen::openScreen);
+        if (!Gui.waitUntil(() -> Minecraft.getInstance().screen instanceof net.kroia.stockmarket.screen.ManagementScreen, OPEN_TICKS))
+            return skip("the manage screen did not open (needs the admin flag)");
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        String text = Gui.onClient(() -> net.minecraft.network.chat.Component.translatable("gui.stockmarket.investment.stats.open").getString());
+        if (Gui.findAll(n -> n.handle() instanceof Button b && text.equals(b.getText())).isEmpty())
+            return fail("the manage screen has no '" + text + "' button");
+        String problem = clickText(text);
+        if (problem != null) return fail(problem + " (is it scrolled out of the list?)");
+        if (Gui.waitForScreen(net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.class, OPEN_TICKS) == null)
+            return fail("the button did not open the market statistics");
+        return pass("the manage screen offers Market statistics and opens the screen");
     }
 }

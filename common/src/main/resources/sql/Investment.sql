@@ -51,13 +51,3 @@ CREATE TABLE IF NOT EXISTS InvestmentProfit (
     unrealized INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_investment_profit_account ON InvestmentProfit (accountid, itemid, time);
-
--- SM-450: open interest per market, one row per change (at most one per candle period, the last value wins)
-CREATE TABLE IF NOT EXISTS InvestmentOpenInterest (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    itemid INTEGER NOT NULL,
-    time INTEGER NOT NULL,
-    open_long INTEGER NOT NULL,
-    open_short INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_investment_oi_item ON InvestmentOpenInterest (itemid, time);

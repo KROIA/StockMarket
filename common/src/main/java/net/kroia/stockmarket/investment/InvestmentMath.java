@@ -190,15 +190,6 @@ public final class InvestmentMath
     // ── SM-435: history and statistics ───────────────────────────────────────
 
     /**
-     * SM-450: one point of a market's open-interest history.
-     *
-     * @param time      epoch milliseconds
-     * @param openLong  open long positions (raw item units)
-     * @param openShort open short positions (raw item units)
-     */
-    public record OpenInterestPoint(long time, long openLong, long openShort) {}
-
-    /**
      * SM-435: one point of a profit series.
      *
      * @param time       epoch milliseconds

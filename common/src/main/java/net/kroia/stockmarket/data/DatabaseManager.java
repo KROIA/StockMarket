@@ -177,6 +177,7 @@ public class DatabaseManager {
             executeSqlFile("/sql/MarketPrice.sql");
             executeSqlFile("/sql/OrderHistory.sql");
             executeSqlFile("/sql/Investment.sql"); // SM-435: new tables, created when missing (no migration step)
+            executeSqlFile("/sql/MarketSeries.sql"); // SM-450: values per market over time
             connection.commit(); // SM-325: the SQL files hold every column; older databases are migrated by data step 1
             return true;
         }

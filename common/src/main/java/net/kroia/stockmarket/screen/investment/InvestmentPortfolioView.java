@@ -295,7 +295,8 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         l.setEnableBackground(true);
         l.setTextFontScale(InvestmentUi.FONT);
         l.setAlignment(Alignment.CENTER);
-        l.setWidth(l.getTextWidth(widest) + 16);
+        // 6 extra characters: the count of the label changes (3 digits) and the label must never scroll
+        l.setWidth(l.getTextWidth(widest) + 16 + 6 * l.getTextWidth("0"));
         return l;
     }
 
@@ -713,6 +714,10 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     public List<PositionRow> getPositionRows() { return positionRows; }
     /** @return the pending orders in the order the list shows them (GUI tests) */
     public List<PendingRow> getShownPending() { return InvestmentTable.shown(pendingList); }
+    /** @return the title label of the Pending orders tab (GUI tests) */
+    public Label getPendingTitle() { return pendingTitle; }
+    /** @return the title label of the Events tab (GUI tests) */
+    public Label getEventsTitle() { return eventsTitle; }
     /** @return the header of the pending-orders list (GUI tests) */
     public SortableListHeader<PendingRow> getPendingHeader() { return pendingHeader; }
     /** @return the closed positions of the History tab (GUI tests) */

@@ -12,6 +12,7 @@ import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
@@ -424,6 +425,19 @@ public class ManagementScreen extends StockMarketGuiScreen {
             newsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
             newsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
             listView.addChild(newsButton);
+
+            // SM-450: market statistics (open interest, flow, bank result over time), for those who may open the
+            // investment admin screens: the same gate as the mod settings (master, operator level 2); the server
+            // also requires the admin flag.
+            if (ModSettingsScreen.canOpen()) {
+                Button statsButton = new Button(Component.translatable("gui.stockmarket.investment.stats.open").getString(),
+                        () -> InvestmentMarketStatsScreen.open(parent));
+                statsButton.setHeight(elementHeight);
+                statsButton.setHoverTooltipSupplier(() -> Component.translatable("gui.stockmarket.investment.tip.stats_open").getString());
+                statsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+                statsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
+                listView.addChild(statsButton);
+            }
 
             // Button that opens the Mod Settings screen (edits the server's
             // settings.json in-game). Shown only if ModSettingsScreen.canOpen():

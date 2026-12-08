@@ -5,6 +5,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.MoneyFormat;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.CloseButton;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
@@ -14,8 +15,9 @@ import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.networking.client_server.arrs.AsynchronousRequestResponseSystem;
-import net.kroia.stockmarket.investment.InvestmentMath.OpenInterestPoint;
-import net.kroia.stockmarket.networking.request.InvestmentOpenInterestRequest;
+import net.kroia.stockmarket.data.MarketSeriesStore.Point;
+import net.kroia.stockmarket.investment.InvestmentManager;
+import net.kroia.stockmarket.networking.request.MarketSeriesRequest;
 import net.kroia.stockmarket.networking.request.InvestmentSettingsRequest;
 import net.kroia.stockmarket.networking.request.InvestmentSettingsRequest.MarketRow;
 import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
@@ -27,6 +29,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.TreeSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,15 +37,23 @@ import java.util.Map;
 /**
  * SM-450: the admin's market statistics. A market grid with search on the left; for the selected market its numbers
  * (open interest long, short and net, accounts with a position, realized profit, shortfall, virtual bank result,
- * from {@link InvestmentSettingsRequest}) and a chart of the open interest over time (long, short and combined = long
- * plus short, from {@link InvestmentOpenInterestRequest}), drawn with BankSystem's {@link BalanceHistoryChart}.
+ * from {@link InvestmentSettingsRequest}) and one chart with up to five lines over time (long, short, combined = long
+ * plus short, net flow and the virtual bank result, from {@link MarketSeriesRequest}), drawn with BankSystem's
+ * {@link BalanceHistoryChart}. A check box per line shows or hides it. The open interest and the flow are in items,
+ * the bank result is in money: they share one value axis, so hide the lines you do not compare.
  * Both requests are admin only. The numbers and the chart refresh every {@value #REFRESH_TICKS} ticks.
  */
 public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
 {
     private static final int REFRESH_TICKS = 200;
     private static final int STATUS_ERROR = 0xFFF04040, STATUS_NEUTRAL = 0xFFC0C0C0;
-    static final int LONG_COLOR = 0xFF3FFF8B, SHORT_COLOR = 0xFFFF716C;
+    static final int LONG_COLOR = 0xFF3FFF8B, SHORT_COLOR = 0xFFFF716C, COMBINED_COLOR = InvestmentUi.TOTAL_COLOR,
+            FLOW_COLOR = 0xFF4A9EFF, BANK_COLOR = InvestmentUi.HIGHLIGHT;
+    /** The lines in the order of the check boxes: long, short, combined, net flow, bank result. */
+    private static final String[] LINE_KEYS = {"long", "short", "combined", "flow", "bank"};
+    private static final int[] LINE_COLORS = {LONG_COLOR, SHORT_COLOR, COMBINED_COLOR, FLOW_COLOR, BANK_COLOR};
+    /** Which lines are shown at first: the bank result is money, the others are items. */
+    private static final boolean[] LINE_DEFAULT = {true, true, true, true, false};
     private static final int ROW = 12;
 
     private final Label titleLabel = new Label(InvestmentUi.tr("stats.title"));
@@ -61,9 +72,9 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             "set_realized", "stats_shortfall", "set_bank_result"};
     private final Label[] statKeys = new Label[KEYS.length];
     private final Label[] statValues = new Label[KEYS.length];
-    private final Label legendLong = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("stats.legend.long")), "stats_chart");
-    private final Label legendShort = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("stats.legend.short")), "stats_chart");
-    private final Label legendCombined = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("stats.legend.combined")), "stats_chart");
+    private final CheckBox[] toggles = new CheckBox[LINE_KEYS.length];
+    /** The chart lines of the last answer by line key, for the check boxes. */
+    private final Map<String, BalanceHistoryChart.LineSeries> lines = new LinkedHashMap<>();
     private final BalanceHistoryChart chart = new BalanceHistoryChart();
     private final Label chartHint = InvestmentUi.label("");
     private final Label statusLabel = new Label("");
@@ -97,13 +108,24 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             recenter = true;
             loadHistory();
         });
-        legendLong.setTextColor(LONG_COLOR);
-        legendShort.setTextColor(SHORT_COLOR);
-        legendCombined.setTextColor(InvestmentUi.TOTAL_COLOR);
         chartHint.setTextColor(InvestmentUi.TEXT_DIM);
-        for (GuiElement e : new GuiElement[]{titleLabel, closeButton, search, grid, icon, name, legendLong, legendShort,
-                legendCombined, chart, chartHint, statusLabel, reloadButton})
+        for (GuiElement e : new GuiElement[]{titleLabel, closeButton, search, grid, icon, name, chart, chartHint,
+                statusLabel, reloadButton})
             addElement(e);
+        for (int i = 0; i < toggles.length; i++)
+        {
+            final String line = LINE_KEYS[i];
+            CheckBox box = new CheckBox(InvestmentUi.tr("stats.legend." + line));
+            box.setTextFontScale(InvestmentUi.FONT);
+            box.setTextColor(LINE_COLORS[i]);
+            box.setCheckBoxFrameColor(LINE_COLORS[i]);
+            box.setCheckBoxCheckedColor(LINE_COLORS[i]);
+            box.setChecked(LINE_DEFAULT[i]);
+            box.setOnStateChanged(on -> applyVisibility());
+            InvestmentUi.tip(box, "stats_line_" + line);
+            toggles[i] = box;
+            addElement(box);
+        }
         for (int i = 0; i < KEYS.length; i++)
         {
             statKeys[i] = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr(KEYS[i])), TIPS[i]);
@@ -154,15 +176,16 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         int request = ++historyRequest;
         long now = System.currentTimeMillis();
         long from = windowMs < 0 ? 0 : now - windowMs;
-        AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_OPEN_INTEREST_REQUEST,
-                new InvestmentOpenInterestRequest.InputData(id, from, now)).whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
+        AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.MARKET_SERIES_REQUEST,
+                new MarketSeriesRequest.InputData(id, List.of(InvestmentManager.SERIES_OI_LONG, InvestmentManager.SERIES_OI_SHORT,
+                        InvestmentManager.SERIES_NET_FLOW, InvestmentManager.SERIES_BANK_RESULT), from, now)).whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
             if (request != historyRequest) return;
             if (err != null || out == null || !out.success())
             {
                 setStatus(out != null && !out.message().isEmpty() ? out.message() : InvestmentUi.tr("settings.no_response"), STATUS_ERROR);
                 return;
             }
-            showHistory(id, out.points(), from, now);
+            showHistory(id, out.series(), from, now);
         }));
     }
 
@@ -208,9 +231,7 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             statKeys[i].setEnabled(r != null);
             statValues[i].setEnabled(r != null);
         }
-        legendLong.setEnabled(r != null);
-        legendShort.setEnabled(r != null);
-        legendCombined.setEnabled(r != null);
+        for (CheckBox b : toggles) b.setEnabled(r != null);
         chart.setEnabled(r != null);
         if (r == null)
         {
@@ -231,37 +252,82 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         statValues[6].setTextColor(r.virtualBankResult() < 0 ? InvestmentUi.TEXT_WARN : r.virtualBankResult() > 0 ? InvestmentUi.TEXT_GOOD : 0xFFFFFFFF);
     }
 
-    /** Fills the chart: long, short and combined, each ending at the live value (the market's row). */
-    private void showHistory(ItemID id, List<OpenInterestPoint> points, long from, long now)
+    /** Fills the chart: the lines end at the live value (the market's row, the flow keeps its last value). */
+    private void showHistory(ItemID id, Map<String, List<Point>> series, long from, long now)
     {
         if (!id.equals(selected)) return;
         double scale = MoneyFormat.SCALE;
-        BalanceHistoryChart.LineSeries lng = new BalanceHistoryChart.LineSeries(InvestmentUi.tr("stats.legend.long"), LONG_COLOR);
-        BalanceHistoryChart.LineSeries sht = new BalanceHistoryChart.LineSeries(InvestmentUi.tr("stats.legend.short"), SHORT_COLOR);
-        BalanceHistoryChart.LineSeries both = new BalanceHistoryChart.LineSeries(InvestmentUi.tr("stats.legend.combined"), InvestmentUi.TOTAL_COLOR);
-        for (OpenInterestPoint p : points) add(lng, sht, both, p.time(), p.openLong(), p.openShort(), scale);
         MarketRow r = rows.get(id);
-        if (r != null) add(lng, sht, both, now, r.openLong(), r.openShort(), scale);
+        List<Point> lng = withLive(series.get(InvestmentManager.SERIES_OI_LONG), now, r == null ? null : r.openLong());
+        List<Point> sht = withLive(series.get(InvestmentManager.SERIES_OI_SHORT), now, r == null ? null : r.openShort());
+        List<Point> flow = withLive(series.get(InvestmentManager.SERIES_NET_FLOW), now, null);
+        List<Point> bank = withLive(series.get(InvestmentManager.SERIES_BANK_RESULT), now, r == null ? null : r.virtualBankResult());
+        lines.clear();
+        lines.put("long", line(0, lng, scale));
+        lines.put("short", line(1, sht, scale));
+        lines.put("combined", line(2, combine(lng, sht), scale));
+        lines.put("flow", line(3, flow, scale));
+        lines.put("bank", line(4, bank, scale));
         chart.clearSeries();
-        chart.addSeries(both);
-        chart.addSeries(lng);
-        chart.addSeries(sht);
-        chart.setPinnedSeries(both);
-        chartHint.setText(points.isEmpty() ? InvestmentUi.tr("stats.no_history") : "");
+        for (int i = LINE_KEYS.length - 1; i >= 0; i--) chart.addSeries(lines.get(LINE_KEYS[i]));
+        chart.setPinnedSeries(lines.get("combined"));
+        applyVisibility();
+        boolean any = false;
+        for (List<Point> l : series.values()) any |= !l.isEmpty();
+        chartHint.setText(any ? "" : InvestmentUi.tr("stats.no_history"));
         if (recenter)
         {
             recenter = false;
             if (windowMs < 0) chart.autoCenterView();
             else chart.autoCenterViewWithinRange(from, now);
+            chart.autoFitValueAxis();
         }
     }
 
-    private static void add(BalanceHistoryChart.LineSeries lng, BalanceHistoryChart.LineSeries sht,
-                            BalanceHistoryChart.LineSeries both, long time, long l, long s, double scale)
+    private BalanceHistoryChart.LineSeries line(int index, List<Point> points, double scale)
     {
-        lng.points.add(new BalanceHistoryChart.DataPoint(time, l / scale));
-        sht.points.add(new BalanceHistoryChart.DataPoint(time, s / scale));
-        both.points.add(new BalanceHistoryChart.DataPoint(time, (l + s) / scale));
+        BalanceHistoryChart.LineSeries line = new BalanceHistoryChart.LineSeries(InvestmentUi.tr("stats.legend." + LINE_KEYS[index]), LINE_COLORS[index]);
+        for (Point p : points) line.points.add(new BalanceHistoryChart.DataPoint(p.time(), p.value() / scale));
+        line.visible = toggles[index].isChecked();
+        return line;
+    }
+
+    /** The points plus one at {@code now}: the live value, or the last value when there is none. */
+    private static List<Point> withLive(@Nullable List<Point> points, long now, @Nullable Long live)
+    {
+        List<Point> out = new ArrayList<>(points == null ? List.of() : points);
+        if (live != null) out.add(new Point(now, live));
+        else if (!out.isEmpty()) out.add(new Point(now, out.get(out.size() - 1).value()));
+        return out;
+    }
+
+    /** Long plus short at every time either line has a point (each keeps its last value in between). */
+    private static List<Point> combine(List<Point> a, List<Point> b)
+    {
+        TreeSet<Long> times = new TreeSet<>();
+        for (Point p : a) times.add(p.time());
+        for (Point p : b) times.add(p.time());
+        List<Point> out = new ArrayList<>();
+        int i = 0, j = 0;
+        long va = 0, vb = 0;
+        for (long t : times)
+        {
+            while (i < a.size() && a.get(i).time() <= t) va = a.get(i++).value();
+            while (j < b.size() && b.get(j).time() <= t) vb = b.get(j++).value();
+            out.add(new Point(t, va + vb));
+        }
+        return out;
+    }
+
+    /** Shows or hides the lines as the check boxes say and refits the value axis to what is visible. */
+    private void applyVisibility()
+    {
+        for (int i = 0; i < LINE_KEYS.length; i++)
+        {
+            BalanceHistoryChart.LineSeries l = lines.get(LINE_KEYS[i]);
+            if (l != null) l.visible = toggles[i].isChecked();
+        }
+        if (!lines.isEmpty()) chart.autoFitValueAxis();
     }
 
     /** One icon of the market grid. */
@@ -303,16 +369,17 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         titleLabel.setBounds(p, p, w - 20 - s, 20);
         int y = titleLabel.getBottom() + s;
         int bottomY = getHeight() - p - 20;
-        int leftW = Math.max(120, w * 28 / 100);
+        // top: a small item list on the left, the numbers of the selected market on the right
+        int topH = Math.min(76, Math.max(50, (bottomY - y) / 3));
+        int leftW = Math.max(110, w * 22 / 100);
         search.setBounds(p, y, leftW, 14);
-        grid.setBounds(p, search.getBottom() + 2, leftW, Math.max(0, bottomY - s - search.getBottom() - 2));
+        grid.setBounds(p, search.getBottom() + 2, leftW, Math.max(0, y + topH - search.getBottom() - 2));
         int cw = grid.getContainerWidth();
         if (cw > 0) gridLayout.columns = Math.max(1, cw / ItemView.DEFAULT_WIDTH);
-
         int x = p + leftW + s, rw = w - leftW - s;
         icon.setBounds(x, y, 16, 16);
         name.setBounds(x + 20, y, rw - 20, 16);
-        int sy = y + 20, half = rw / 2;
+        int sy = y + 18, half = rw / 2;
         for (int i = 0; i < KEYS.length; i++)
         {
             int col = i < 4 ? 0 : 1, row = i < 4 ? i : i - 4;
@@ -320,13 +387,12 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             statKeys[i].setBounds(cx, sy + row * ROW, half * 6 / 10, 10);
             statValues[i].setBounds(cx + half * 6 / 10, sy + row * ROW, half * 4 / 10 - 4, 10);
         }
-        int ly = sy + 4 * ROW + 4;
-        int lw = Math.min(70, rw / 4);
-        legendLong.setBounds(x, ly, lw, 10);
-        legendShort.setBounds(x + lw, ly, lw, 10);
-        legendCombined.setBounds(x + 2 * lw, ly, lw + 20, 10);
-        chartHint.setBounds(x + 3 * lw + 24, ly, Math.max(0, rw - 3 * lw - 24), 10);
-        chart.setBounds(x, ly + 12, rw, Math.max(40, bottomY - s - ly - 12));
+        // below: the line check boxes on the left of the chart, which spans the rest of the width
+        int cy = y + topH + s;
+        int toggleW = Math.max(80, Math.min(120, w / 6));
+        for (int i = 0; i < toggles.length; i++) toggles[i].setBounds(p, cy + 12 + i * 14, toggleW, 12);
+        chartHint.setBounds(p, cy, w, 10);
+        chart.setBounds(p + toggleW + s, cy + 12, w - toggleW - s, Math.max(40, bottomY - s - cy - 12));
 
         int buttonW = Math.max(60, w / 8);
         reloadButton.setBounds(getWidth() - p - buttonW, bottomY, buttonW, 20);
@@ -337,6 +403,12 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
 
     /** @return the market the screen shows, or null */
     public @Nullable ItemID getSelected() { return selected; }
+    /** @return the grid icons (GUI tests) */
+    public List<? extends MarketItemButton> getMarketButtons() { return buttons; }
     /** @return the chart (GUI tests) */
     public BalanceHistoryChart getChart() { return chart; }
+    /** @return the line check boxes: long, short, combined, net flow, bank result (GUI tests) */
+    public CheckBox[] getToggles() { return toggles; }
+    /** @return the chart lines of the last answer by key {@code long, short, combined, flow, bank} (GUI tests) */
+    public Map<String, BalanceHistoryChart.LineSeries> getLines() { return lines; }
 }
