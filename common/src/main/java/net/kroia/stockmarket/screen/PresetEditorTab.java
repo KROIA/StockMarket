@@ -41,6 +41,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
     private static class Texts {
         private static final String PREFIX = "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.";
         public static final Component SEARCH = Component.translatable(PREFIX + "search");
+        public static final Component CATEGORY_SEARCH_TOOLTIP = Component.translatable(PREFIX + "category_search.tooltip");
         public static final Component SAVE = Component.translatable(PREFIX + "save");
         public static final Component PRICE = Component.translatable(PREFIX + "price");
         public static final Component ABUNDANCE = Component.translatable(PREFIX + "abundance");
@@ -69,6 +70,11 @@ public class PresetEditorTab extends StockMarketGuiElement {
     // Scrollable vertical list of category buttons (left panel)
     private final ListView categoryListView;
     private final List<Button> categoryButtons = new ArrayList<>();
+    // SM-410: category search (caption + field) above the category list; hides categories without a matching item
+    private final Label categorySearchLabel;
+    private final TextBox categorySearchField;
+    // SM-410: categories currently shown as buttons (same index as categoryButtons)
+    private final List<MarketPresetCategory> visibleCategories = new ArrayList<>();
     // Search bar
     private final Label searchLabel;
     private final TextBox searchField;
@@ -125,6 +131,12 @@ public class PresetEditorTab extends StockMarketGuiElement {
         catLayout.stretchX = true;
         catLayout.stretchY = false;
         categoryListView.setLayout(catLayout);
+
+        categorySearchLabel = new Label(Texts.SEARCH.getString());
+        categorySearchLabel.setAlignment(Label.Alignment.LEFT);
+        categorySearchField = new TextBox();
+        categorySearchField.setHoverTooltipSupplier(() -> Texts.CATEGORY_SEARCH_TOOLTIP.getString());
+        categorySearchField.setOnTextChanged(s -> buildCategoryButtons());
 
         // Search bar
         searchLabel = new Label(Texts.SEARCH.getString());
@@ -196,6 +208,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
         cancelAddFromInventoryButton.setHoverColor(0xFFe74c3c);
 
         // Add children
+        addChild(categorySearchLabel);
+        addChild(categorySearchField);
         addChild(categoryListView);
         addChild(searchLabel);
         addChild(searchField);
@@ -252,7 +266,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         categoryListView.removeChilds();
         categoryButtons.clear();
 
+        visibleCategories.clear();
+        // SM-410: same filter as the Create Markets tab (display name or item ID, empty = all)
+        String catSearch = categorySearchField.getText().toLowerCase().trim();
         for (MarketPresetCategory category : cachedCategories) {
+            if (!catSearch.isEmpty() && category.getPresets().stream().noneMatch(p -> CreateMarketTab.presetMatches(p, catSearch)))
+                continue;
+            visibleCategories.add(category);
             // SM-373: show the translated name; selection, rename, save and delete keep the stored name
             Button btn = new Button(MarketPresetCategory.displayName(category.getCategory()),
                     () -> onCategorySelected(category.getCategory()));
@@ -262,11 +282,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         }
         layoutChangedInternal(); // SM-365: the category column is measured from the button texts
 
-        // Auto-select first category if available
-        if (!cachedCategories.isEmpty()) {
-            selectedCategory = cachedCategories.get(0).getCategory();
-            rebuildItemGrid();
+        // Keep the selection while its category is still visible; otherwise pick the first visible one (or none)
+        boolean stillVisible = selectedCategory != null
+                && visibleCategories.stream().anyMatch(c -> c.getCategory().equals(selectedCategory));
+        if (!stillVisible) {
+            selectedCategory = visibleCategories.isEmpty() ? null : visibleCategories.get(0).getCategory();
         }
+        rebuildItemGrid();
     }
 
     /**
@@ -752,8 +774,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
         // Highlight the selected category button. The buttons show translated names (SM-373),
         // so compare the stored name of the category built at the same index.
         for (int i = 0; i < categoryButtons.size(); i++) {
-            boolean selected = i < cachedCategories.size()
-                    && cachedCategories.get(i).getCategory().equals(selectedCategory);
+            boolean selected = i < visibleCategories.size()
+                    && visibleCategories.get(i).getCategory().equals(selectedCategory);
             categoryButtons.get(i).setBackgroundColor(selected ? 0xFF4a6fa5 : Button.DEFAULT_BACKGROUND_COLOR);
         }
     }
@@ -771,25 +793,31 @@ public class PresetEditorTab extends StockMarketGuiElement {
         for (Button btn : List.of(newCategoryButton, renameCategoryButton, deleteCategoryButton, categoryNameConfirmButton))
             catTextWidth = Math.max(catTextWidth, btn.getTextWidth(btn.getText()));
         // + list frame, scrollbar and layout padding (8) and a few px so the text does not touch the edge
-        int catWidth = Math.min(width / 5, catTextWidth + 16);
+        // SM-410: wide enough for the category search row (caption + a usable field)
+        int catSearchLabelWidth = categorySearchLabel.getTextWidth(categorySearchLabel.getText()) + 2 * categorySearchLabel.getPadding();
+        int catWidth = Math.max(Math.min(width / 5, catTextWidth + 16), catSearchLabelWidth + spacing + 50);
         int rightWidth = width - catWidth - spacing;
         int rightX = padding + catWidth + spacing;
 
-        // Left column: category list + management buttons at bottom
+        // Left column: category search row on top, category list, management buttons at bottom
+        categorySearchLabel.setBounds(padding, padding, catSearchLabelWidth, 15);
+        categorySearchField.setBounds(categorySearchLabel.getRight() + spacing, padding,
+                catWidth - catSearchLabelWidth - spacing, 15);
+        int catListTop = padding + 15 + spacing;
         int catBtnHeight = eh;
         int catBtnAreaHeight;
         if (showCategoryNameInput) {
             catBtnAreaHeight = catBtnHeight + spacing + catBtnHeight; // text input + confirm
-            int catListHeight = height - catBtnAreaHeight - spacing;
-            categoryListView.setBounds(padding, padding, catWidth, catListHeight);
+            int catListHeight = height - catBtnAreaHeight - spacing - (catListTop - padding);
+            categoryListView.setBounds(padding, catListTop, catWidth, catListHeight);
 
             int btnY = categoryListView.getBottom() + spacing;
             categoryNameInput.setBounds(padding, btnY, catWidth, catBtnHeight);
             categoryNameConfirmButton.setBounds(padding, categoryNameInput.getBottom() + spacing, catWidth, catBtnHeight);
         } else {
             catBtnAreaHeight = catBtnHeight * 3 + spacing * 2; // new + rename + delete
-            int catListHeight = height - catBtnAreaHeight - spacing;
-            categoryListView.setBounds(padding, padding, catWidth, catListHeight);
+            int catListHeight = height - catBtnAreaHeight - spacing - (catListTop - padding);
+            categoryListView.setBounds(padding, catListTop, catWidth, catListHeight);
 
             int btnY = categoryListView.getBottom() + spacing;
             newCategoryButton.setBounds(padding, btnY, catWidth, catBtnHeight);
