@@ -138,6 +138,11 @@ public class StockMarketTestCategories {
     public static final TestCategory INVESTMENT = new TestCategory(
             "stockmarket", "sm_investment", "Investment account tests", MASTER_ONLY, true);
 
+    /** SM-440: the investment trade view on the game client (sp only: needs the integrated server to fund the account). */
+    public static final TestCategory INVESTMENT_GUI = new TestCategory("stockmarket", "sm_investment_gui",
+            "SM-440: the investment trade view opens on a fixture market with its key widgets; an isolated order without isolated balance highlights Add; a cross short market order placed through the panel reaches the server and fixes margin mode and leverage",
+            BOTH, true);
+
     /** SM-433: pure margin math of the investment accounts; offline-capable. */
     public static final TestCategory INVESTMENT_MATH = new TestCategory(
             "stockmarket", "sm_investment_math", "Investment margin math tests", BOTH, false);

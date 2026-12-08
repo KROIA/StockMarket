@@ -97,6 +97,14 @@ public class DevTestScreen extends StockMarketGuiScreen {
         requestMarketsButton.setHeight(20);
         listView.addChild(requestMarketsButton);
 
+        // SM-440: temporary entry to the investment trade view until the root tabs (SM-439) host it
+        Button investmentsButton = new Button("Investments (SM-440)", () ->
+                net.minecraft.client.Minecraft.getInstance().tell(() -> // after the click pass: no screen swap mid-dispatch
+                        net.kroia.stockmarket.screen.investment.InvestmentTradeScreen.openScreen(
+                                market != null ? market.getItemID() : null, -1)));
+        investmentsButton.setHeight(20);
+        listView.addChild(investmentsButton);
+
         placeLimitOrder = new CommandField("Place limit order", (txt)->
         {
             if(market != null) {

@@ -9,6 +9,8 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.investment.InvestmentAccount;
+import net.kroia.stockmarket.investment.InvestmentHistory;
+import net.kroia.stockmarket.investment.InvestmentStatistics;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.investment.InvestmentManager.TransferKind;
@@ -73,6 +75,17 @@ public class InvestmentTestSuite extends TestSuite
         addTest("closeOnly_onlyReducingOrders", () -> scratch(this::test_closeOnly));
         addTest("maintenance_restingOrdersPlacedAgain", () -> scratch(this::test_maintenance));
         addTest("restart_restingOrdersPlacedAgain_crashBeforeSave", () -> scratch(this::test_restart));
+        // SM-435: history, statistics, profit snapshots, events
+        addTest("history_closedByPlayer_rowAndPercent", () -> scratch(this::test_historyPlayer));
+        addTest("history_closedByTakeProfit", () -> scratch(this::test_historyTakeProfit));
+        addTest("history_closedByStopLoss_event", () -> scratch(this::test_historyStopLoss));
+        addTest("history_liquidated_eventUnreadOffline", () -> scratch(this::test_historyLiquidation));
+        addTest("history_settlement_keptAfterPayout", () -> {
+            try { return test_historySettlement(); } catch (Exception e) { return fail("Exception: " + e); }
+        });
+        addTest("profitSnapshot_atCloseAndByTimer", () -> scratch(this::test_profitSnapshots));
+        addTest("profitSnapshot_thinnedInTiers", () -> scratch(this::test_profitThinning));
+        addTest("history_tables_saveLoadPaged", () -> scratch(this::test_historySaveLoad));
     }
 
     @Override
@@ -547,6 +560,235 @@ public class InvestmentTestSuite extends TestSuite
         List<Order> copies = bookCopies();
         if (copies.size() != 1 || copies.get(0).getRemainingVolume() != vol) return fail("expected one full copy after the crash, got " + copies);
         return pass("resting orders come back after a restart, from the saved state also after a crash");
+    }
+
+    // ── SM-435: history ──────────────────────────────────────────────────────
+
+    /** A history page, waited for (the rows are read on the db-worker). */
+    private InvestmentHistory.Page page(int nr, InvestmentHistory.PageKind kind, int offset, int limit, boolean markRead) throws Exception
+    {
+        return manager.historyPage(nr, kind, offset, limit, markRead).get(30, TimeUnit.SECONDS);
+    }
+
+    private InvestmentStatistics stats(int nr) throws Exception
+    {
+        return manager.statistics(nr, 0, Long.MAX_VALUE).get(30, TimeUnit.SECONDS);
+    }
+
+    private List<InvestmentHistory.ClosedPosition> closed(int nr) throws Exception
+    {
+        return page(nr, InvestmentHistory.PageKind.CLOSED, 0, 50, false).closed();
+    }
+
+    private List<InvestmentHistory.Event> events(int nr) throws Exception
+    {
+        return page(nr, InvestmentHistory.PageKind.EVENTS, 0, 50, false).events();
+    }
+
+    private static boolean near(double a, double b) { return Math.abs(a - b) < 1e-9; }
+
+    private TestResult test_historyPlayer(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long realizedBefore = state(nr).realizedProfit;
+        resetMarket(true, PRICE * 11 / 10);
+        if (manager.closePosition(nr, item, null) != Result.SUCCESS) return fail("close refused");
+        step(2);
+        if (state(nr).size != 0) return fail("not closed");
+        List<InvestmentHistory.ClosedPosition> rows = closed(nr);
+        if (rows.size() != 1) return fail("expected 1 closed row, got " + rows.size());
+        InvestmentHistory.ClosedPosition c = rows.get(0);
+        long profit = state(nr).realizedProfit - realizedBefore;
+        if (c.endedBy() != InvestmentHistory.Cause.PLAYER) return fail("ended by " + c.endedBy());
+        if (c.largestSize() != 2L * scale) return fail("largest size " + c.largestSize());
+        if (c.profit() != profit || profit <= 0) return fail("profit " + c.profit() + " vs realized " + profit);
+        if (c.entryPrice() <= 0 || c.exitPrice() <= c.entryPrice()) return fail("prices " + c.entryPrice() + " -> " + c.exitPrice());
+        if (!near(c.fraction(), (double) profit / 100_000)) return fail("percent " + c.fraction() + " not profit / main balance");
+        if (page(nr, InvestmentHistory.PageKind.FILLS, 0, 50, false).fills().size() < 2) return fail("fills missing");
+        if (events(nr).stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.ORDER_FILLED)) return fail("no order event");
+        InvestmentStatistics st = stats(nr);
+        if (st.closedPositions() != 1 || st.won() != 1 || st.lost() != 0) return fail("totals " + st.closedPositions() + "/" + st.won());
+        if (st.realized() != profit || !near(st.realizedFraction(), (double) profit / 100_000)) return fail("realized " + st.realized());
+        if (st.best() == null || st.best().profit() != profit) return fail("best not set");
+        InvestmentStatistics.ItemRow row = st.items().get(0);
+        if (row.trades() != 1 || !near(row.averageFraction(), c.fraction())) return fail("item row " + row);
+        return pass("a closed position by the player: row with prices, profit and percent of the balance; statistics");
+    }
+
+    private TestResult test_historyTakeProfit(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        resetMarket(false, PRICE);
+        if (manager.placeTakeProfit(nr, item, 2L * scale, 10500, null) != Result.SUCCESS) return fail("take profit refused");
+        step(1);
+        botOrder(2L * scale);
+        step(1);
+        if (state(nr).size != 0) return fail("take profit not filled");
+        List<InvestmentHistory.ClosedPosition> rows = closed(nr);
+        if (rows.size() != 1 || rows.get(0).endedBy() != InvestmentHistory.Cause.TAKE_PROFIT) return fail("rows " + rows);
+        if (rows.get(0).exitPrice() != 10500) return fail("exit price " + rows.get(0).exitPrice());
+        if (events(nr).stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.TAKE_PROFIT_FILLED)) return fail("no take profit event");
+        return pass("a take profit closes with its row and event");
+    }
+
+    private TestResult test_historyStopLoss(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, null);
+        manager.placeMarketOrder(nr, item, scale, true, 2, null);
+        step(2);
+        long price = market.getCurrentMarketPrice();
+        if (manager.setStopLoss(nr, item, price - 500) != Result.SUCCESS) return fail("stop refused");
+        market.test_setCurrentMarketPrice(price - 600);
+        manager.tick();
+        step(3);
+        if (state(nr).size != 0) return fail("stop did not close");
+        List<InvestmentHistory.ClosedPosition> rows = closed(nr);
+        if (rows.size() != 1 || rows.get(0).endedBy() != InvestmentHistory.Cause.STOP_LOSS) return fail("rows " + rows);
+        InvestmentHistory.ClosedPosition c = rows.get(0);
+        if (c.profit() >= 0 || !near(c.fraction(), (double) c.profit() / 10_000)) return fail("percent " + c.fraction() + " not of the isolated balance");
+        InvestmentHistory.Event e = events(nr).get(0);
+        if (e.kind() != InvestmentHistory.EventKind.STOP_LOSS || e.amount() != c.profit()) return fail("newest event " + e);
+        return pass("a stop loss writes its row (percent of the isolated balance) and its event");
+    }
+
+    private TestResult test_historyLiquidation(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, null);
+        manager.placeMarketOrder(nr, item, 1000L * scale, true, 10, null);
+        step(2);
+        page(nr, InvestmentHistory.PageKind.EVENTS, 0, 1, true); // all read
+        if (manager.getHistory(nr).unreadCount() != 0) return fail("mark read failed");
+        market.test_setCurrentMarketPrice(PRICE / 2);
+        manager.tick();
+        step(10);
+        if (state(nr) != null && state(nr).size != 0) return fail("not liquidated");
+        InvestmentHistory.ClosedPosition c = closed(nr).get(0);
+        if (c.endedBy() != InvestmentHistory.Cause.LIQUIDATION || c.shortfall() <= 0) return fail("row " + c);
+        // The owner is offline: the event waits unread in the list.
+        int unread = manager.getHistory(nr).unreadCount();
+        if (unread < 1 || manager.snapshot(nr).unreadEvents() != unread) return fail("unread " + unread + " snapshot " + manager.snapshot(nr).unreadEvents());
+        InvestmentHistory.Page page = page(nr, InvestmentHistory.PageKind.EVENTS, 0, 50, true);
+        InvestmentHistory.Event e = page.events().stream().filter(x -> x.kind() == InvestmentHistory.EventKind.LIQUIDATED).findFirst().orElse(null);
+        if (e == null || !page.isUnread(e)) return fail("liquidation event missing or not unread: " + page.events());
+        if (manager.getHistory(nr).unreadCount() != 0) return fail("still unread after mark read");
+        if (stats(nr).liquidations() != 1) return fail("liquidation not counted");
+        return pass("a liquidation writes its row with the shortfall and an unread event for the offline owner");
+    }
+
+    private TestResult test_historySettlement() throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        net.kroia.stockmarket.StockMarketMod.getAPI().getIntegration().closeInvestmentAccount(nr);
+        if (manager.getAccount(nr) != null) return fail("account still there");
+        List<InvestmentHistory.ClosedPosition> rows = closed(nr);
+        if (rows.size() != 1 || rows.get(0).endedBy() != InvestmentHistory.Cause.SETTLEMENT) return fail("rows " + rows);
+        if (events(nr).stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.SETTLEMENT)) return fail("no settlement event");
+        return pass("a payout closes as settlement; the history stays after the account is gone");
+    }
+
+    private TestResult test_profitSnapshots(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long now = System.currentTimeMillis();
+        manager.recordProfits(now);
+        List<InvestmentMath.ProfitPoint> series = stats(nr).series().get(item);
+        if (series == null || series.isEmpty()) return fail("timer wrote no point for the open position");
+        int n = series.size();
+        manager.recordProfits(now + 1);
+        if (stats(nr).series().get(item).size() != n) return fail("unchanged row not skipped");
+        manager.closePosition(nr, item, null);
+        step(2);
+        InvestmentStatistics st = stats(nr);
+        InvestmentMath.ProfitPoint last = st.series().get(item).get(st.series().get(item).size() - 1);
+        if (st.series().get(item).size() != n + 1) return fail("no point written at the close");
+        if (last.unrealized() != 0 || last.realized() != st.realized()) return fail("close point " + last);
+        if (st.totalSeries().isEmpty() || st.totalSeries().get(st.totalSeries().size() - 1).profit() != last.profit()) return fail("total line");
+        return pass("the timer writes a point (unchanged ones skipped), a close writes one at once");
+    }
+
+    private TestResult test_profitThinning(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long q = 15 * 60_000L, t0 = (System.currentTimeMillis() / q + 1) * q; // future, scratch account only
+        for (int k = 0; k < 10; k++)
+        {
+            market.test_setCurrentMarketPrice(PRICE + 10L * (k + 1));
+            manager.test_recordProfits(nr, t0 + k * 60_000L);
+        }
+        manager.test_recordProfits(nr, t0 + 10 * 60_000L); // unchanged: skipped
+        long inBucket = stats(nr).series().get(item).stream().filter(p -> p.time() >= t0 && p.time() < t0 + q).count();
+        if (inBucket != 10) return fail("expected 10 points before thinning, got " + inBucket);
+        market.test_setCurrentMarketPrice(PRICE * 2);
+        manager.test_recordProfits(nr, t0 + 2 * 86_400_000L);
+        List<InvestmentMath.ProfitPoint> s = stats(nr).series().get(item);
+        List<InvestmentMath.ProfitPoint> kept = s.stream().filter(p -> p.time() >= t0 && p.time() < t0 + q).toList();
+        if (kept.size() != 1 || kept.get(0).time() != t0 + 9 * 60_000L) return fail("expected only the newest point of the 15 min bucket, got " + kept);
+        if (s.get(s.size() - 1).time() != t0 + 2 * 86_400_000L) return fail("newest point dropped");
+        return pass("points older than a day are thinned to one per 15 minutes");
+    }
+
+    private TestResult test_historySaveLoad(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        manager.closePosition(nr, item, null);
+        step(2);
+        int admin = 250; // more than one page; the tables have no row cap
+        for (int i = 0; i < admin; i++) manager.addAdminEvent(nr, "test " + i);
+        InvestmentHistory.Page first = page(nr, InvestmentHistory.PageKind.EVENTS, 0, 10, false);
+        int total = first.total();
+        if (total < admin + 1) return fail("events not all in the table: " + total);
+        if (first.events().size() != 10 || !("test " + (admin - 1)).equals(first.events().get(0).text())) return fail("newest first: " + first.events());
+        InvestmentHistory.Page second = page(nr, InvestmentHistory.PageKind.EVENTS, 10, 10, false);
+        if (!("test " + (admin - 11)).equals(second.events().get(0).text())) return fail("offset: " + second.events().get(0));
+        if (first.events().get(0).id() != second.events().get(0).id() + 10) return fail("event numbers not consecutive");
+        InvestmentStatistics before = stats(nr);
+        List<InvestmentHistory.ClosedPosition> closedBefore = closed(nr);
+        List<InvestmentHistory.Fill> fillsBefore = page(nr, InvestmentHistory.PageKind.FILLS, 0, 50, false).fills();
+        int unread = manager.getHistory(nr).unreadCount();
+        if (unread != total) return fail("unread " + unread + " of " + total);
+        if (!manager.save()) return fail("save failed");
+        if (!manager.test_reload()) return fail("load failed");
+        InvestmentStatistics after = stats(nr);
+        if (after.closedPositions() != 1 || after.realized() != before.realized() || after.best() == null
+                || !after.best().equals(before.best()) || !after.series().equals(before.series()))
+            return fail("statistics differ after the reload");
+        if (manager.getHistory(nr).unreadCount() != unread) return fail("unread state lost");
+        if (!closed(nr).equals(closedBefore) || closedBefore.size() != 1 || !closedBefore.get(0).equals(before.best())) return fail("closed rows differ");
+        if (!page(nr, InvestmentHistory.PageKind.FILLS, 0, 50, false).fills().equals(fillsBefore) || fillsBefore.size() < 2) return fail("fill rows differ");
+        manager.addAdminEvent(nr, "after");
+        InvestmentHistory.Page next = page(nr, InvestmentHistory.PageKind.EVENTS, 0, 1, true);
+        if (next.total() != total + 1 || next.events().get(0).id() != first.events().get(0).id() + 1) return fail("numbering not continued after the reload");
+        if (manager.getHistory(nr).unreadCount() != 0) return fail("mark read failed");
+        return pass("history rows are in the database, paged newest first; statistics and read state survive save and load");
     }
 
     /** Small helpers over the pure math, so the tests read like the design. */

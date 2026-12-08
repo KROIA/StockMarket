@@ -91,6 +91,14 @@ public final class InvestmentAccount
         public final List<RestingOrder> orders = new ArrayList<>();
         /** SM-434: raw stop-loss trigger price; 0 = off. */
         public long stopLoss;
+        /**
+         * SM-435: the open trade (position from opening to flat), for its closed-position row: start time, largest
+         * signed size, volume and money of the opening and closing fills, profit realized so far, shortfall.
+         */
+        public long tradeOpenedMs, tradeLargestSize, tradeEntryVolume, tradeEntryMoney, tradeExitVolume, tradeExitMoney,
+                tradeProfit, tradeShortfall;
+        /** SM-435: what placed {@link #pendingOrder} (player, stop loss or liquidation); not saved. */
+        public transient InvestmentHistory.Cause pendingCause = InvestmentHistory.Cause.PLAYER;
 
         /** @return true when the state holds nothing worth keeping */
         public boolean isEmpty()
@@ -112,6 +120,8 @@ public final class InvestmentAccount
             tag.putBoolean("marginCalled", marginCalled);
             tag.putBoolean("locked", locked);
             tag.putLong("stopLoss", stopLoss);
+            tag.putLongArray("trade", new long[]{tradeOpenedMs, tradeLargestSize, tradeEntryVolume, tradeEntryMoney,
+                    tradeExitVolume, tradeExitMoney, tradeProfit, tradeShortfall});
             ListTag list = new ListTag();
             for (RestingOrder r : orders) list.add(r.save());
             tag.put("orders", list);
@@ -131,6 +141,12 @@ public final class InvestmentAccount
             s.marginCalled = NbtCompat.getBoolean(tag, "marginCalled");
             s.locked = NbtCompat.getBoolean(tag, "locked");
             s.stopLoss = NbtCompat.getLong(tag, "stopLoss");
+            long[] t = NbtCompat.getLongArray(tag, "trade");
+            if (t.length == 8)
+            {
+                s.tradeOpenedMs = t[0]; s.tradeLargestSize = t[1]; s.tradeEntryVolume = t[2]; s.tradeEntryMoney = t[3];
+                s.tradeExitVolume = t[4]; s.tradeExitMoney = t[5]; s.tradeProfit = t[6]; s.tradeShortfall = t[7];
+            }
             ListTag list = NbtCompat.getList(tag, "orders", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) s.orders.add(RestingOrder.load(NbtCompat.getCompound(list, i)));
             return s;

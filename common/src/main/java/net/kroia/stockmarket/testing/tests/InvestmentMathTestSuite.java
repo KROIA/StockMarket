@@ -34,6 +34,63 @@ public class InvestmentMathTestSuite extends TestSuite
         addTest("stopLoss_validRange", this::test_stopLossValid);
         addTest("stopLoss_triggered", this::test_stopLossTriggered);
         addTest("takeProfits_trimNewestFirst", this::test_trimToTotal);
+        addTest("history_fractionOf", this::test_fractionOf);
+        addTest("history_averagePrice", this::test_averagePrice);
+        addTest("history_keepTiered", this::test_keepTiered);
+        addTest("history_sumSeries", this::test_sumSeries);
+    }
+
+    // ── SM-435 ──
+
+    private TestResult test_fractionOf()
+    {
+        if (InvestmentMath.fractionOf(250, 1000) != 0.25) return fail("250 of 1000 must be 0.25");
+        if (InvestmentMath.fractionOf(-500, 1000) != -0.5) return fail("-500 of 1000 must be -0.5");
+        if (!Double.isNaN(InvestmentMath.fractionOf(100, 0)) || !Double.isNaN(InvestmentMath.fractionOf(100, -5)))
+            return fail("a base <= 0 must give NaN (no percentage)");
+        return pass("fraction of a positive base, NaN otherwise");
+    }
+
+    private TestResult test_averagePrice()
+    {
+        // 10 items (raw 1000) for -1234 money (raw) -> raw price 123
+        if (InvestmentMath.averagePrice(1000, -1234, SF) != 123) return fail("got " + InvestmentMath.averagePrice(1000, -1234, SF));
+        if (InvestmentMath.averagePrice(-1000, 1234, SF) != 123) return fail("sign must not matter");
+        if (InvestmentMath.averagePrice(0, 1234, SF) != 0) return fail("no volume -> 0");
+        return pass("|money| * scale / |volume|");
+    }
+
+    private TestResult test_keepTiered()
+    {
+        long day = 86_400_000L, min = 60_000L;
+        long now = 1000 * day;
+        long[] t = {
+                now - 400 * day,                    // older than a year: dropped
+                now - 40 * day, now - 40 * day + min, // same day bucket: only the newer stays
+                now - 10 * day, now - 10 * day + min, // same hour bucket: only the newer stays
+                now - 3 * day, now - 3 * day + 20 * min, // different 15-min buckets: both stay
+                now - 2 * 60 * min, now - min        // younger than a day: all stay
+        };
+        boolean[] k = InvestmentMath.keepTiered(t, now);
+        boolean[] want = {false, false, true, false, true, true, true, true, true};
+        if (!java.util.Arrays.equals(k, want)) return fail("expected " + java.util.Arrays.toString(want) + ", got " + java.util.Arrays.toString(k));
+        // running it again later on the kept rows must keep them (epoch-aligned buckets)
+        long[] kept = java.util.stream.IntStream.range(0, t.length).filter(i -> k[i]).mapToLong(i -> t[i]).toArray();
+        boolean[] again = InvestmentMath.keepTiered(kept, now + min);
+        for (boolean b : again) if (!b) return fail("a second pass thinned again: " + java.util.Arrays.toString(again));
+        return pass("tiers: all / 15 min / 1 h / 1 day / dropped");
+    }
+
+    private TestResult test_sumSeries()
+    {
+        var a = java.util.List.of(new InvestmentMath.ProfitPoint(10, 100, 5), new InvestmentMath.ProfitPoint(30, 200, 0));
+        var b = java.util.List.of(new InvestmentMath.ProfitPoint(20, -50, 10));
+        var sum = InvestmentMath.sumSeries(java.util.List.of(a, b));
+        if (sum.size() != 3) return fail("expected 3 points, got " + sum);
+        if (sum.get(0).profit() != 105) return fail("t=10: b counts 0 before its first point, got " + sum.get(0));
+        if (sum.get(1).profit() != 105 + -40) return fail("t=20: a holds its last value, got " + sum.get(1));
+        if (sum.get(2).realized() != 150 || sum.get(2).unrealized() != 10) return fail("t=30: got " + sum.get(2));
+        return pass("carry-forward sum of the item series");
     }
 
     private TestResult test_unrealized()

@@ -12,7 +12,6 @@ import net.kroia.banksystem.banking.clientdata.UserData;
 import net.kroia.banksystem.banking.ledger.TransactionLedger;
 import net.kroia.banksystem.minecraft.item.BankSystemItems;
 import net.kroia.banksystem.util.ItemID;
-import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.StockMarketModSettings;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
@@ -27,12 +26,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * SM-433: leveraged investment accounts (design SM-426, sections 3, 4 and 8). Master only, server thread only.
@@ -70,11 +68,20 @@ public final class InvestmentManager implements IInvestmentFillListener
     public enum TransferKind { BANK_TO_MAIN, MAIN_TO_BANK, MAIN_TO_ISOLATED, ISOLATED_TO_MAIN }
 
     static final long SAVE_DELAY_MS = 2000;
+    /** SM-435: profit snapshot timer (BankSystem's balance history: every minute). */
+    public static final long PROFIT_SNAPSHOT_INTERVAL_MS = 60_000;
     private static final String FOLDER = "Investments";
     private static final String FILE = "accounts.nbt";
+    /** SM-435: the database's profit rows are thinned this often. */
+    private static final long PROFIT_THIN_INTERVAL_MS = 3_600_000;
 
     private final StockMarketModBackend.ServerInstances backend;
     private final Map<Integer, InvestmentAccount> accounts = new HashMap<>();
+    /** SM-435: history per account number; outlives a paid-out account, dropped with its bank account. */
+    private final Map<Integer, InvestmentHistory> histories = new HashMap<>();
+    /** SM-435: the history rows in stockdata.db. */
+    private final InvestmentHistoryStore store;
+    private long lastProfitSnapshotMs, lastProfitThinMs;
     /** Losses that exceeded a pool's balance, per market: the virtual bank's shortfall (design section 4.4). */
     private final Map<ItemID, Long> shortfalls = new HashMap<>();
     /** Last price the engine step saw per market, to detect a price change. Not saved. */
@@ -87,6 +94,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     public InvestmentManager(StockMarketModBackend.ServerInstances backend)
     {
         this.backend = backend;
+        this.store = new InvestmentHistoryStore(backend.DATABASE_MANAGER);
     }
 
     // ── Settings and rules ───────────────────────────────────────────────────
@@ -256,19 +264,32 @@ public final class InvestmentManager implements IInvestmentFillListener
         return s.isolated ? isolatedPool(id, s) : crossPool(a);
     }
 
-    /** Books a realized profit (or loss) into the item's pool; a loss beyond the balance becomes shortfall. */
-    private void addToPool(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, long delta)
+    /**
+     * Books a realized profit (or loss) into the item's pool; a loss beyond the balance becomes shortfall.
+     *
+     * @return the shortfall of this booking (≥ 0)
+     */
+    private long addToPool(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, long delta)
     {
-        long balance = (s.isolated ? s.isolatedBalance : a.mainBalance) + delta;
+        long balance = poolBalance(a, s) + delta;
+        long shortfall = 0;
         if (balance < 0)
         {
-            shortfalls.merge(id, -balance, Long::sum);
+            shortfall = -balance;
+            shortfalls.merge(id, shortfall, Long::sum);
             backend.LOGGER.warn("[Investment] account " + a.accountNr + ": loss exceeds the pool by " + (-balance)
                     + " on " + id + ", recorded as shortfall");
             balance = 0;
         }
         if (s.isolated) s.isolatedBalance = balance;
         else a.mainBalance = balance;
+        return shortfall;
+    }
+
+    /** @return the balance of the pool that covers the item: its isolated balance or the main balance */
+    private static long poolBalance(InvestmentAccount a, InvestmentAccount.ItemState s)
+    {
+        return s.isolated ? s.isolatedBalance : a.mainBalance;
     }
 
     private void changed(InvestmentAccount a)
@@ -309,6 +330,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance += amount;
                 a.paidIn += amount;
                 changed(a);
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.DEPOSIT, null, 0, 0, amount, Double.NaN, 0, null));
                 save();
             }
             case MAIN_TO_BANK -> {
@@ -320,6 +342,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance -= amount;
                 a.paidIn -= amount;
                 changed(a);
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.WITHDRAW, null, 0, 0, amount, Double.NaN, 0, null));
                 save();
             }
             case MAIN_TO_ISOLATED -> {
@@ -333,6 +356,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance -= amount;
                 s.isolatedBalance += amount;
                 changed(a);
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.TO_ISOLATED, itemID, 0, 0, amount, Double.NaN, 0, null));
             }
             case ISOLATED_TO_MAIN -> {
                 InvestmentAccount.ItemState s = a == null || itemID == null ? null : a.items.get(itemID);
@@ -344,6 +368,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance += amount;
                 if (s.isEmpty()) a.items.remove(itemID);
                 changed(a);
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.FROM_ISOLATED, itemID, 0, 0, amount, Double.NaN, 0, null));
             }
         }
         return Result.SUCCESS;
@@ -445,6 +470,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (placed == Result.SUCCESS)
         {
             s.pendingOrder = order;
+            s.pendingCause = InvestmentHistory.Cause.PLAYER;
             // SM-434 reduce-only: the take profits may cover only what this close leaves of the position
             if (reducing) trimTakeProfits(itemID, s, Math.abs(size) - Math.abs(volume));
             changed(a);
@@ -775,6 +801,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (m.placeInvestmentOrder(order, null, true) == ServerMarket.InvestmentPlacement.PLACED)
         {
             s.pendingOrder = order;
+            s.pendingCause = InvestmentHistory.Cause.STOP_LOSS;
             backend.LOGGER.info("[Investment] account " + a.accountNr + ": stop loss of " + id + " reached at "
                     + m.getCurrentMarketPrice() + " (size " + s.size + ")");
         }
@@ -823,11 +850,17 @@ public final class InvestmentManager implements IInvestmentFillListener
         }
         InvestmentAccount.ItemState s = a.getOrCreate(order.getItemID(), settings().getLeverages()[0]);
         long sizeBefore = s.size;
-        InvestmentMath.Fill f = InvestmentMath.applyFill(s.size, s.entryValue, filledVolume, money);
-        s.size = f.size();
-        s.entryValue = f.entryValue();
-        s.realizedProfit += f.realized();
-        addToPool(a, order.getItemID(), s, f.realized());
+        // SM-435: what the order is: the pending market order (player, stop loss, liquidation) or a resting copy
+        InvestmentHistory.Cause cause = order == s.pendingOrder ? (s.liquidating ? InvestmentHistory.Cause.LIQUIDATION : s.pendingCause)
+                : sizeBefore != 0 && Long.signum(filledVolume) != Long.signum(sizeBefore) ? InvestmentHistory.Cause.TAKE_PROFIT
+                : InvestmentHistory.Cause.LIMIT;
+        long balanceBefore = poolBalance(a, s);
+        long realized = book(a, order.getItemID(), s, filledVolume, money, cause, null);
+        if (cause == InvestmentHistory.Cause.TAKE_PROFIT || cause == InvestmentHistory.Cause.LIMIT)
+            notify(a.accountNr, InvestmentHistory.Event.of(cause == InvestmentHistory.Cause.LIMIT
+                            ? InvestmentHistory.EventKind.LIMIT_FILLED : InvestmentHistory.EventKind.TAKE_PROFIT_FILLED,
+                    order.getItemID(), filledVolume, InvestmentMath.averagePrice(filledVolume, money, scale()), realized,
+                    InvestmentMath.fractionOf(realized, balanceBefore), 0, null));
         // SM-434: a resting order follows its copy; a filled one is done
         for (Iterator<InvestmentAccount.RestingOrder> it = s.orders.iterator(); it.hasNext(); )
         {
@@ -841,6 +874,119 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (Math.abs(s.size) < Math.abs(sizeBefore))
             trimTakeProfits(order.getItemID(), s, Math.abs(s.size));
         changed(a);
+    }
+
+    /**
+     * SM-435: books one fill (or a close without an order) into the position, its pool, the open trade and the
+     * history. When the position becomes flat, the trade is written as a closed position with a profit snapshot, and
+     * a close by stop loss, liquidation, admin or settlement adds its event.
+     *
+     * @param filledVolume signed raw volume (+ bought, − sold)
+     * @param money        raw money of the fill, any sign (only its amount is used)
+     * @param text         event text of a close by admin (the admin's name) or settlement (the reason); may be null
+     * @return the realized profit of this fill
+     */
+    private long book(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, long filledVolume, long money,
+                      InvestmentHistory.Cause cause, @Nullable String text)
+    {
+        long now = System.currentTimeMillis();
+        long sizeBefore = s.size;
+        long balanceBefore = poolBalance(a, s);
+        InvestmentMath.Fill f = InvestmentMath.applyFill(s.size, s.entryValue, filledVolume, money);
+        s.size = f.size();
+        s.entryValue = f.entryValue();
+        s.realizedProfit += f.realized();
+        long shortfall = addToPool(a, id, s, f.realized());
+
+        if (sizeBefore == 0) startTrade(s, now);
+        if (sizeBefore == 0 || Long.signum(sizeBefore) == Long.signum(filledVolume))
+        {
+            s.tradeEntryVolume += Math.abs(filledVolume);
+            s.tradeEntryMoney += Math.abs(money);
+        }
+        else
+        {
+            s.tradeExitVolume += Math.min(Math.abs(filledVolume), Math.abs(sizeBefore));
+            s.tradeExitMoney += Math.abs(money);
+        }
+        if (Math.abs(s.size) > Math.abs(s.tradeLargestSize)) s.tradeLargestSize = s.size;
+        s.tradeProfit += f.realized();
+        s.tradeShortfall += shortfall;
+
+        InvestmentHistory h = history(a.accountNr);
+        h.totals(id).realized += f.realized();
+        store.insertFill(a.accountNr, new InvestmentHistory.Fill(now, id, filledVolume,
+                InvestmentMath.averagePrice(filledVolume, money, scale()), f.realized(), cause));
+        if (sizeBefore != 0 && Long.signum(s.size) != Long.signum(sizeBefore))
+        {
+            closeTrade(a, h, id, s, cause, balanceBefore, text, now);
+            if (s.size != 0) // defensive flip (orders never flip): the rest is a new trade
+            {
+                startTrade(s, now);
+                s.tradeEntryVolume = Math.abs(s.size);
+                s.tradeEntryMoney = s.entryValue;
+                s.tradeLargestSize = s.size;
+            }
+        }
+        return f.realized();
+    }
+
+    private static void startTrade(InvestmentAccount.ItemState s, long now)
+    {
+        s.tradeOpenedMs = now;
+        s.tradeLargestSize = s.tradeEntryVolume = s.tradeEntryMoney = s.tradeExitVolume = s.tradeExitMoney = 0;
+        s.tradeProfit = s.tradeShortfall = 0;
+    }
+
+    /** SM-435: writes the finished trade as a closed position, a profit snapshot at once and the close event. */
+    private void closeTrade(InvestmentAccount a, InvestmentHistory h, ItemID id, InvestmentAccount.ItemState s,
+                            InvestmentHistory.Cause cause, long balanceBefore, @Nullable String text, long now)
+    {
+        InvestmentHistory.ClosedPosition c = new InvestmentHistory.ClosedPosition(s.tradeOpenedMs, now, id, s.tradeLargestSize,
+                InvestmentMath.averagePrice(s.tradeEntryVolume, s.tradeEntryMoney, scale()),
+                InvestmentMath.averagePrice(s.tradeExitVolume, s.tradeExitMoney, scale()), s.tradeProfit,
+                InvestmentMath.fractionOf(s.tradeProfit, balanceBefore), cause, s.tradeShortfall);
+        h.addClosed(c);
+        store.insertClosed(a.accountNr, c);
+        recordProfitPoint(a, h, id, now);
+        InvestmentHistory.EventKind kind = switch (cause)
+        {
+            case STOP_LOSS -> InvestmentHistory.EventKind.STOP_LOSS;
+            case LIQUIDATION -> InvestmentHistory.EventKind.LIQUIDATED;
+            case ADMIN -> InvestmentHistory.EventKind.ADMIN_CLOSE;
+            case SETTLEMENT -> InvestmentHistory.EventKind.SETTLEMENT;
+            default -> null; // player and take profit: their fill is the event
+        };
+        if (kind != null)
+            notify(a.accountNr, InvestmentHistory.Event.of(kind, id, Long.signum(c.largestSize()) * s.tradeExitVolume,
+                    c.exitPrice(), c.profit(), c.fraction(), poolBalance(a, s), text));
+        startTrade(s, 0);
+    }
+
+    /**
+     * SM-435: writes an event to the account's list and, for the kinds a player did not cause himself, sends it as a
+     * chat line to every online member who may use the account (also on slave servers).
+     */
+    private void notify(int accountNr, InvestmentHistory.Event event)
+    {
+        InvestmentHistory.Event e = history(accountNr).number(event, System.currentTimeMillis());
+        store.insertEvent(accountNr, e);
+        markDirty(); // the event number and read mark are saved with the state
+        switch (e.kind())
+        {
+            case DEPOSIT, WITHDRAW, TO_ISOLATED, FROM_ISOLATED, ORDER_FILLED -> {}
+            default -> notifyMembers(accountNr, e.describe());
+        }
+    }
+
+    /**
+     * SM-435 (admin tools, SM-443): adds an admin action to the account's event list and tells its members.
+     *
+     * @param text the action as it should read, with the admin's name
+     */
+    public void addAdminEvent(int accountNr, String text)
+    {
+        notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.ADMIN, null, 0, 0, 0, Double.NaN, 0, text));
     }
 
     private static void removeFromBuffers(ServerMarket m, Order order)
@@ -864,19 +1010,21 @@ public final class InvestmentManager implements IInvestmentFillListener
     /**
      * Closes a position at the last market price directly in the account: no order, the price does not move. Used
      * for feature off, currency change, market deleted, account deleted, admin and an empty book.
+     *
+     * @param cause  SM-435: how the position ended for the history: SETTLEMENT, ADMIN or LIQUIDATION
+     * @param reason log text; for ADMIN the admin's name, shown in the event
      */
-    public void closeAtLastPrice(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, String reason)
+    public void closeAtLastPrice(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, InvestmentHistory.Cause cause, String reason)
     {
         cancelPending(id, s);
         cancelResting(id, s);
         s.stopLoss = 0;
         if (s.size != 0)
         {
-            long realized = InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
-            s.realizedProfit += realized;
-            addToPool(a, id, s, realized);
+            long size = s.size;
+            long realized = book(a, id, s, -size, InvestmentMath.marketValue(size, priceOf(id, s), scale()), cause, reason);
             backend.LOGGER.info("[Investment] account " + a.accountNr + ": " + id + " closed at the last price ("
-                    + reason + "), size " + s.size + ", profit " + realized);
+                    + reason + "), size " + size + ", profit " + realized);
         }
         s.size = 0;
         s.entryValue = 0;
@@ -897,7 +1045,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         InvestmentAccount a = accounts.get(accountNr);
         if (a == null) return true;
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
-            closeAtLastPrice(a, e.getKey(), e.getValue(), reason);
+            closeAtLastPrice(a, e.getKey(), e.getValue(), InvestmentHistory.Cause.SETTLEMENT, reason);
         for (InvestmentAccount.ItemState s : a.items.values())
         {
             a.mainBalance += s.isolatedBalance;
@@ -908,6 +1056,8 @@ public final class InvestmentManager implements IInvestmentFillListener
             BankStatus status = bankMove(accountNr, LedgerType.INVESTMENT_TO_BANK, a.mainBalance, null);
             if (status == BankStatus.SUCCESS)
             {
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.WITHDRAW, null, 0, 0, a.mainBalance,
+                        Double.NaN, 0, reason));
                 a.paidIn -= a.mainBalance;
                 a.mainBalance = 0;
             }
@@ -936,7 +1086,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         {
             InvestmentAccount.ItemState s = a.items.get(id);
             if (s == null) continue;
-            closeAtLastPrice(a, id, s, reason);
+            closeAtLastPrice(a, id, s, InvestmentHistory.Cause.SETTLEMENT, reason);
             a.mainBalance += s.isolatedBalance;
             a.items.remove(id);
         }
@@ -977,7 +1127,11 @@ public final class InvestmentManager implements IInvestmentFillListener
             }
             syncResting(); // SM-434: (re)place the book copies of the resting orders
         }
-        if (dirty && System.currentTimeMillis() - dirtySinceMs >= SAVE_DELAY_MS)
+        long now = System.currentTimeMillis();
+        if (now - lastProfitSnapshotMs >= PROFIT_SNAPSHOT_INTERVAL_MS)
+            recordProfits(now);
+        store.flush(); // SM-435: this tick's history rows, one db-worker job
+        if (dirty && now - dirtySinceMs >= SAVE_DELAY_MS)
             save();
     }
 
@@ -993,8 +1147,12 @@ public final class InvestmentManager implements IInvestmentFillListener
                 ServerMarket m = market(e.getKey());
                 if (m != null && m.getIncomingOrders().contains(o)) continue;
                 s.pendingOrder = null;
+                if (s.pendingCause == InvestmentHistory.Cause.PLAYER && !s.liquidating && o.getFilledVolume() != 0)
+                    notify(a.accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.ORDER_FILLED, e.getKey(),
+                            o.getFilledVolume(), InvestmentMath.averagePrice(o.getFilledVolume(), o.getTransferredMoney(), scale()),
+                            0, Double.NaN, 0, null));
                 if (s.liquidating && s.size != 0 && o.getFilledVolume() == 0)
-                    closeAtLastPrice(a, e.getKey(), s, "liquidation, empty book");
+                    closeAtLastPrice(a, e.getKey(), s, InvestmentHistory.Cause.LIQUIDATION, "liquidation, empty book");
                 if (s.size == 0 && s.liquidating)
                 {
                     s.liquidating = false;
@@ -1096,16 +1254,17 @@ public final class InvestmentManager implements IInvestmentFillListener
             cancelResting(id, s);
             s.liquidating = true;
             backend.LOGGER.info("[Investment] account " + a.accountNr + ": liquidating " + id + " (size " + s.size + ")");
-            notifyMembers(a.accountNr, Component.translatable("message.stockmarket.investment.liquidation",
-                    id.getStackTemplate().getHoverName()));
-            changed(a);
+            changed(a); // SM-435: the players learn of it by the LIQUIDATED event once the position is closed
         }
         if (s.pendingOrder != null || s.size == 0) return;
         Order order = Order.createInvestmentOrder(id, Order.Type.MARKET, -s.size, m.getCurrentMarketPrice(),
                 System.currentTimeMillis(), a.accountNr);
         m.setInvestmentFillListener(this);
         if (m.placeInvestmentOrder(order, null, true) == ServerMarket.InvestmentPlacement.PLACED)
+        {
             s.pendingOrder = order;
+            s.pendingCause = InvestmentHistory.Cause.LIQUIDATION;
+        }
     }
 
     /**
@@ -1119,24 +1278,152 @@ public final class InvestmentManager implements IInvestmentFillListener
         boolean below = loss <= marginCallThreshold();
         if (below && !called)
         {
-            Component pool = id == null ? Component.translatable("message.stockmarket.investment.cross_pool")
-                    : id.getStackTemplate().getHoverName();
-            notifyMembers(a.accountNr, Component.translatable("message.stockmarket.investment.margin_call", pool,
-                    String.format(Locale.ROOT, "%.1f", loss * 100)));
+            notify(a.accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.MARGIN_CALL, id, 0, 0, 0, loss, 0, null));
             markDirty();
         }
         else if (!below && called) markDirty();
         return below;
     }
 
-    /** Chat line to every online player on this server who may use the account. */
+    /**
+     * Chat line to every online player who may use the account: on this server directly, on slave servers through
+     * {@link InvestmentMessagePacket} (SM-435).
+     */
     private void notifyMembers(int accountNr, Component message)
     {
-        MinecraftServer server = UtilitiesPlatform.getServer();
         ISyncServerBankAccount account = banks().getBankAccount(accountNr);
-        if (server == null || account == null) return;
-        for (ServerPlayer p : server.getPlayerList().getPlayers())
-            if (canUse(account, p.getUUID())) p.sendSystemMessage(message);
+        if (account == null) return;
+        Set<UUID> members = new HashSet<>();
+        UserData owner = account.getPersonalBankOwnerData();
+        if (owner != null) members.add(owner.userUUID());
+        for (BankUserData u : account.getUserData())
+            if (canUse(account, u.userUUID)) members.add(u.userUUID);
+        if (members.isEmpty()) return;
+        InvestmentMessagePacket.send(new ArrayList<>(members), message);
+    }
+
+    // ── History (SM-435) ─────────────────────────────────────────────────────
+
+    private InvestmentHistory history(int accountNr)
+    {
+        return histories.computeIfAbsent(accountNr, InvestmentHistory::new);
+    }
+
+    /** @return the account's history, or null before anything happened on it */
+    public @Nullable InvestmentHistory getHistory(int accountNr)
+    {
+        return histories.get(accountNr);
+    }
+
+    /** Profit point of one item: realized so far and the open position at the current price (skipped if unchanged). */
+    private void recordProfitPoint(InvestmentAccount a, InvestmentHistory h, ItemID id, long now)
+    {
+        InvestmentAccount.ItemState s = a.items.get(id);
+        long unrealized = s == null ? 0 : InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
+        InvestmentMath.ProfitPoint p = new InvestmentMath.ProfitPoint(now, h.totals(id).realized, unrealized);
+        if (h.takeProfitPoint(id, p))
+        {
+            store.insertProfit(a.accountNr, id, p);
+            markDirty();
+        }
+    }
+
+    /**
+     * The profit snapshot timer (design section 12, BankSystem's balance-history method): per account and item the
+     * realized profit and the open position at the market price; unchanged rows are skipped, old rows are thinned in
+     * tiers. Also drops the history of accounts whose bank account is gone. Called by {@link #tick()} every
+     * {@value #PROFIT_SNAPSHOT_INTERVAL_MS} ms; public for the tests.
+     *
+     * @param now epoch milliseconds of the snapshot
+     */
+    public void recordProfits(long now)
+    {
+        lastProfitSnapshotMs = now;
+        for (InvestmentAccount a : accounts.values()) recordProfits(a, now);
+        // the summary of a deleted bank account goes; its rows stay in the database for the audit
+        if (histories.keySet().removeIf(nr -> !accounts.containsKey(nr) && banks().getBankAccount(nr) == null)) markDirty();
+        if (now - lastProfitThinMs >= PROFIT_THIN_INTERVAL_MS)
+        {
+            lastProfitThinMs = now;
+            store.thinProfits(null, now);
+        }
+    }
+
+    /** Profit points of one account: every item with an open position or a history. */
+    private void recordProfits(InvestmentAccount a, long now)
+    {
+        InvestmentHistory h = histories.get(a.accountNr);
+        Set<ItemID> items = new LinkedHashSet<>();
+        for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+            if (e.getValue().size != 0) items.add(e.getKey());
+        if (h == null && items.isEmpty()) return;
+        if (h == null) h = history(a.accountNr);
+        items.addAll(h.totals.keySet());
+        for (ItemID id : items) recordProfitPoint(a, h, id, now);
+    }
+
+    /**
+     * Test hook: the profit snapshot and thinning of one account at a chosen time (the timer's time and the other
+     * accounts stay untouched, so a test may use times in the future).
+     */
+    public void test_recordProfits(int accountNr, long now)
+    {
+        InvestmentAccount a = accounts.get(accountNr);
+        if (a != null) recordProfits(a, now);
+        store.thinProfits(accountNr, now);
+    }
+
+    /**
+     * One page of the account's history, newest first.
+     *
+     * @param kind     closed positions, fills or events
+     * @param offset   rows to skip from the newest
+     * @param limit    rows at most (capped at 200)
+     * @param markRead events only: mark every event read after the page was built (the page still shows them unread)
+     */
+    public CompletableFuture<InvestmentHistory.Page> historyPage(int accountNr, InvestmentHistory.PageKind kind, int offset,
+                                                                 int limit, boolean markRead)
+    {
+        InvestmentHistory h = histories.get(accountNr);
+        long readUpTo = h == null ? 0 : h.readUpTo;
+        int unread = h == null ? 0 : h.unreadCount();
+        if (h != null && markRead && kind == InvestmentHistory.PageKind.EVENTS && h.readUpTo != h.lastEventId)
+        {
+            h.readUpTo = h.lastEventId;
+            markDirty();
+        }
+        return store.page(accountNr, kind, offset, limit, readUpTo, unread);
+    }
+
+    /**
+     * The statistics of an account (design section 10): totals, one row per item and the profit series of the
+     * profit chart. Open positions are valued at the current market price (on the calling thread); the series come
+     * from the database.
+     *
+     * @param fromMs start of the series range (the last point before it is included, so the lines start at the left edge)
+     * @param toMs   end of the series range
+     */
+    public CompletableFuture<InvestmentStatistics> statistics(int accountNr, long fromMs, long toMs)
+    {
+        InvestmentHistory h = histories.get(accountNr);
+        if (h == null) h = new InvestmentHistory(accountNr);
+        InvestmentAccount a = accounts.get(accountNr);
+        Set<ItemID> items = new LinkedHashSet<>(h.totals.keySet());
+        if (a != null)
+            for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+                if (e.getValue().size != 0) items.add(e.getKey());
+        List<InvestmentStatistics.ItemRow> rows = new ArrayList<>();
+        for (ItemID id : items)
+        {
+            InvestmentHistory.ItemTotals t = h.totals.getOrDefault(id, new InvestmentHistory.ItemTotals());
+            InvestmentAccount.ItemState s = a == null ? null : a.items.get(id);
+            long open = s == null ? 0 : InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
+            rows.add(new InvestmentStatistics.ItemRow(id, t.trades, t.won, t.lost, t.liquidations, t.realized, open, t.fractionSum));
+        }
+        long paidIn = a == null ? 0 : a.paidIn;
+        InvestmentHistory.ClosedPosition best = h.best, worst = h.worst;
+        return store.series(accountNr, fromMs, toMs).thenApply(series -> new InvestmentStatistics(accountNr, paidIn, best,
+                worst, rows, InvestmentMath.sumSeries(new ArrayList<>(series.values())), series));
     }
 
     // ── Snapshot ─────────────────────────────────────────────────────────────
@@ -1162,9 +1449,10 @@ public final class InvestmentManager implements IInvestmentFillListener
                     s.stopLoss, s.orders.stream().map(r -> new InvestmentSnapshot.Resting(r.id, r.takeProfit, r.price, r.volume)).toList()));
         }
         List<Integer> leverages = Arrays.stream(settings().getLeverages()).boxed().toList();
+        InvestmentHistory h = histories.get(accountNr);
         return new InvestmentSnapshot(accountNr, a.revision, isEnabled(), a.mainBalance, a.paidIn, a.locked,
                 banks().isAccountFrozen(accountNr), cross.unrealized(), cross.required(), cross.available(),
-                cross.loss(), marginCallThreshold(), liq, leverages, items);
+                cross.loss(), marginCallThreshold(), liq, leverages, items, h == null ? 0 : h.unreadCount());
     }
 
     // ── Persistence ──────────────────────────────────────────────────────────
@@ -1199,6 +1487,10 @@ public final class InvestmentManager implements IInvestmentFillListener
             sf.add(t);
         }
         tag.put("shortfalls", sf);
+        ListTag hl = new ListTag(); // SM-435: statistics, event numbering and read marks; the rows are in the database
+        for (InvestmentHistory h : histories.values()) hl.add(h.save());
+        tag.put("histories", hl);
+        store.flush();
         boolean ok = dm.saveDataCompound(folder.resolve(FILE), tag);
         if (ok) dirty = false;
         else backend.LOGGER.error("[Investment] saving the investment accounts failed");
@@ -1211,6 +1503,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         DataManager dm = backend.DATA_MANAGER;
         accounts.clear();
         shortfalls.clear();
+        histories.clear();
         Path file = dm.getAbsoluteSavePath(FOLDER).resolve(FILE);
         if (!dm.fileExists(file)) return true;
         CompoundTag tag = dm.readDataCompound(file);
@@ -1226,6 +1519,12 @@ public final class InvestmentManager implements IInvestmentFillListener
         {
             CompoundTag t = NbtCompat.getCompound(sf, i);
             shortfalls.put(new ItemID(NbtCompat.getShort(t, "ItemID")), NbtCompat.getLong(t, "amount"));
+        }
+        ListTag hl = NbtCompat.getList(tag, "histories", Tag.TAG_COMPOUND);
+        for (int i = 0; i < hl.size(); i++)
+        {
+            InvestmentHistory h = InvestmentHistory.load(NbtCompat.getCompound(hl, i));
+            histories.put(h.accountNr, h);
         }
         return true;
     }
@@ -1259,6 +1558,8 @@ public final class InvestmentManager implements IInvestmentFillListener
             }
         accounts.remove(accountNr);
         crossRecheck.remove(accountNr);
+        histories.remove(accountNr);
+        store.deleteAccount(accountNr);
         markDirty();
     }
 

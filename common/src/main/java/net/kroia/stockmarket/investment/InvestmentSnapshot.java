@@ -26,11 +26,12 @@ import java.util.List;
  * @param liquidationFraction liquidation threshold as a negative fraction
  * @param leverages          the allowed leverages
  * @param items              one entry per item with a position, balance or order
+ * @param unreadEvents       SM-435: unread entries of the account's event list (the Events tab counter)
  */
 public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, long mainBalance, long paidIn,
                                  boolean locked, boolean bankLocked, long crossUnrealized, long crossRequired,
                                  long crossAvailable, double crossLossFraction, double marginCallFraction,
-                                 double liquidationFraction, List<Integer> leverages, List<Item> items)
+                                 double liquidationFraction, List<Integer> leverages, List<Item> items, int unreadEvents)
 {
     /**
      * One item of the account.
@@ -131,6 +132,7 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                 for (int l : s.leverages) buf.writeVarInt(l);
                 buf.writeVarInt(s.items.size());
                 for (Item i : s.items) Item.STREAM_CODEC.encode(buf, i);
+                buf.writeVarInt(s.unreadEvents);
             },
             buf -> {
                 int accountNr = buf.readVarInt();
@@ -147,6 +149,6 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                 List<Item> items = new ArrayList<>(m);
                 for (int k = 0; k < m; k++) items.add(Item.STREAM_CODEC.decode(buf));
                 return new InvestmentSnapshot(accountNr, revision, enabled, main, paidIn, locked, bankLocked, cu, cr, ca,
-                        cl, mc, lq, leverages, items);
+                        cl, mc, lq, leverages, items, buf.readVarInt());
             });
 }

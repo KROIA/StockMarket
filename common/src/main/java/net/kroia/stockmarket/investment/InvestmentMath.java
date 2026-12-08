@@ -160,6 +160,106 @@ public final class InvestmentMath
         return out;
     }
 
+    // ── SM-435: history and statistics ───────────────────────────────────────
+
+    /**
+     * SM-435: one point of a profit series.
+     *
+     * @param time       epoch milliseconds
+     * @param realized   profit realized so far (raw money)
+     * @param unrealized profit of the open position at the market price of that moment (raw money)
+     */
+    public record ProfitPoint(long time, long realized, long unrealized)
+    {
+        /** @return realized + unrealized: where the line of the profit chart stands */
+        public long profit() { return realized + unrealized; }
+    }
+
+    /**
+     * SM-435: an amount as a fraction of a base (0.25 = +25 %). Used for the account totals (base = money paid in)
+     * and the result of a closed position (base = the covering balance when it was closed).
+     *
+     * @return NaN when the base is ≤ 0: no percentage is shown then (design section 3.3)
+     */
+    public static double fractionOf(long amount, long base)
+    {
+        return base <= 0 ? Double.NaN : (double) amount / (double) base;
+    }
+
+    /** SM-435: average price of a volume traded for an amount of money: |money| × scale ÷ |volume|; 0 without volume. */
+    public static long averagePrice(long volume, long money, long scaleFactor)
+    {
+        return volume == 0 ? 0 : mulDiv(Math.abs(money), scaleFactor, Math.abs(volume));
+    }
+
+    private static final long MINUTE_MS = 60_000L, HOUR_MS = 60 * MINUTE_MS, DAY_MS = 24 * HOUR_MS;
+
+    /**
+     * SM-435: tiered retention of a profit series, the method of BankSystem's balance history
+     * ({@code BalanceHistoryManager.applyTieredRetention}): younger than 1 day all rows stay; 1 to 7 days the newest
+     * row per 15 minutes; 7 to 30 days per hour; 30 days to 1 year per day; older rows are dropped. Unlike BankSystem
+     * the buckets are aligned to the epoch, so running it again with a later {@code now} never thins a band twice.
+     *
+     * @param times row times, ascending
+     * @param now   current epoch milliseconds
+     * @return per row whether it is kept
+     */
+    public static boolean[] keepTiered(long[] times, long now)
+    {
+        boolean[] keep = new boolean[times.length];
+        long prevBucket = Long.MIN_VALUE;
+        long prevWidth = 0;
+        for (int i = times.length - 1; i >= 0; i--) // newest first: the first row seen in a bucket is its newest
+        {
+            long age = now - times[i];
+            long width;
+            if (age <= DAY_MS) { keep[i] = true; continue; }
+            else if (age <= 7 * DAY_MS) width = 15 * MINUTE_MS;
+            else if (age <= 30 * DAY_MS) width = HOUR_MS;
+            else if (age <= 365 * DAY_MS) width = DAY_MS;
+            else continue;
+            long bucket = Math.floorDiv(times[i], width);
+            if (width != prevWidth || bucket != prevBucket)
+            {
+                keep[i] = true;
+                prevWidth = width;
+                prevBucket = bucket;
+            }
+        }
+        return keep;
+    }
+
+    /**
+     * SM-435: sum of several profit series (the Total line of the profit chart). Each series holds its last value
+     * between its points (rows that did not change are not stored) and counts 0 before its first point.
+     *
+     * @param series the series, each ascending by time
+     * @return one point per distinct time of all series, ascending
+     */
+    public static java.util.List<ProfitPoint> sumSeries(java.util.List<java.util.List<ProfitPoint>> series)
+    {
+        java.util.TreeSet<Long> times = new java.util.TreeSet<>();
+        for (java.util.List<ProfitPoint> s : series)
+            for (ProfitPoint p : s) times.add(p.time());
+        int[] idx = new int[series.size()];
+        java.util.List<ProfitPoint> out = new java.util.ArrayList<>(times.size());
+        for (long t : times)
+        {
+            long realized = 0, unrealized = 0;
+            for (int k = 0; k < series.size(); k++)
+            {
+                java.util.List<ProfitPoint> s = series.get(k);
+                while (idx[k] < s.size() && s.get(idx[k]).time() <= t) idx[k]++;
+                if (idx[k] == 0) continue;
+                ProfitPoint p = s.get(idx[k] - 1);
+                realized += p.realized();
+                unrealized += p.unrealized();
+            }
+            out.add(new ProfitPoint(t, realized, unrealized));
+        }
+        return out;
+    }
+
     /**
      * Applies one fill to a position. A fill in the position's direction adds to it (entry values add up, so the
      * entry price averages); a fill against it reduces it and realizes the profit of the reduced part. A fill larger
