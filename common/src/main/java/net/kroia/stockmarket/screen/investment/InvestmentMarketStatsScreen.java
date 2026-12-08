@@ -7,6 +7,7 @@ import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.TextBox;
@@ -58,6 +59,7 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
 
     private final Label titleLabel = new Label(InvestmentUi.tr("stats.title"));
     private final CloseButton closeButton = new CloseButton(this::onClose);
+    private final Label searchLabel = InvestmentUi.label(InvestmentUi.tr("stats.search"));
     private final TextBox search = new TextBox();
     private final VerticalListView grid = new VerticalListView();
     private final LayoutGrid gridLayout = new LayoutGrid(0, 0, false, false, 0, 1, GuiElement.Alignment.TOP);
@@ -72,6 +74,9 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             "set_realized", "stats_shortfall", "set_bank_result"};
     private final Label[] statKeys = new Label[KEYS.length];
     private final Label[] statValues = new Label[KEYS.length];
+    /** The outlined box around the three open-interest lines, with its title. */
+    private final Frame oiGroup = new Frame();
+    private final Label oiGroupTitle = InvestmentUi.label(InvestmentUi.tr("stats.group.oi"));
     private final CheckBox[] toggles = new CheckBox[LINE_KEYS.length];
     /** The chart lines of the last answer by line key, for the check boxes. */
     private final Map<String, BalanceHistoryChart.LineSeries> lines = new LinkedHashMap<>();
@@ -103,13 +108,19 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         grid.setLayout(gridLayout);
         icon.setShowTooltip(true);
         chart.setSpaceFitsValueAxisOnly(true);
+        chart.setAllowNegativeValues(true); // the net flow and the bank result go below 0
         chart.setTimescaleChangeListener(ms -> {
             windowMs = ms;
             recenter = true;
             loadHistory();
         });
         chartHint.setTextColor(InvestmentUi.TEXT_DIM);
-        for (GuiElement e : new GuiElement[]{titleLabel, closeButton, search, grid, icon, name, chart, chartHint,
+        searchLabel.setAlignment(Label.Alignment.LEFT);
+        oiGroup.setEnableOutline(true);
+        oiGroup.setEnableBackground(false);
+        oiGroupTitle.setTextColor(InvestmentUi.TEXT_DIM);
+        oiGroup.addChild(oiGroupTitle);
+        for (GuiElement e : new GuiElement[]{titleLabel, closeButton, searchLabel, search, oiGroup, grid, icon, name, chart, chartHint,
                 statusLabel, reloadButton})
             addElement(e);
         for (int i = 0; i < toggles.length; i++)
@@ -124,7 +135,8 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             box.setOnStateChanged(on -> applyVisibility());
             InvestmentUi.tip(box, "stats_line_" + line);
             toggles[i] = box;
-            addElement(box);
+            if (i < 3) oiGroup.addChild(box); // long, short, combined belong to the open interest
+            else addElement(box);
         }
         for (int i = 0; i < KEYS.length; i++)
         {
@@ -257,11 +269,11 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
     {
         if (!id.equals(selected)) return;
         double scale = MoneyFormat.SCALE;
-        MarketRow r = rows.get(id);
-        List<Point> lng = withLive(series.get(InvestmentManager.SERIES_OI_LONG), now, r == null ? null : r.openLong());
-        List<Point> sht = withLive(series.get(InvestmentManager.SERIES_OI_SHORT), now, r == null ? null : r.openShort());
-        List<Point> flow = withLive(series.get(InvestmentManager.SERIES_NET_FLOW), now, null);
-        List<Point> bank = withLive(series.get(InvestmentManager.SERIES_BANK_RESULT), now, r == null ? null : r.virtualBankResult());
+        // no point stamped at the fetch time: a change is stored within a second, and each line is carried forward
+        List<Point> lng = carried(series.get(InvestmentManager.SERIES_OI_LONG), now);
+        List<Point> sht = carried(series.get(InvestmentManager.SERIES_OI_SHORT), now);
+        List<Point> flow = carried(series.get(InvestmentManager.SERIES_NET_FLOW), now);
+        List<Point> bank = carried(series.get(InvestmentManager.SERIES_BANK_RESULT), now);
         lines.clear();
         lines.put("long", line(0, lng, scale));
         lines.put("short", line(1, sht, scale));
@@ -292,12 +304,11 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         return line;
     }
 
-    /** The points plus one at {@code now}: the live value, or the last value when there is none. */
-    private static List<Point> withLive(@Nullable List<Point> points, long now, @Nullable Long live)
+    /** The points plus the last value repeated at {@code now}, so the line runs flat to the right edge (no step). */
+    private static List<Point> carried(@Nullable List<Point> points, long now)
     {
         List<Point> out = new ArrayList<>(points == null ? List.of() : points);
-        if (live != null) out.add(new Point(now, live));
-        else if (!out.isEmpty()) out.add(new Point(now, out.get(out.size() - 1).value()));
+        if (!out.isEmpty()) out.add(new Point(now, out.get(out.size() - 1).value()));
         return out;
     }
 
@@ -372,7 +383,9 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         // top: a small item list on the left, the numbers of the selected market on the right
         int topH = Math.min(76, Math.max(50, (bottomY - y) / 3));
         int leftW = Math.max(110, w * 22 / 100);
-        search.setBounds(p, y, leftW, 14);
+        int labelW = Math.min(40, leftW / 3);
+        searchLabel.setBounds(p, y, labelW, 14);
+        search.setBounds(p + labelW, y, leftW - labelW, 14);
         grid.setBounds(p, search.getBottom() + 2, leftW, Math.max(0, y + topH - search.getBottom() - 2));
         int cw = grid.getContainerWidth();
         if (cw > 0) gridLayout.columns = Math.max(1, cw / ItemView.DEFAULT_WIDTH);
@@ -390,7 +403,11 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         // below: the line check boxes on the left of the chart, which spans the rest of the width
         int cy = y + topH + s;
         int toggleW = Math.max(80, Math.min(120, w / 6));
-        for (int i = 0; i < toggles.length; i++) toggles[i].setBounds(p, cy + 12 + i * 14, toggleW, 12);
+        int groupH = 14 + 3 * 14 + 2;
+        oiGroup.setBounds(p, cy + 12, toggleW, groupH);
+        oiGroupTitle.setBounds(3, 2, toggleW - 6, 10);
+        for (int i = 0; i < 3; i++) toggles[i].setBounds(3, 14 + i * 14, toggleW - 6, 12);
+        for (int i = 3; i < toggles.length; i++) toggles[i].setBounds(p, cy + 12 + groupH + 4 + (i - 3) * 14, toggleW, 12);
         chartHint.setBounds(p, cy, w, 10);
         chart.setBounds(p + toggleW + s, cy + 12, w - toggleW - s, Math.max(40, bottomY - s - cy - 12));
 
@@ -405,6 +422,12 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
     public @Nullable ItemID getSelected() { return selected; }
     /** @return the grid icons (GUI tests) */
     public List<? extends MarketItemButton> getMarketButtons() { return buttons; }
+    /** @return the box around the open-interest check boxes (GUI tests) */
+    public Frame getOiGroup() { return oiGroup; }
+    /** @return the "Search" label (GUI tests) */
+    public Label getSearchLabel() { return searchLabel; }
+    /** @return the market search field (GUI tests) */
+    public TextBox getSearchBox() { return search; }
     /** @return the chart (GUI tests) */
     public BalanceHistoryChart getChart() { return chart; }
     /** @return the line check boxes: long, short, combined, net flow, bank result (GUI tests) */

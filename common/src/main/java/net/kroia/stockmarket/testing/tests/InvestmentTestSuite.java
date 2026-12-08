@@ -90,6 +90,7 @@ public class InvestmentTestSuite extends TestSuite
         });
         addTest("profitSnapshot_atCloseAndByTimer", () -> scratch(this::test_profitSnapshots));
         addTest("profitSnapshot_thinnedInTiers", () -> scratch(this::test_profitThinning));
+        addTest("statistics_currentValueTime_sameForRepeatedRequests", () -> scratch(this::test_statisticsLiveTime));
         addTest("history_tables_saveLoadPaged", () -> scratch(this::test_historySaveLoad));
         // SM-436: settings, limits, settlement, market events, monitoring
         addTest("limit_maxOrderVolume_perOrder", () -> scratch(this::test_maxOrderVolume));
@@ -1455,6 +1456,24 @@ public class InvestmentTestSuite extends TestSuite
         if (manager.getAccount(nr).locked) return fail("the valid part of a rejected list was applied");
         if (manager.applyAdminActions(999_999_999, 0, actions, ADMIN, ADMIN_NAME) != InvestmentManager.AdminResult.NO_ACCOUNT) return fail("unknown account accepted");
         return pass("a stale revision or an invalid action rejects the whole list, nothing is applied");
+    }
+
+    /** SM-450: two statistics requests 2 s apart without a change give the newest point of every line the same time. */
+    private TestResult test_statisticsLiveTime(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        long now = System.currentTimeMillis();
+        manager.recordProfits(now); // the snapshot the current values take effect at
+        var first = manager.statistics(nr, 0, now).get(30, TimeUnit.SECONDS);
+        var second = manager.statistics(nr, 0, now + 2000).get(30, TimeUnit.SECONDS);
+        if (first.currentSince() != now) return fail("currentSince " + first.currentSince() + " is not the snapshot time " + now);
+        if (second.currentSince() != first.currentSince()) return fail("currentSince moved with the request: " + first.currentSince() + " -> " + second.currentSince());
+        if (first.liveTime(first.totalSeries()) != second.liveTime(second.totalSeries())) return fail("the total line's newest point moved");
+        for (var e : first.series().entrySet())
+            if (first.liveTime(e.getValue()) != second.liveTime(second.series().get(e.getKey()))) return fail("the newest point of " + e.getKey() + " moved");
+        // a stored point newer than the snapshot gets no live point
+        if (first.liveTime(List.of(new InvestmentMath.ProfitPoint(now + 1, 0, 0))) != -1) return fail("a live point was added before the stored one");
+        return pass("the current value takes effect at the last snapshot, so repeated requests draw the newest step at the same time");
     }
 
     private TestResult test_adminRequest(List<Integer> accounts) throws Exception

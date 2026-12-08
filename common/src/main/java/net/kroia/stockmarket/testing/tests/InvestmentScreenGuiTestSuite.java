@@ -704,6 +704,13 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             String old = l.getText();
             Gui.onClient(() -> l.setText(net.minecraft.network.chat.Component.translatable(
                     l == v.getPendingTitle() ? "gui.stockmarket.investment.tab.pending" : "gui.stockmarket.investment.tab.events_unread", 999).getString()));
+            // force a layout pass of the tab element (it resets Label titles to their text width + 6), then measure
+            var tabs = v.getTabs();
+            Gui.onClient(() -> {
+                tabs.setBounds(tabs.getLeft(), tabs.getTop(), tabs.getWidth() + 1, tabs.getHeight());
+                tabs.setBounds(tabs.getLeft(), tabs.getTop(), tabs.getWidth() - 1, tabs.getHeight());
+            });
+            Gui.waitTicks(2);
             int need = l.getTextWidth(l.getText()) + 2 * l.getPadding();
             int have = l.getWidth();
             Gui.onClient(() -> l.setText(old));
@@ -901,7 +908,19 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (!Gui.waitUntil(() -> !screen.getMarketButtons().isEmpty(), OPEN_TICKS)) return fail("no markets listed");
         Gui.onClient(() -> screen.select(id));
         if (!Gui.waitUntil(() -> screen.getLines().size() == 5, DATA_TICKS)) return fail("the chart has no five lines");
+        if (!screen.getChart().isAllowNegativeValues()) return fail("the chart does not allow negative values");
         var boxes = screen.getToggles();
+        var group = screen.getOiGroup();
+        for (int i = 0; i < 3; i++)
+            if (boxes[i].getLeft() < 0 || boxes[i].getTop() < 0 || boxes[i].getRight() > group.getWidth() || boxes[i].getBottom() > group.getHeight())
+                return fail("check box " + i + " lies outside the open interest group: " + boxes[i].getLeft() + "," + boxes[i].getTop()
+                        + " to " + boxes[i].getRight() + "," + boxes[i].getBottom() + " in " + group.getWidth() + "x" + group.getHeight());
+        for (int i = 3; i < 5; i++)
+            if (boxes[i].getBottom() > 0 && boxes[i].getParent() == group) return fail("check box " + i + " is inside the open interest group");
+        var label = screen.getSearchLabel();
+        var search = screen.getSearchBox();
+        if (label.getRight() > search.getLeft() || label.getTop() != search.getTop() || label.getHeight() != search.getHeight())
+            return fail("the Search label is not left of the search box on the same row");
         var lines = screen.getLines();
         if (boxes.length != 5) return fail("expected 5 check boxes, got " + boxes.length);
         boolean[] expected = {true, true, true, true, false};

@@ -1073,6 +1073,8 @@
   "gui.stockmarket.investment.stats.legend.long": "Long",
   "gui.stockmarket.investment.stats.legend.short": "Short",
   "gui.stockmarket.investment.stats.legend.combined": "Gesamt",
+  "gui.stockmarket.investment.stats.search": "Suche",
+  "gui.stockmarket.investment.stats.group.oi": "Open Interest",
   "gui.stockmarket.investment.stats.legend.flow": "Netto-Fluss",
   "gui.stockmarket.investment.stats.legend.bank": "Virtuelle Bank",
   "gui.stockmarket.investment.tip.stats_line_long": "Long: alle offenen Long-Positionen dieses Marktes, in Items.\nEin Punkt wird gespeichert, wenn sich der Wert ändert, höchstens einer pro Kerzenzeitraum.\nAlte Punkte werden ausgedünnt: je älter, desto gröber.",

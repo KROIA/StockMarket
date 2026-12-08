@@ -291,12 +291,24 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
     private static Label tabTitle(String widest)
     {
-        Label l = new Label("");
+        Label probe = new Label("");
+        probe.setTextFontScale(InvestmentUi.FONT);
+        // 6 extra characters: the count of the label changes (3 digits) and the label must never scroll
+        int minWidth = probe.getTextWidth(widest) + 16 + 6 * probe.getTextWidth("0");
+        // TabElement.layoutChanged() resets every Label title to its text width + 6 on each layout: the tab may grow,
+        // but never shrink below the minimum.
+        Label l = new Label("")
+        {
+            @Override
+            public void setWidth(int w)
+            {
+                super.setWidth(Math.max(w, minWidth));
+            }
+        };
         l.setEnableBackground(true);
         l.setTextFontScale(InvestmentUi.FONT);
         l.setAlignment(Alignment.CENTER);
-        // 6 extra characters: the count of the label changes (3 digits) and the label must never scroll
-        l.setWidth(l.getTextWidth(widest) + 16 + 6 * l.getTextWidth("0"));
+        l.setWidth(minWidth);
         return l;
     }
 
@@ -550,11 +562,11 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
             int c = itemColor(r.item());
             String name = r.item().getStack().getHoverName().getString();
             rows.add(new StatRow(r.item(), name, r.trades(), r.won(), r.realized(), r.open(), r.profit(), r.averageFraction(), c));
-            BalanceHistoryChart.LineSeries line = series(keyOf(r.item()), name, c, st.series().get(r.item()), r.profit(), now, scale);
+            BalanceHistoryChart.LineSeries line = series(keyOf(r.item()), name, c, st.series().get(r.item()), r.profit(), st, scale);
             chart.addSeries(line);
         }
         BalanceHistoryChart.LineSeries total = series("total", InvestmentUi.tr("stats.total"), InvestmentUi.TOTAL_COLOR,
-                st.totalSeries(), st.totalProfit(), now, scale);
+                st.totalSeries(), st.totalProfit(), st, scale);
         chart.addSeries(total);
         chart.setPinnedSeries(total);
         StatRow totalRow = new StatRow(null, InvestmentUi.tr("stats.total"), st.closedPositions(), st.won(), st.realized(),
@@ -572,13 +584,16 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
     /** A chart line from profit points (realized + unrealized), ending at the current profit. */
     private BalanceHistoryChart.LineSeries series(String key, String name, int color, @Nullable List<InvestmentMath.ProfitPoint> points,
-                                                  long current, long now, double scale)
+                                                  long current, InvestmentStatistics st, double scale)
     {
         BalanceHistoryChart.LineSeries line = new BalanceHistoryChart.LineSeries(name, color);
         if (points != null)
             for (InvestmentMath.ProfitPoint p : points)
                 line.points.add(new BalanceHistoryChart.DataPoint(p.time(), (p.realized() + p.unrealized()) / scale));
-        line.points.add(new BalanceHistoryChart.DataPoint(now, current / scale));
+        // SM-450: the current value takes effect at the last snapshot, not at the fetch time; without a newer
+        // snapshot the chart carries the last stored point forward
+        long since = st.liveTime(points);
+        if (since > 0) line.points.add(new BalanceHistoryChart.DataPoint(since, current / scale));
         line.visible = !hiddenSeries.contains(key);
         seriesByKey.put(key, line);
         return line;

@@ -1855,7 +1855,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         long paidIn = a == null ? 0 : a.paidIn;
         InvestmentHistory.ClosedPosition best = h.best, worst = h.worst;
         return store.series(accountNr, fromMs, toMs).thenApply(series -> new InvestmentStatistics(accountNr, paidIn, best,
-                worst, rows, InvestmentMath.sumSeries(new ArrayList<>(series.values())), series));
+                worst, rows, InvestmentMath.sumSeries(new ArrayList<>(series.values())), series, lastProfitSnapshotMs));
     }
 
     // ── Snapshot ─────────────────────────────────────────────────────────────

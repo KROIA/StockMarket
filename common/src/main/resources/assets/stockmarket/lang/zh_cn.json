@@ -1071,6 +1071,8 @@
   "gui.stockmarket.investment.stats.legend.long": "多头",
   "gui.stockmarket.investment.stats.legend.short": "空头",
   "gui.stockmarket.investment.stats.legend.combined": "合计",
+  "gui.stockmarket.investment.stats.search": "搜索",
+  "gui.stockmarket.investment.stats.group.oi": "未平仓量",
   "gui.stockmarket.investment.stats.legend.flow": "净流量",
   "gui.stockmarket.investment.stats.legend.bank": "虚拟银行",
   "gui.stockmarket.investment.tip.stats_line_long": "多头：该市场所有未平仓多头仓位，单位为物品。\n数值变化时保存一个点，每个K线周期最多一个。\n旧的点会被稀疏化：越旧越粗。",

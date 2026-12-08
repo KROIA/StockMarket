@@ -24,9 +24,12 @@ import java.util.Map;
  * @param items       one row per item with a closed position, realized profit or open position
  * @param totalSeries the Total line: sum of the item series (each holds its last value between points)
  * @param series      one profit series per item, ascending; the first point may lie before the requested range
+ * @param currentSince when the current values take effect: the time of the last profit snapshot (a candle-period
+ *                    boundary of the stored series), never the time of the request; see {@link #liveTime}
  */
 public record InvestmentStatistics(int accountNr, long paidIn, @Nullable ClosedPosition best, @Nullable ClosedPosition worst,
-                                   List<ItemRow> items, List<ProfitPoint> totalSeries, Map<ItemID, List<ProfitPoint>> series)
+                                   List<ItemRow> items, List<ProfitPoint> totalSeries, Map<ItemID, List<ProfitPoint>> series,
+                                   long currentSince)
 {
     /**
      * Statistics of one item.
@@ -87,6 +90,7 @@ public record InvestmentStatistics(int accountNr, long paidIn, @Nullable ClosedP
                     ItemID.STREAM_CODEC.encode(buf, e.getKey());
                     SERIES_CODEC.encode(buf, e.getValue());
                 }
+                buf.writeLong(s.currentSince);
             },
             buf -> {
                 int accountNr = buf.readVarInt();
@@ -97,8 +101,21 @@ public record InvestmentStatistics(int accountNr, long paidIn, @Nullable ClosedP
                 int n = buf.readVarInt();
                 Map<ItemID, List<ProfitPoint>> series = new LinkedHashMap<>();
                 for (int k = 0; k < n; k++) series.put(ItemID.STREAM_CODEC.decode(buf), SERIES_CODEC.decode(buf));
-                return new InvestmentStatistics(accountNr, paidIn, best, worst, items, total, series);
+                return new InvestmentStatistics(accountNr, paidIn, best, worst, items, total, series, buf.readLong());
             });
+
+    /**
+     * The time of the point that carries the current value of a line: {@link #currentSince} when it is newer than the
+     * line's last stored point, else -1 (no extra point: the chart carries the stored last point forward). Two
+     * requests without a change in between therefore draw the newest step at the same time.
+     *
+     * @param points the stored points of the line, ascending (may be null or empty)
+     */
+    public long liveTime(@Nullable List<ProfitPoint> points)
+    {
+        long last = points == null || points.isEmpty() ? Long.MIN_VALUE : points.get(points.size() - 1).time();
+        return currentSince > last ? currentSince : -1;
+    }
 
     /** @return closed positions of all items */
     public int closedPositions() { return items.stream().mapToInt(ItemRow::trades).sum(); }

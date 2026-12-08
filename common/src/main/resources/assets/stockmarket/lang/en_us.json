@@ -1073,6 +1073,8 @@
   "gui.stockmarket.investment.stats.legend.long": "Long",
   "gui.stockmarket.investment.stats.legend.short": "Short",
   "gui.stockmarket.investment.stats.legend.combined": "Combined",
+  "gui.stockmarket.investment.stats.search": "Search",
+  "gui.stockmarket.investment.stats.group.oi": "Open interest",
   "gui.stockmarket.investment.stats.legend.flow": "Net flow",
   "gui.stockmarket.investment.stats.legend.bank": "Virtual bank",
   "gui.stockmarket.investment.tip.stats_line_long": "Long: all open long positions of this market, in items.\nA point is stored when the value changes, at most one per candle period.\nOld points are thinned out: the older, the coarser.",
