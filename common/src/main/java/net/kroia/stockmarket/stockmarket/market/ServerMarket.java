@@ -1315,6 +1315,10 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         tag.putInt("tradingOpenMinute", settings.tradingOpenMinute);
         tag.putInt("tradingCloseMinute", settings.tradingCloseMinute);
         tag.putLong("maxOrderVolume", settings.maxOrderVolume);
+        // SM-436: per-market investment overrides, only when set (missing key = use the default)
+        if (settings.investmentAllowed != null) tag.putBoolean("investmentAllowed", settings.investmentAllowed);
+        if (settings.investmentLeverages != null) tag.putIntArray("investmentLeverages", settings.investmentLeverages);
+        if (settings.investmentMaxOpenInterest >= 0) tag.putLong("investmentMaxOpenInterest", settings.investmentMaxOpenInterest);
         tag.putByte("tradingOverride", tradingOverride == null ? (byte) -1 : (byte) (tradingOverride ? 1 : 0));
         tag.putBoolean("lastScheduledOpen", lastScheduledOpen);
 
@@ -1372,6 +1376,11 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         settings.maxOrderVolume = tag.contains("maxOrderVolume")
                 ? NbtCompat.getLong(tag, "maxOrderVolume")
                 : MarketSettings.defaultMaxOrderVolume(settings.naturalAbundance);
+        // SM-436: investment overrides; missing keys = use the default
+        settings.investmentAllowed = tag.contains("investmentAllowed") ? NbtCompat.getBoolean(tag, "investmentAllowed") : null;
+        settings.investmentLeverages = tag.contains("investmentLeverages") ? NbtCompat.getIntArray(tag, "investmentLeverages") : null;
+        if (settings.investmentLeverages != null && settings.investmentLeverages.length == 0) settings.investmentLeverages = null;
+        settings.investmentMaxOpenInterest = tag.contains("investmentMaxOpenInterest") ? NbtCompat.getLong(tag, "investmentMaxOpenInterest") : -1;
         // Restore the maintenance flag only — do NOT call setMaintenance(): player orders were already
         // cancelled when maintenance was enabled, so the side effects must not re-run on load.
         settings.maintenance = tag.contains("maintenance") && NbtCompat.getBoolean(tag, "maintenance");

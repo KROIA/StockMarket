@@ -33,6 +33,12 @@ final class InvestmentUi
     static final int HIGHLIGHT = 0xFFe8901c;
     static final int TEXT_DIM = 0xFFAAAAAA;
     static final int TEXT_WARN = 0xFFFF7060;
+    /** SM-441: positive profit. */
+    static final int TEXT_GOOD = 0xFF7CFF9C;
+    /** SM-441: unread events (orange rows of the design). */
+    static final int TEXT_UNREAD = 0xFFFFA040;
+    /** SM-441: colour of the Total line, BankSystem's total-wealth gold (255, 215, 0). */
+    static final int TOTAL_COLOR = 0xFFFFD700;
 
     /** @return the translated text of {@code gui.stockmarket.investment.<key>} */
     static String tr(String key, Object... args)
@@ -78,6 +84,28 @@ final class InvestmentUi
         long frac = abs % scale;
         String out = frac == 0 ? whole : whole + String.format(Locale.ROOT, ".%02d", frac).replaceAll("0+$", "");
         return (raw < 0 ? "-" : "") + out;
+    }
+
+    /** SM-441: translated cause of a fill or how a position ended ({@code cause.<name>}). */
+    static String cause(net.kroia.stockmarket.investment.InvestmentHistory.Cause cause)
+    {
+        return tr("cause." + cause.name().toLowerCase(Locale.ROOT));
+    }
+
+    private static final java.time.format.DateTimeFormatter TIME =
+            java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
+
+    /** SM-441: a point in time as {@code 12-07 09:02} (local time). */
+    static String time(long epochMs)
+    {
+        return TIME.format(java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()));
+    }
+
+    /** SM-441: a duration as {@code 0 h 52 min} or {@code 1 d 3 h}. */
+    static String duration(long ms)
+    {
+        long min = Math.max(0, ms) / 60_000, h = min / 60, d = h / 24;
+        return d > 0 ? d + " d " + h % 24 + " h" : h + " h " + String.format(Locale.ROOT, "%02d", min % 60) + " min";
     }
 
     /** Raw price → real price for the chart. */

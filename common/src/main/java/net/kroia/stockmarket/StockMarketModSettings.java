@@ -483,6 +483,12 @@ public class StockMarketModSettings extends ModSettings {
         /** Liquidation when the loss reaches this percentage of the covering balance (positive, 10..100). */
         public final Setting<Float> LIQUIDATION_LOSS_PERCENT = registerSetting("LIQUIDATION_LOSS_PERCENT", 95f, Float.class);
 
+        /**
+         * SM-436: default open-interest cap per market and side, as a multiple of the market's max order volume
+         * (0 = unlimited). A market can override it with an absolute amount.
+         */
+        public final Setting<Long> MAX_OPEN_INTEREST_FACTOR = registerSetting("MAX_OPEN_INTEREST_FACTOR", 1000L, Long.class);
+
         public Investment() { super("Investment"); }
 
         /**
@@ -492,8 +498,18 @@ public class StockMarketModSettings extends ModSettings {
          */
         public int[] getLeverages()
         {
+            return parseLeverages(LEVERAGE_LIST.get());
+        }
+
+        /**
+         * SM-436: parses a comma-separated leverage list leniently (also the per-market lists).
+         *
+         * @param raw the text, may be null
+         * @return the whole numbers 1..100, ascending, without duplicates; {@code [1]} when nothing valid is left
+         */
+        public static int[] parseLeverages(@org.jetbrains.annotations.Nullable String raw)
+        {
             java.util.TreeSet<Integer> set = new java.util.TreeSet<>();
-            String raw = LEVERAGE_LIST.get();
             if (raw != null)
                 for (String part : raw.split(","))
                 {

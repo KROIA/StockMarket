@@ -69,6 +69,33 @@ public final class InvestmentMath
         return Math.max(0, Math.min(balance - required, equity - required));
     }
 
+    /**
+     * SM-436: open-interest cap of one side of a market (design section 5).
+     *
+     * @param override       the market's absolute cap in real items: -1 = use the factor, 0 = unlimited
+     * @param factor         the global factor (× max order volume); ≤ 0 = unlimited
+     * @param maxOrderVolume the market's max order volume in real items; ≤ 0 = unlimited
+     * @param scaleFactor    raw units per item
+     * @return the cap in raw units; {@link Long#MAX_VALUE} = unlimited
+     */
+    public static long openInterestCap(long override, long factor, long maxOrderVolume, long scaleFactor)
+    {
+        long items = override >= 0 ? override : factor <= 0 || maxOrderVolume <= 0 ? 0 : mulDiv(factor, maxOrderVolume, 1);
+        return items <= 0 ? Long.MAX_VALUE : mulDiv(items, scaleFactor, 1);
+    }
+
+    /**
+     * SM-436: how much an opening order may still add to one side of a market.
+     *
+     * @param cap  the side's cap ({@link #openInterestCap})
+     * @param used what the side already holds (positions, resting entries, pending opening orders)
+     * @return the room in raw units, ≥ 0
+     */
+    public static long openInterestRoom(long cap, long used)
+    {
+        return cap == Long.MAX_VALUE ? Long.MAX_VALUE : Math.max(0, cap - used);
+    }
+
     /** Largest value an order may open: available × leverage (saturated). */
     public static long maxOpenValue(long available, int leverage)
     {

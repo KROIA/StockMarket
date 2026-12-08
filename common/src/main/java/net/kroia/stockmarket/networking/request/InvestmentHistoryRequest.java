@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.networking.request;
 
+import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.networking.ExtraCodecUtils;
 import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.stockmarket.investment.InvestmentHistory.Page;
@@ -27,8 +28,10 @@ public class InvestmentHistoryRequest extends StockMarketGenericRequest<Investme
      * @param offset    rows to skip from the newest
      * @param limit     rows at most (capped at {@link InvestmentHistory#MAX_PAGE})
      * @param markRead  events only: mark all events read
+     * @param item      SM-436: closed positions and fills only: just this item; null = all items
      */
-    public record InputData(int accountNr, InvestmentHistory.PageKind kind, int offset, int limit, boolean markRead)
+    public record InputData(int accountNr, InvestmentHistory.PageKind kind, int offset, int limit, boolean markRead,
+                            @Nullable ItemID item)
     {
         public static final StreamCodec<RegistryFriendlyByteBuf, InputData> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, InputData::accountNr,
@@ -36,7 +39,14 @@ public class InvestmentHistoryRequest extends StockMarketGenericRequest<Investme
                 ByteBufCodecs.VAR_INT, InputData::offset,
                 ByteBufCodecs.VAR_INT, InputData::limit,
                 ByteBufCodecs.BOOL, InputData::markRead,
+                ExtraCodecUtils.nullable(ItemID.STREAM_CODEC), InputData::item,
                 InputData::new);
+
+        /** All items. */
+        public InputData(int accountNr, InvestmentHistory.PageKind kind, int offset, int limit, boolean markRead)
+        {
+            this(accountNr, kind, offset, limit, markRead, null);
+        }
     }
 
     private static final StreamCodec<RegistryFriendlyByteBuf, InvestmentHistory.Page> OUTPUT_CODEC =
@@ -53,7 +63,7 @@ public class InvestmentHistoryRequest extends StockMarketGenericRequest<Investme
     {
         if (InvestmentTransferRequest.gate(this, slaveID, playerSender, in.accountNr, "InvestmentHistoryRequest") != InvestmentManager.Result.SUCCESS)
             return CompletableFuture.completedFuture(null);
-        return BACKEND_INSTANCES.INVESTMENT_MANAGER.historyPage(in.accountNr, in.kind, in.offset, in.limit, in.markRead);
+        return BACKEND_INSTANCES.INVESTMENT_MANAGER.historyPage(in.accountNr, in.kind, in.offset, in.limit, in.markRead, in.item);
     }
 
     @Override

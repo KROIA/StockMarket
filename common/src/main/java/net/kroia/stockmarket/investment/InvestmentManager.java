@@ -21,6 +21,8 @@ import net.kroia.stockmarket.stockmarket.market.core.IInvestmentFillListener;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.kroia.stockmarket.data.DataManager;
+import net.kroia.stockmarket.util.ProfitAlerts;
+import net.kroia.stockmarket.util.TradeAlerts;
 import net.kroia.modutilities.NbtCompat;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -61,7 +63,9 @@ public final class InvestmentManager implements IInvestmentFillListener
         /** SM-434: no resting order with that number. */
         NO_ORDER,
         /** SM-434: limit price ≤ 0, or a stop loss not between the liquidation price and the current price. */
-        INVALID_PRICE
+        INVALID_PRICE,
+        /** SM-436: the market's open-interest cap of this side is reached. */
+        OPEN_INTEREST_LIMIT
     }
 
     /** Direction of a money transfer. */
@@ -84,6 +88,8 @@ public final class InvestmentManager implements IInvestmentFillListener
     private long lastProfitSnapshotMs, lastProfitThinMs;
     /** Losses that exceeded a pool's balance, per market: the virtual bank's shortfall (design section 4.4). */
     private final Map<ItemID, Long> shortfalls = new HashMap<>();
+    /** SM-436: realized player profit (negative = loss) per market, for the virtual bank result. Saved. */
+    private final Map<ItemID, Long> realizedByMarket = new HashMap<>();
     /** Last price the engine step saw per market, to detect a price change. Not saved. */
     private final Map<ItemID, Long> lastPrices = new HashMap<>();
     /** Accounts whose cross pool must be checked again in the next step (a cross liquidation finished). */
@@ -144,8 +150,64 @@ public final class InvestmentManager implements IInvestmentFillListener
     {
         ItemID id = market.getItemID();
         return market.isVirtualOrderbookEnabled()
+                && !Boolean.FALSE.equals(market.getSettings().investmentAllowed) // SM-436: per-market switch
                 && !id.equals(markets().getTradingCurrencyID())
                 && id.getStackTemplate().getItem() != BankSystemItems.STAMPED_SHARE.get();
+    }
+
+    /**
+     * SM-436: the leverages a new or larger position on the market may use: the market's own list, else the global
+     * one. A position keeps a leverage that was removed later, but cannot grow with it.
+     */
+    public int[] getLeverages(ServerMarket market)
+    {
+        int[] own = market.getSettings().investmentLeverages;
+        return own != null && own.length > 0 ? own : settings().getLeverages();
+    }
+
+    /**
+     * SM-436: open-interest cap of one side of the market (design section 5): the market's absolute amount, else
+     * {@code MAX_OPEN_INTEREST_FACTOR} × its max order volume.
+     *
+     * @return raw item units; {@link Long#MAX_VALUE} = unlimited
+     */
+    public long getOpenInterestCap(ServerMarket market)
+    {
+        Long factor = settings().MAX_OPEN_INTEREST_FACTOR.get();
+        return InvestmentMath.openInterestCap(market.getSettings().investmentMaxOpenInterest, factor == null ? 0 : factor,
+                market.getSettings().maxOrderVolume, scale());
+    }
+
+    /**
+     * SM-436: what one side of a market holds and has asked for: open positions, resting limit entries and pending
+     * opening market orders of every account.
+     *
+     * @param longSide true = buys / longs, false = sells / shorts
+     * @param except   a resting order left out (the one being changed), may be null
+     * @return raw item units, ≥ 0
+     */
+    private long openInterestUsed(ItemID id, boolean longSide, @Nullable InvestmentAccount.RestingOrder except)
+    {
+        int sign = longSide ? 1 : -1;
+        long used = 0;
+        for (InvestmentAccount a : accounts.values())
+        {
+            InvestmentAccount.ItemState s = a.items.get(id);
+            if (s == null) continue;
+            if (Long.signum(s.size) == sign) used += Math.abs(s.size);
+            for (InvestmentAccount.RestingOrder r : s.orders)
+                if (r != except && !r.takeProfit && Long.signum(r.volume) == sign) used += Math.abs(r.volume);
+            Order p = s.pendingOrder;
+            if (p != null && Long.signum(p.getTargetVolume()) == sign && (s.size == 0 || Long.signum(s.size) == sign))
+                used += Math.abs(p.getRemainingVolume());
+        }
+        return used;
+    }
+
+    /** SM-436: how much an opening order on the side may still add (raw units, {@link Long#MAX_VALUE} = unlimited). */
+    private long openInterestRoom(ServerMarket m, boolean longSide, @Nullable InvestmentAccount.RestingOrder except)
+    {
+        return InvestmentMath.openInterestRoom(getOpenInterestCap(m), openInterestUsed(m.getItemID(), longSide, except));
     }
 
     private @Nullable ServerMarket market(ItemID id)
@@ -279,6 +341,13 @@ public final class InvestmentManager implements IInvestmentFillListener
             shortfalls.merge(id, shortfall, Long::sum);
             backend.LOGGER.warn("[Investment] account " + a.accountNr + ": loss exceeds the pool by " + (-balance)
                     + " on " + id + ", recorded as shortfall");
+            // SM-436: every shortfall is an admin alert
+            String amount = String.format(Locale.ROOT, "%.2f", (double) shortfall / scale());
+            TradeAlerts.raise(new TradeAlerts.Row(TradeAlerts.Row.KIND_INVESTMENT_SHORTFALL, null, a.accountNr, id,
+                            shortfall, null, null, null),
+                    "Investment account " + a.accountNr + ": liquidation loss on " + id.getName() + " exceeded the pool by "
+                            + amount + " (covered by the virtual bank)",
+                    Component.translatable("message.stockmarket.alert.investment_shortfall", a.accountNr, id.getName(), amount));
             balance = 0;
         }
         if (s.isolated) s.isolatedBalance = balance;
@@ -341,6 +410,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                     return status == BankStatus.FAILED_ACCOUNT_FROZEN ? Result.BANK_LOCKED : Result.BANK_FAILED;
                 a.mainBalance -= amount;
                 a.paidIn -= amount;
+                if (a.mainBalance == 0) a.payoutFailed = false; // SM-436: the stuck money left
                 changed(a);
                 notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.WITHDRAW, null, 0, 0, amount, Double.NaN, 0, null));
                 save();
@@ -439,10 +509,14 @@ public final class InvestmentManager implements IInvestmentFillListener
         else
         {
             if (!isTradable(m)) return Result.NOT_ALLOWED;
-            if (Arrays.stream(settings().getLeverages()).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
+            if (Arrays.stream(getLeverages(m)).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
             if (s != null && size == 0 && hasEntryAgainst(s, volume, null)) return Result.WRONG_DIRECTION;
             if (s != null && (size != 0 || !s.orders.isEmpty()) && (s.isolated != isolated || s.leverage != leverage))
                 return Result.SETTINGS_LOCKED;
+            // SM-436: open-interest cap per side; the order is cut to the room left
+            long room = openInterestRoom(m, volume > 0, null);
+            if (room == 0) return Result.OPEN_INTEREST_LIMIT;
+            volume = Long.signum(volume) * Math.min(Math.abs(volume), room);
             if (s == null) s = a.getOrCreate(itemID, leverage);
             if (size == 0 && (s.isolated != isolated || s.leverage != leverage))
             {
@@ -595,7 +669,9 @@ public final class InvestmentManager implements IInvestmentFillListener
             if (size != 0 && Long.signum(volume) != Long.signum(size)) return Result.WRONG_DIRECTION;
             if (s != null && size == 0 && hasEntryAgainst(s, volume, old)) return Result.WRONG_DIRECTION;
             if (!isTradable(m)) return Result.NOT_ALLOWED;
-            if (Arrays.stream(settings().getLeverages()).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
+            if (Arrays.stream(getLeverages(m)).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
+            // SM-436: a limit entry is not cut, it is refused when it does not fit under the open-interest cap
+            if (Math.abs(volume) > openInterestRoom(m, volume > 0, old)) return Result.OPEN_INTEREST_LIMIT;
             boolean fixed = s != null && (size != 0 || s.pendingOrder != null || s.orders.stream().anyMatch(r -> r != old));
             if (fixed && (s.isolated != isolated || s.leverage != leverage)) return Result.SETTINGS_LOCKED;
             if (s == null) s = a.getOrCreate(itemID, leverage);
@@ -897,6 +973,14 @@ public final class InvestmentManager implements IInvestmentFillListener
         s.entryValue = f.entryValue();
         s.realizedProfit += f.realized();
         long shortfall = addToPool(a, id, s, f.realized());
+        if (f.realized() != 0) // SM-436: virtual bank result and the investment profit alert
+        {
+            realizedByMarket.merge(id, f.realized(), Long::sum);
+            Float threshold = backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.get();
+            Long window = backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_WINDOW_MINUTES.get();
+            if (threshold != null && window != null)
+                ProfitAlerts.onInvestmentProfit(a.accountNr, id, (double) f.realized() / scale(), threshold, window);
+        }
 
         if (sizeBefore == 0) startTrade(s, now);
         if (sizeBefore == 0 || Long.signum(sizeBefore) == Long.signum(filledVolume))
@@ -1062,10 +1146,24 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance = 0;
             }
             else
+            {
                 backend.LOGGER.warn("[Investment] account " + accountNr + ": payout of " + a.mainBalance + " ("
                         + reason + ") failed with " + status + "; the money stays in the main balance");
+                // SM-436: flagged for the admin (snapshot, settings request, alert)
+                if (!a.payoutFailed)
+                {
+                    a.payoutFailed = true;
+                    String amount = String.format(Locale.ROOT, "%.2f", (double) a.mainBalance / scale());
+                    TradeAlerts.raise(new TradeAlerts.Row(TradeAlerts.Row.KIND_INVESTMENT_PAYOUT_FAILED, null, accountNr,
+                                    null, a.mainBalance, null, null, null),
+                            "Investment account " + accountNr + ": payout of " + amount + " (" + reason + ") failed with "
+                                    + status + "; the money stays in the investment account",
+                            Component.translatable("message.stockmarket.alert.investment_payout_failed", accountNr, amount));
+                }
+            }
         }
         boolean paidOut = a.mainBalance == 0;
+        if (paidOut) a.payoutFailed = false;
         if (paidOut) accounts.remove(accountNr);
         changed(a);
         save();
@@ -1093,6 +1191,131 @@ public final class InvestmentManager implements IInvestmentFillListener
         lastPrices.remove(id);
     }
 
+    /**
+     * SM-436: BankSystem merged ItemIDs (alias → canonical). Call before the alias markets are deleted. A position
+     * follows the merge to the canonical market when that market exists and the account has nothing there yet; its
+     * book copies are taken out and placed again under the canonical item by the next step. Otherwise (no canonical
+     * market, or the account already holds the canonical item) the alias position is closed at the last price and its
+     * isolated balance returns to the main balance. The virtual bank figures move to the canonical item.
+     *
+     * @param aliasToCanonical the merge map of the BankSystem event
+     */
+    public void onItemIDsMerged(Map<ItemID, ItemID> aliasToCanonical)
+    {
+        for (Map.Entry<ItemID, ItemID> merge : aliasToCanonical.entrySet())
+        {
+            ItemID alias = merge.getKey(), canonical = merge.getValue();
+            if (alias == null || canonical == null || alias.equals(canonical)) continue;
+            boolean target = market(canonical) != null;
+            for (InvestmentAccount a : accounts.values())
+            {
+                InvestmentAccount.ItemState s = a.items.get(alias);
+                if (s == null) continue;
+                InvestmentAccount.ItemState there = a.items.get(canonical);
+                if (target && (there == null || there.isEmpty()))
+                {
+                    cancelPending(alias, s);
+                    ServerMarket old = market(alias);
+                    for (InvestmentAccount.RestingOrder r : s.orders) removeCopy(old, r);
+                    s.liquidating = false;
+                    a.items.remove(alias);
+                    a.items.put(canonical, s);
+                    backend.LOGGER.info("[Investment] account " + a.accountNr + ": position of " + alias
+                            + " moved to " + canonical + " (ItemID merge), size " + s.size);
+                }
+                else
+                {
+                    closeAtLastPrice(a, alias, s, InvestmentHistory.Cause.SETTLEMENT, "item merged");
+                    a.mainBalance += s.isolatedBalance;
+                    a.items.remove(alias);
+                }
+                changed(a);
+            }
+            Long sf = shortfalls.remove(alias);
+            if (sf != null) shortfalls.merge(canonical, sf, Long::sum);
+            Long rz = realizedByMarket.remove(alias);
+            if (rz != null) realizedByMarket.merge(canonical, rz, Long::sum);
+            lastPrices.remove(alias);
+        }
+    }
+
+    /**
+     * SM-436: the accounts a switch-off (or currency change) would settle, for the warning dialog.
+     *
+     * @param accountNr  the account
+     * @param positions  open positions
+     * @param orders     resting orders
+     * @param balance    main balance plus isolated balances (raw money, before the positions are closed)
+     * @param unrealized unrealized profit of all positions at the last prices
+     */
+    public record AffectedAccount(int accountNr, int positions, int orders, long balance, long unrealized) {}
+
+    /** SM-436: every account with money, a position or an order, ascending by number. */
+    public List<AffectedAccount> getAffectedAccounts()
+    {
+        List<AffectedAccount> list = new ArrayList<>();
+        for (InvestmentAccount a : accounts.values())
+        {
+            int positions = 0, orders = 0;
+            long balance = a.mainBalance, unrealized = 0;
+            for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+            {
+                InvestmentAccount.ItemState s = e.getValue();
+                if (s.size != 0) positions++;
+                orders += s.orders.size();
+                balance += s.isolatedBalance;
+                unrealized += InvestmentMath.unrealized(s.size, s.entryValue, priceOf(e.getKey(), s), scale());
+            }
+            if (balance != 0 || positions != 0 || orders != 0)
+                list.add(new AffectedAccount(a.accountNr, positions, orders, balance, unrealized));
+        }
+        list.sort(Comparator.comparingInt(AffectedAccount::accountNr));
+        return list;
+    }
+
+    /** SM-436: accounts whose settlement payout failed; their money waits in the main balance. */
+    public List<Integer> getPayoutFailedAccounts()
+    {
+        return accounts.values().stream().filter(a -> a.payoutFailed).map(a -> a.accountNr).sorted().toList();
+    }
+
+    /** SM-436: realized player profit on a market (raw money, negative = the players lost). */
+    public long getRealizedProfit(ItemID market)
+    {
+        return realizedByMarket.getOrDefault(market, 0L);
+    }
+
+    /**
+     * SM-436: virtual bank result of a market (design section 2.4) = realized player profit and loss + liquidation
+     * shortfalls. Positive = the virtual bank paid out more than it took in.
+     */
+    public long getVirtualBankResult(ItemID market)
+    {
+        return getRealizedProfit(market) + getShortfall(market);
+    }
+
+    /**
+     * SM-436: sets the investment overrides of a market (null / -1 = use the default). Leverages are cleaned like the
+     * global list. Entries of a market switched to close-only are dropped by the next step.
+     *
+     * @param allowed         null = allowed (default), false = close-only
+     * @param leverages       null or empty = the global list
+     * @param maxOpenInterest cap per side in real items; -1 = the global factor, 0 = unlimited
+     * @return false when there is no such market
+     */
+    public boolean setMarketSettings(ItemID id, @Nullable Boolean allowed, @Nullable int[] leverages, long maxOpenInterest)
+    {
+        ServerMarket m = market(id);
+        if (m == null) return false;
+        MarketSettings ms = m.getSettings();
+        ms.investmentAllowed = Boolean.FALSE.equals(allowed) ? Boolean.FALSE : null;
+        ms.investmentLeverages = leverages == null || leverages.length == 0 ? null
+                : StockMarketModSettings.Investment.parseLeverages(Arrays.stream(leverages).mapToObj(Integer::toString)
+                        .collect(java.util.stream.Collectors.joining(",")));
+        ms.investmentMaxOpenInterest = Math.max(-1, maxOpenInterest);
+        return true;
+    }
+
     // ── Engine step ──────────────────────────────────────────────────────────
 
     /**
@@ -1111,7 +1334,8 @@ public final class InvestmentManager implements IInvestmentFillListener
                 {
                     if (e.getValue().size == 0 || changedMarkets.contains(e.getKey())) continue;
                     ServerMarket m = market(e.getKey());
-                    if (m == null) continue;
+                    // SM-436: a closed market keeps its last seen price, so a change while closed is checked once it opens
+                    if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
                     long price = m.getCurrentMarketPrice();
                     Long last = lastPrices.get(e.getKey());
                     if (last == null || last != price)
@@ -1384,6 +1608,18 @@ public final class InvestmentManager implements IInvestmentFillListener
     public CompletableFuture<InvestmentHistory.Page> historyPage(int accountNr, InvestmentHistory.PageKind kind, int offset,
                                                                  int limit, boolean markRead)
     {
+        return historyPage(accountNr, kind, offset, limit, markRead, null);
+    }
+
+    /**
+     * SM-436: {@link #historyPage(int, InvestmentHistory.PageKind, int, int, boolean)} of one item.
+     *
+     * @param item closed positions and fills only: just this item (total counts it alone); null = all items. Ignored
+     *             for events.
+     */
+    public CompletableFuture<InvestmentHistory.Page> historyPage(int accountNr, InvestmentHistory.PageKind kind, int offset,
+                                                                 int limit, boolean markRead, @Nullable ItemID item)
+    {
         InvestmentHistory h = histories.get(accountNr);
         long readUpTo = h == null ? 0 : h.readUpTo;
         int unread = h == null ? 0 : h.unreadCount();
@@ -1392,7 +1628,8 @@ public final class InvestmentManager implements IInvestmentFillListener
             h.readUpTo = h.lastEventId;
             markDirty();
         }
-        return store.page(accountNr, kind, offset, limit, readUpTo, unread);
+        return store.page(accountNr, kind, offset, limit, readUpTo, unread,
+                kind == InvestmentHistory.PageKind.EVENTS ? null : item);
     }
 
     /**
@@ -1452,7 +1689,21 @@ public final class InvestmentManager implements IInvestmentFillListener
         InvestmentHistory h = histories.get(accountNr);
         return new InvestmentSnapshot(accountNr, a.revision, isEnabled(), a.mainBalance, a.paidIn, a.locked,
                 banks().isAccountFrozen(accountNr), cross.unrealized(), cross.required(), cross.available(),
-                cross.loss(), marginCallThreshold(), liq, leverages, items, h == null ? 0 : h.unreadCount());
+                cross.loss(), marginCallThreshold(), liq, leverages, items, h == null ? 0 : h.unreadCount(),
+                marketRules(), a.payoutFailed);
+    }
+
+    /** SM-436: the investment rules of every market, for the snapshot. */
+    // ponytail: rebuilt per snapshot (one pass over the markets); cache per tick if snapshots get frequent
+    private List<InvestmentSnapshot.MarketRule> marketRules()
+    {
+        List<InvestmentSnapshot.MarketRule> list = new ArrayList<>();
+        for (ItemID id : markets().getAvailableMarketIDs())
+        {
+            ServerMarket m = market(id);
+            if (m != null) list.add(new InvestmentSnapshot.MarketRule(m.getItemID(), isTradable(m), Arrays.stream(getLeverages(m)).boxed().toList()));
+        }
+        return list;
     }
 
     // ── Persistence ──────────────────────────────────────────────────────────
@@ -1487,6 +1738,15 @@ public final class InvestmentManager implements IInvestmentFillListener
             sf.add(t);
         }
         tag.put("shortfalls", sf);
+        ListTag rz = new ListTag(); // SM-436: realized profit per market (virtual bank result)
+        for (Map.Entry<ItemID, Long> e : realizedByMarket.entrySet())
+        {
+            CompoundTag t = new CompoundTag();
+            t.putShort("ItemID", e.getKey().getShort());
+            t.putLong("amount", e.getValue());
+            rz.add(t);
+        }
+        tag.put("realized", rz);
         ListTag hl = new ListTag(); // SM-435: statistics, event numbering and read marks; the rows are in the database
         for (InvestmentHistory h : histories.values()) hl.add(h.save());
         tag.put("histories", hl);
@@ -1503,6 +1763,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         DataManager dm = backend.DATA_MANAGER;
         accounts.clear();
         shortfalls.clear();
+        realizedByMarket.clear();
         histories.clear();
         Path file = dm.getAbsoluteSavePath(FOLDER).resolve(FILE);
         if (!dm.fileExists(file)) return true;
@@ -1519,6 +1780,12 @@ public final class InvestmentManager implements IInvestmentFillListener
         {
             CompoundTag t = NbtCompat.getCompound(sf, i);
             shortfalls.put(new ItemID(NbtCompat.getShort(t, "ItemID")), NbtCompat.getLong(t, "amount"));
+        }
+        ListTag rz = NbtCompat.getList(tag, "realized", Tag.TAG_COMPOUND);
+        for (int i = 0; i < rz.size(); i++)
+        {
+            CompoundTag t = NbtCompat.getCompound(rz, i);
+            realizedByMarket.put(new ItemID(NbtCompat.getShort(t, "ItemID")), NbtCompat.getLong(t, "amount"));
         }
         ListTag hl = NbtCompat.getList(tag, "histories", Tag.TAG_COMPOUND);
         for (int i = 0; i < hl.size(); i++)

@@ -769,8 +769,10 @@ public class StockMarketModBackend implements StockMarketAPI {
             var market = smm.getServerMarket(id);
             if (market != null) {
                 ordersCancelled += market.cancelAllPlayerOrdersAndBuffers(); // SM-269: book + buffers, real count
-                if (smm.deleteMarket(id)) marketsDeleted++;
+                if (smm.deleteMarket(id)) marketsDeleted++; // closes its investment positions at the last price
             }
+            else if (SERVER_INSTANCES.INVESTMENT_MANAGER != null) // SM-436: positions without a market
+                SERVER_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(id, "item removed");
             removedShorts.add(id.getShort());
         }
 
@@ -822,6 +824,9 @@ public class StockMarketModBackend implements StockMarketAPI {
         if (SERVER_INSTANCES == null || SERVER_INSTANCES.MARKET_MANAGER == null) return;
         var serverMarketManager = SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager();
         if (serverMarketManager == null) return; // slave; guard is redundant here but cheap
+        // SM-436: investment positions follow the merge before the alias markets are deleted
+        if (SERVER_INSTANCES.INVESTMENT_MANAGER != null)
+            SERVER_INSTANCES.INVESTMENT_MANAGER.onItemIDsMerged(aliasToCanonical);
         serverMarketManager.consolidateMergedMarkets(aliasToCanonical);
 
         // Refresh the currency id used by BankSystem's Total-Wealth balance-history

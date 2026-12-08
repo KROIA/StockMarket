@@ -38,6 +38,22 @@ public class InvestmentMathTestSuite extends TestSuite
         addTest("history_averagePrice", this::test_averagePrice);
         addTest("history_keepTiered", this::test_keepTiered);
         addTest("history_sumSeries", this::test_sumSeries);
+        addTest("openInterestCap_defaultOverrideUnlimited", this::test_openInterestCap); // SM-436
+    }
+
+    // ── SM-436 ──
+
+    private TestResult test_openInterestCap()
+    {
+        if (InvestmentMath.openInterestCap(-1, 1000, 64, SF) != 6_400_000) return fail("default: 1000 x 64 items x scale");
+        if (InvestmentMath.openInterestCap(500, 1000, 64, SF) != 50_000) return fail("override: 500 items x scale");
+        if (InvestmentMath.openInterestCap(0, 1000, 64, SF) != Long.MAX_VALUE) return fail("override 0 = unlimited");
+        if (InvestmentMath.openInterestCap(-1, 0, 64, SF) != Long.MAX_VALUE) return fail("factor 0 = unlimited");
+        if (InvestmentMath.openInterestCap(-1, 1000, 0, SF) != Long.MAX_VALUE) return fail("unlimited orders = unlimited");
+        if (InvestmentMath.openInterestRoom(1000, 300) != 700) return fail("room = cap - used");
+        if (InvestmentMath.openInterestRoom(1000, 1300) != 0) return fail("room never below 0");
+        if (InvestmentMath.openInterestRoom(Long.MAX_VALUE, 5) != Long.MAX_VALUE) return fail("unlimited stays unlimited");
+        return pass("cap = override or factor x max order volume, 0 = unlimited; room never negative");
     }
 
     // ── SM-435 ──

@@ -166,6 +166,11 @@ public final class InvestmentAccount
     public long revision;
     /** SM-434: last number given to a resting order of this account. */
     public long lastOrderId;
+    /**
+     * SM-436: a settlement payout to the bank account failed (bank slot missing, overflow, locked). The money stays
+     * in the main balance; the flag marks the account for the admin until a payout succeeds.
+     */
+    public boolean payoutFailed;
     public final Map<ItemID, ItemState> items = new LinkedHashMap<>();
 
     public InvestmentAccount(int accountNr)
@@ -201,6 +206,7 @@ public final class InvestmentAccount
         tag.putBoolean("crossMarginCalled", crossMarginCalled);
         tag.putLong("revision", revision);
         tag.putLong("lastOrderId", lastOrderId);
+        tag.putBoolean("payoutFailed", payoutFailed);
         ListTag list = new ListTag();
         for (Map.Entry<ItemID, ItemState> e : items.entrySet())
         {
@@ -221,6 +227,7 @@ public final class InvestmentAccount
         a.crossMarginCalled = NbtCompat.getBoolean(tag, "crossMarginCalled");
         a.revision = NbtCompat.getLong(tag, "revision");
         a.lastOrderId = NbtCompat.getLong(tag, "lastOrderId");
+        a.payoutFailed = NbtCompat.getBoolean(tag, "payoutFailed");
         ListTag list = NbtCompat.getList(tag, "items", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++)
         {

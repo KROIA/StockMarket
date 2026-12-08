@@ -72,7 +72,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
     private @Nullable UUID streamId;
     private @Nullable ItemID itemID;
     private @Nullable ClientMarket subscribed;
-    /** Markets an opening order was refused on with NOT_ALLOWED: close-only (the client cannot read the flag). */
+    /** Markets an opening order was refused on with NOT_ALLOWED: close-only even before the next snapshot says so. */
     private final Set<ItemID> closeOnly = new HashSet<>();
     private @Nullable Result lastResult;
     private int knownMarketCount = -1;
@@ -174,7 +174,8 @@ public class InvestmentTradeView extends StockMarketGuiElement
         refresh();
     }
 
-    private void openAccountSelection()
+    /** Opens the bank account selection; the chosen account is shown (also used by the portfolio view). */
+    void openAccountSelection()
     {
         Screen parent = Minecraft.getInstance().screen;
         UUID uuid = getThisPlayerUUID();
@@ -234,7 +235,13 @@ public class InvestmentTradeView extends StockMarketGuiElement
     @Nullable InvestmentSnapshot snapshot() { return snapshot; }
     @Nullable ItemID itemID() { return itemID; }
     @Nullable ClientMarket market() { return itemID == null ? null : getMarket(itemID); }
-    boolean isCloseOnly(ItemID id) { return closeOnly.contains(id); }
+    /** @return true if only reducing orders work on the market (SM-436 market rule of the snapshot, or a refused order) */
+    boolean isCloseOnly(ItemID id)
+    {
+        InvestmentSnapshot s = snapshot();
+        InvestmentSnapshot.MarketRule rule = s == null ? null : s.market(id);
+        return (rule != null && !rule.tradable()) || closeOnly.contains(id);
+    }
     /** @return the last snapshot of the account, or null before it arrived (GUI tests) */
     public @Nullable InvestmentSnapshot getSnapshot() { return snapshot; }
     /** @return the shown investment account, or -1 while the personal account is looked up (GUI tests) */
@@ -318,8 +325,13 @@ public class InvestmentTradeView extends StockMarketGuiElement
     /** Market order on the shown item; see {@link InvestmentOrderRequest.InputData}. */
     CompletableFuture<Result> order(long volume, boolean isolated, int leverage, boolean close)
     {
-        if (accountNr < 0 || itemID == null) return CompletableFuture.completedFuture(Result.NO_ACCOUNT);
-        ItemID id = itemID;
+        return order(itemID, volume, isolated, leverage, close);
+    }
+
+    /** SM-441: market order on any item (the portfolio's Close). */
+    CompletableFuture<Result> order(@Nullable ItemID id, long volume, boolean isolated, int leverage, boolean close)
+    {
+        if (accountNr < 0 || id == null) return CompletableFuture.completedFuture(Result.NO_ACCOUNT);
         return handle(id, BACKEND_INSTANCES.NETWORKING.INVESTMENT_ORDER_REQUEST.sendRequestToServer(
                 new InvestmentOrderRequest.InputData(accountNr, id, volume, isolated, leverage, close)));
     }
@@ -328,8 +340,14 @@ public class InvestmentTradeView extends StockMarketGuiElement
     CompletableFuture<Result> limit(InvestmentLimitOrderRequest.Action action, long orderId, long volume, long price,
                                     boolean isolated, int leverage)
     {
-        if (accountNr < 0 || itemID == null) return CompletableFuture.completedFuture(Result.NO_ACCOUNT);
-        ItemID id = itemID;
+        return limit(itemID, action, orderId, volume, price, isolated, leverage);
+    }
+
+    /** SM-441: resting order request on any item (the portfolio's cancel buttons). */
+    CompletableFuture<Result> limit(@Nullable ItemID id, InvestmentLimitOrderRequest.Action action, long orderId, long volume,
+                                    long price, boolean isolated, int leverage)
+    {
+        if (accountNr < 0 || id == null) return CompletableFuture.completedFuture(Result.NO_ACCOUNT);
         return handle(id, BACKEND_INSTANCES.NETWORKING.INVESTMENT_LIMIT_ORDER_REQUEST.sendRequestToServer(
                 new InvestmentLimitOrderRequest.InputData(accountNr, id, action, orderId, volume, price, isolated, leverage)));
     }
@@ -421,13 +439,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         InvestmentSnapshot s = snapshot;
         if (s != null)
         {
-            long unreal = s.crossUnrealized(), equity = s.mainBalance() + s.crossUnrealized();
-            for (InvestmentSnapshot.Item i : s.items())
-                if (i.isolated())
-                {
-                    unreal += i.unrealized();
-                    equity += i.isolatedBalance() + i.unrealized();
-                }
+            long unreal = unrealized(s), equity = equity(s);
             mainLabel.setText(InvestmentUi.tr("main_balance") + " " + InvestmentUi.money(s.mainBalance()));
             equityLabel.setText(InvestmentUi.tr("equity") + " " + InvestmentUi.money(equity));
             unrealLabel.setText(InvestmentUi.tr("unrealized") + " " + InvestmentUi.profit(unreal, s.paidIn()));
@@ -456,6 +468,30 @@ public class InvestmentTradeView extends StockMarketGuiElement
         marketList.refreshMarkers();
         orderPanel.refresh();
         positionPanel.refresh();
+    }
+
+    /** @return unrealized profit of all positions (cross and isolated) */
+    static long unrealized(InvestmentSnapshot s)
+    {
+        long unreal = s.crossUnrealized();
+        for (InvestmentSnapshot.Item i : s.items())
+            if (i.isolated()) unreal += i.unrealized();
+        return unreal;
+    }
+
+    /** @return main balance + isolated balances + unrealized profit of every position */
+    static long equity(InvestmentSnapshot s)
+    {
+        return s.mainBalance() + isolatedTotal(s) + unrealized(s);
+    }
+
+    /** @return the money in all isolated balances */
+    static long isolatedTotal(InvestmentSnapshot s)
+    {
+        long sum = 0;
+        for (InvestmentSnapshot.Item i : s.items())
+            if (i.isolated()) sum += i.isolatedBalance();
+        return sum;
     }
 
     /** Banner of the states that block trading (design variants b and c); empty when none applies. */

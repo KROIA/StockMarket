@@ -16,6 +16,7 @@ import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.investment.InvestmentManager.TransferKind;
 import net.kroia.stockmarket.investment.InvestmentMath;
 import net.kroia.stockmarket.investment.InvestmentSnapshot;
+import net.kroia.stockmarket.networking.request.InvestmentSettingsRequest;
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
@@ -49,6 +50,9 @@ public class InvestmentTestSuite extends TestSuite
     private InvestmentManager manager;
     private int scale;
     private Boolean enabledBefore;
+    private String leveragesBefore;
+    private Long oiFactorBefore;
+    private Float profitThresholdBefore;
 
     @Override
     public TestCategory getCategory() { return StockMarketTestCategories.INVESTMENT; }
@@ -86,6 +90,22 @@ public class InvestmentTestSuite extends TestSuite
         addTest("profitSnapshot_atCloseAndByTimer", () -> scratch(this::test_profitSnapshots));
         addTest("profitSnapshot_thinnedInTiers", () -> scratch(this::test_profitThinning));
         addTest("history_tables_saveLoadPaged", () -> scratch(this::test_historySaveLoad));
+        // SM-436: settings, limits, settlement, market events, monitoring
+        addTest("limit_maxOrderVolume_perOrder", () -> scratch(this::test_maxOrderVolume));
+        addTest("limit_openInterestCap_cutAndRefused", () -> scratch(this::test_openInterestCap));
+        addTest("limit_marketLeverages_useDefaultWhenMissing", () -> scratch(this::test_marketLeverages));
+        addTest("limit_removedLeverage_keptButNotEnlarged", () -> scratch(this::test_removedLeverage));
+        addTest("limit_investmentNotAllowed_closeOnly", () -> scratch(this::test_notAllowed));
+        addTest("limit_companyShare_neverTradable", this::test_companyShare);
+        addTest("marketClosed_ordersRejected_liquidationWaits", () -> scratch(this::test_marketClosed));
+        addTest("marketSettings_saveLoad_missingIsDefault", this::test_marketSettingsSaveLoad);
+        addTest("settlement_featureOff_affectedListAndPayout", () -> scratch(this::test_settlementFeatureOff));
+        addTest("settlement_currencyChange_blockedUntilRestart", () -> scratch(this::test_settlementCurrency));
+        addTest("settlement_payoutFailed_flaggedMoneyKept", () -> scratch(this::test_payoutFailed));
+        addTest("marketDeleted_closedAtLastPrice", () -> scratch(this::test_marketDeleted));
+        addTest("itemIdMerged_positionFollows_orClosed", () -> scratch(this::test_itemIdMerged));
+        addTest("itemIdRemoved_closedAtLastPrice", () -> scratch(this::test_itemIdRemoved));
+        addTest("virtualBank_realizedPlusShortfall_alerts", () -> scratch(this::test_virtualBank));
     }
 
     @Override
@@ -98,6 +118,12 @@ public class InvestmentTestSuite extends TestSuite
         scale = backend.BANK_SYSTEM_API.getServerBankManager().getSync().getItemFractionScaleFactor();
         enabledBefore = backend.SERVER_SETTINGS.INVESTMENT.ENABLED.get();
         backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(true);
+        // SM-436: known global values for the limit tests, restored in teardown
+        leveragesBefore = backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.get();
+        oiFactorBefore = backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.get();
+        profitThresholdBefore = backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.get();
+        backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set("1,2,3,5,10");
+        backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(1000L);
         market = fixture.createMarket("inv");
         item = market.getItemID();
     }
@@ -112,6 +138,9 @@ public class InvestmentTestSuite extends TestSuite
         }
         fixture.cleanup(); // deletes the accounts: BankSystem calls closeInvestmentAccount for each
         backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(enabledBefore);
+        backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set(leveragesBefore);
+        backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(oiFactorBefore);
+        backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.set(profitThresholdBefore);
         market = null;
     }
 
@@ -789,6 +818,449 @@ public class InvestmentTestSuite extends TestSuite
         if (next.total() != total + 1 || next.events().get(0).id() != first.events().get(0).id() + 1) return fail("numbering not continued after the reload");
         if (manager.getHistory(nr).unreadCount() != 0) return fail("mark read failed");
         return pass("history rows are in the database, paged newest first; statistics and read state survive save and load");
+    }
+
+    // ── SM-436: settings, limits, settlement, market events, monitoring ─────
+
+    private net.kroia.stockmarket.stockmarket.market.MarketSettings ms(IServerMarket m)
+    {
+        return ((ServerMarket) m).getSettings();
+    }
+
+    /** Puts the fixture market's investment overrides back to "use the default". */
+    private void clearOverrides(IServerMarket m)
+    {
+        var s = ms(m);
+        s.investmentAllowed = null;
+        s.investmentLeverages = null;
+        s.investmentMaxOpenInterest = -1;
+    }
+
+    /** A further scratch market with depth at {@link #PRICE}. */
+    private ServerMarket extraMarket(String name)
+    {
+        ServerMarket m = (ServerMarket) fixture.createMarket(name);
+        m.test_setDefaultVolumeProviderFunction(p -> 50f / scale);
+        m.test_setCurrentMarketPrice(PRICE);
+        m.test_clearOrderbook();
+        m.test_clearIncomingOrderBuffers();
+        m.test_resetVirtualOrderBookVolume();
+        return m;
+    }
+
+    private void step(ServerMarket m, int times)
+    {
+        for (int i = 0; i < times; i++)
+        {
+            m.update();
+            manager.tick();
+        }
+    }
+
+    private net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager mm()
+    {
+        return backend.MARKET_MANAGER.getServerMarketManager();
+    }
+
+    private TestResult test_maxOrderVolume(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        var s = ms(market);
+        long before = s.maxOrderVolume;
+        s.maxOrderVolume = 2;
+        try {
+            if (manager.placeMarketOrder(nr, item, 3L * scale, false, 1, java.util.UUID.randomUUID()) != Result.ORDER_TOO_LARGE)
+                return fail("an order above the max order volume was placed");
+            if (manager.placeMarketOrder(nr, item, 2L * scale, false, 1, java.util.UUID.randomUUID()) != Result.SUCCESS)
+                return fail("an order at the max order volume was refused");
+        } finally {
+            s.maxOrderVolume = before;
+        }
+        return pass("the market's max order volume limits one player order");
+    }
+
+    private TestResult test_openInterestCap(List<Integer> accounts)
+    {
+        // Own market: the cap counts every account's open interest, and earlier tests leave positions on the fixture market
+        ServerMarket m = extraMarket("inv_oi");
+        ItemID id = m.getItemID();
+        int a = account(100_000), b = account(100_000);
+        accounts.add(a);
+        accounts.add(b);
+        try {
+            ms(m).investmentMaxOpenInterest = 3; // 3 items per side
+            if (manager.getOpenInterestCap(m) != 3L * scale) return fail("cap " + manager.getOpenInterestCap(m));
+            Result first = manager.placeMarketOrder(a, id, 5L * scale, false, 1, null);
+            if (first != Result.SUCCESS) return fail("first long refused: " + first);
+            step(m, 2);
+            long size = manager.getAccount(a).items.get(id).size;
+            if (size != 3L * scale) return fail("long not cut to the cap: " + size);
+            if (manager.placeMarketOrder(b, id, scale, false, 1, null) != Result.OPEN_INTEREST_LIMIT) return fail("long side above the cap");
+            m.test_setDefaultVolumeProviderFunction(p -> 0f);
+            m.test_clearOrderbook();
+            m.test_resetVirtualOrderBookVolume();
+            if (manager.placeLimitOrder(b, id, -2L * scale, 11000, false, 1, null) != Result.SUCCESS) return fail("short side refused");
+            if (manager.placeLimitOrder(b, id, -2L * scale, 11000, false, 1, null) != Result.OPEN_INTEREST_LIMIT) return fail("short entries above the cap");
+            if (manager.placeMarketOrder(a, id, -scale, false, 1, null) != Result.SUCCESS) return fail("reducing refused at the cap");
+            // Default: factor x max order volume; 0 = unlimited
+            ms(m).investmentMaxOpenInterest = -1;
+            long expected = InvestmentMath.openInterestCap(-1, 1000, ms(m).maxOrderVolume, scale);
+            if (manager.getOpenInterestCap(m) != expected) return fail("default cap " + manager.getOpenInterestCap(m));
+            backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(0L);
+            if (manager.getOpenInterestCap(m) != Long.MAX_VALUE) return fail("factor 0 not unlimited");
+        } finally {
+            clearOverrides(m);
+            m.test_clearOrderbook();
+            m.test_clearIncomingOrderBuffers();
+            backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(1000L);
+        }
+        return pass("market orders are cut to the open-interest room, entries refused above it; per side; default from the factor");
+    }
+
+    private TestResult test_marketLeverages(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        try {
+            if (!java.util.Arrays.equals(manager.getLeverages((ServerMarket) market), new int[]{1, 2, 3, 5, 10})) return fail("missing list did not use the global one");
+            var mm = mm();
+            InvestmentSettingsRequest.apply(new InvestmentSettingsRequest.InputData(true,
+                    InvestmentSettingsRequest.Global.of(backend.SERVER_SETTINGS.INVESTMENT),
+                    List.of(new InvestmentSettingsRequest.MarketOverride(item, null, List.of(4, 1, 4), -1))), manager, backend.SERVER_SETTINGS, mm);
+            if (!java.util.Arrays.equals(ms(market).investmentLeverages, new int[]{1, 4})) return fail("list not cleaned: " + java.util.Arrays.toString(ms(market).investmentLeverages));
+            if (manager.placeMarketOrder(nr, item, scale, false, 2, null) != Result.LEVERAGE_NOT_ALLOWED) return fail("global leverage used on a market with its own list");
+            if (manager.placeMarketOrder(nr, item, scale, false, 4, null) != Result.SUCCESS) return fail("market leverage refused");
+            InvestmentSnapshot.MarketRule rule = manager.snapshot(nr).market(item);
+            if (rule == null || !rule.leverages().equals(List.of(1, 4)) || !rule.tradable()) return fail("snapshot rule " + rule);
+            InvestmentSettingsRequest.OutputData out = InvestmentSettingsRequest.answer(true, "", manager, backend.SERVER_SETTINGS, mm);
+            var row = out.markets().stream().filter(r -> r.override().itemID().equals(item)).findFirst().orElse(null);
+            if (row == null || !row.override().leverages().equals(List.of(1, 4)) || row.override().maxOpenInterest() != -1) return fail("answer row " + row);
+            InvestmentSettingsRequest.apply(new InvestmentSettingsRequest.InputData(true,
+                    InvestmentSettingsRequest.Global.of(backend.SERVER_SETTINGS.INVESTMENT),
+                    List.of(new InvestmentSettingsRequest.MarketOverride(item, null, List.of(), -1))), manager, backend.SERVER_SETTINGS, mm);
+            if (ms(market).investmentLeverages != null) return fail("empty list did not go back to the default");
+        } finally {
+            clearOverrides(market);
+        }
+        return pass("a market's own leverages replace the global list; empty = use the default");
+    }
+
+    private TestResult test_removedLeverage(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        if (manager.placeMarketOrder(nr, item, 2L * scale, false, 5, null) != Result.SUCCESS) return fail("open refused");
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position");
+        backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set("1,2");
+        try {
+            if (manager.placeMarketOrder(nr, item, scale, false, 5, null) != Result.LEVERAGE_NOT_ALLOWED) return fail("enlarged with a removed leverage");
+            if (s.leverage != 5) return fail("position lost its leverage");
+            if (manager.placeMarketOrder(nr, item, -scale, false, 5, null) != Result.SUCCESS) return fail("reducing refused");
+        } finally {
+            backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set("1,2,3,5,10");
+        }
+        return pass("a removed leverage stays on the open position, which cannot grow but can shrink");
+    }
+
+    private TestResult test_notAllowed(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        try {
+            manager.setMarketSettings(item, false, null, -1);
+            if (manager.isTradable((ServerMarket) market)) return fail("market still tradable");
+            if (manager.placeMarketOrder(nr, item, scale, false, 1, null) != Result.NOT_ALLOWED) return fail("enlarged on a switched-off market");
+            InvestmentSnapshot.MarketRule rule = manager.snapshot(nr).market(item);
+            if (rule == null || rule.tradable()) return fail("snapshot shows the market tradable");
+            if (manager.placeMarketOrder(nr, item, -scale, false, 1, null) != Result.SUCCESS) return fail("reducing refused");
+            manager.setMarketSettings(item, true, null, -1);
+            if (ms(market).investmentAllowed != null) return fail("allowed = true is not stored as the default");
+        } finally {
+            clearOverrides(market);
+        }
+        return pass("investment switched off for a market makes it close-only");
+    }
+
+    private TestResult test_companyShare()
+    {
+        ServerMarket share = (ServerMarket) fixture.createMarket("inv_share",
+                new net.minecraft.world.item.ItemStack(net.kroia.banksystem.minecraft.item.BankSystemItems.STAMPED_SHARE.get()));
+        if (manager.isTradable(share)) return fail("a company share market is tradable");
+        int nr = account(100_000);
+        Result r = manager.placeMarketOrder(nr, share.getItemID(), scale, false, 1, null);
+        if (r != Result.NOT_ALLOWED) return fail("order on a company share: " + r);
+        return pass("company shares are never open for investments");
+    }
+
+    private TestResult test_marketClosed(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, null);
+        manager.placeMarketOrder(nr, item, 1000L * scale, true, 10, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position");
+        ServerMarket sm = (ServerMarket) market;
+        sm.setMaintenance(true);
+        try {
+            if (manager.placeMarketOrder(nr, item, -scale, true, 10, null) != Result.MARKET_CLOSED) return fail("order on a market in maintenance");
+            if (manager.placeLimitOrder(nr, item, scale, 9000, true, 10, null) != Result.MARKET_CLOSED) return fail("entry on a market in maintenance");
+            market.test_setCurrentMarketPrice(PRICE / 2);
+            manager.tick();
+            if (s.liquidating) return fail("liquidation started while the market is closed");
+        } finally {
+            sm.setMaintenance(false);
+        }
+        market.test_setCurrentMarketPrice(PRICE / 2);
+        manager.tick();
+        if (!s.liquidating) return fail("liquidation did not run after the reopening");
+        step(10);
+        return pass("a closed market rejects orders; triggers wait until it opens");
+    }
+
+    private TestResult test_marketSettingsSaveLoad()
+    {
+        ServerMarket sm = (ServerMarket) market;
+        var s = sm.getSettings();
+        try {
+            net.minecraft.nbt.CompoundTag defaults = new net.minecraft.nbt.CompoundTag();
+            sm.save(defaults);
+            if (defaults.contains("investmentAllowed") || defaults.contains("investmentLeverages") || defaults.contains("investmentMaxOpenInterest"))
+                return fail("defaults written into the market data");
+            s.investmentAllowed = false;
+            s.investmentLeverages = new int[]{1, 4};
+            s.investmentMaxOpenInterest = 500;
+            net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+            sm.save(tag);
+            // network codec round trip
+            var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), TestFixture.registryAccess());
+            net.kroia.stockmarket.stockmarket.market.MarketSettings.STREAM_CODEC.encode(buf, s);
+            var copy = net.kroia.stockmarket.stockmarket.market.MarketSettings.STREAM_CODEC.decode(buf);
+            if (!Boolean.FALSE.equals(copy.investmentAllowed) || !java.util.Arrays.equals(copy.investmentLeverages, new int[]{1, 4})
+                    || copy.investmentMaxOpenInterest != 500) return fail("codec lost the overrides");
+            clearOverrides(market);
+            sm.load(tag);
+            if (!Boolean.FALSE.equals(s(sm).investmentAllowed) || !java.util.Arrays.equals(s(sm).investmentLeverages, new int[]{1, 4})
+                    || s(sm).investmentMaxOpenInterest != 500) return fail("overrides not loaded");
+            sm.load(defaults);
+            if (s(sm).investmentAllowed != null || s(sm).investmentLeverages != null || s(sm).investmentMaxOpenInterest != -1)
+                return fail("missing keys did not load as the default");
+        } finally {
+            clearOverrides(market);
+        }
+        return pass("per-market overrides save and load; missing = use the default");
+    }
+
+    private static net.kroia.stockmarket.stockmarket.market.MarketSettings s(ServerMarket m) { return m.getSettings(); }
+
+    private TestResult test_settlementFeatureOff(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int a = account(100_000), b = account(50_000);
+        accounts.add(a);
+        accounts.add(b);
+        manager.transfer(a, TransferKind.MAIN_TO_ISOLATED, item, 30_000, null);
+        manager.placeMarketOrder(a, item, 2L * scale, true, 2, null);
+        step(2);
+        long profit = InvestmentMathTestHelper.unrealizedAt(state(a), market.getCurrentMarketPrice(), scale);
+        var affected = manager.getAffectedAccounts();
+        var rowA = affected.stream().filter(r -> r.accountNr() == a).findFirst().orElse(null);
+        var rowB = affected.stream().filter(r -> r.accountNr() == b).findFirst().orElse(null);
+        if (rowA == null || rowA.positions() != 1 || rowA.balance() != 100_000) return fail("affected row A " + rowA);
+        if (rowB == null || rowB.positions() != 0 || rowB.balance() != 50_000) return fail("affected row B " + rowB);
+        var global = InvestmentSettingsRequest.Global.of(backend.SERVER_SETTINGS.INVESTMENT);
+        try {
+            InvestmentSettingsRequest.apply(new InvestmentSettingsRequest.InputData(true, new InvestmentSettingsRequest.Global(false,
+                    global.leverageList(), global.marginCallPercent(), global.liquidationPercent(), global.maxOpenInterestFactor()), List.of()),
+                    manager, backend.SERVER_SETTINGS, mm());
+            if (manager.getAccount(a) != null || manager.getAccount(b) != null) return fail("accounts not settled");
+            if (bank(a) != BANK_MONEY + profit) return fail("bank A " + bank(a) + " expected " + (BANK_MONEY + profit));
+            if (bank(b) != BANK_MONEY) return fail("bank B " + bank(b));
+            if (closed(a).stream().noneMatch(c -> c.endedBy() == InvestmentHistory.Cause.SETTLEMENT)) return fail("no settlement row");
+            if (events(a).stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.WITHDRAW)) return fail("no payout entry");
+            if (rows(a).stream().noneMatch(r -> r.type() == LedgerType.INVESTMENT_TO_BANK)) return fail("no ledger row");
+            if (manager.transfer(a, TransferKind.BANK_TO_MAIN, null, 1000, null) != Result.DISABLED) return fail("deposit while off");
+        } finally {
+            backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(true);
+        }
+        return pass("switching off lists the affected accounts, closes everything and pays every account out with one entry");
+    }
+
+    private TestResult test_settlementCurrency(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long profit = InvestmentMathTestHelper.unrealizedAt(state(nr), market.getCurrentMarketPrice(), scale);
+        ItemID oldCurrency = currency();
+        // What ModSettingsRequest does on a currency change (the setting itself is left alone here)
+        mm().cancelAllPlayerOrders();
+        try {
+            manager.closeAllAccounts("currency change");
+            if (manager.getAccount(nr) != null) return fail("account not settled");
+            if (!currency().equals(oldCurrency) || bank(nr) != BANK_MONEY + profit) return fail("not paid in the old currency: " + bank(nr));
+            if (manager.isEnabled() || manager.snapshot(nr).enabled()) return fail("investments not blocked until the restart");
+            if (manager.transfer(nr, TransferKind.BANK_TO_MAIN, null, 1000, null) != Result.DISABLED) return fail("deposit before the restart");
+        } finally {
+            mm().test_resetCurrencyChangePending();
+        }
+        return pass("a currency change settles every account in the old currency and blocks investments until the restart");
+    }
+
+    private TestResult test_payoutFailed(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long profit = InvestmentMathTestHelper.unrealizedAt(state(nr), market.getCurrentMarketPrice(), scale);
+        var banks = backend.BANK_SYSTEM_API.getServerBankManager().getSync();
+        List<String> alerts = new java.util.ArrayList<>();
+        net.kroia.stockmarket.util.TradeAlerts.alertCapture = alerts::add;
+        banks.setAccountFrozen(nr, true, LedgerActor.system());
+        try {
+            if (manager.closeAccount(nr, "test")) return fail("payout into a locked bank account reported as done");
+            InvestmentAccount a = manager.getAccount(nr);
+            if (a == null || !a.payoutFailed || a.mainBalance != 100_000 + profit) return fail("money not kept: " + (a == null ? null : a.mainBalance));
+            if (a.hasOpenItems()) return fail("positions not closed");
+            if (!manager.getPayoutFailedAccounts().contains(nr) || !manager.snapshot(nr).payoutFailed()) return fail("not flagged");
+            if (alerts.stream().noneMatch(t -> t.contains("payout"))) return fail("no admin alert: " + alerts);
+        } finally {
+            banks.setAccountFrozen(nr, false, LedgerActor.system());
+            net.kroia.stockmarket.util.TradeAlerts.alertCapture = null;
+        }
+        if (!manager.closeAccount(nr, "test")) return fail("second payout failed");
+        if (bank(nr) != BANK_MONEY + profit) return fail("bank " + bank(nr));
+        if (manager.getPayoutFailedAccounts().contains(nr)) return fail("flag kept");
+        return pass("a failed payout keeps the money in the account and flags it for the admin");
+    }
+
+    private TestResult test_marketDeleted(List<Integer> accounts) throws Exception
+    {
+        ServerMarket m = extraMarket("inv_del");
+        ItemID id = m.getItemID();
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, id, 20_000, null);
+        manager.placeMarketOrder(nr, id, 2L * scale, true, 2, null);
+        step(m, 2);
+        InvestmentAccount.ItemState s = manager.getAccount(nr).items.get(id);
+        if (s == null || s.size <= 0) return fail("no position");
+        long profit = InvestmentMathTestHelper.unrealizedAt(s, m.getCurrentMarketPrice(), scale);
+        mm().deleteMarket(id);
+        InvestmentAccount a = manager.getAccount(nr);
+        if (a.items.containsKey(id)) return fail("position kept");
+        if (a.mainBalance != 100_000 + profit) return fail("main " + a.mainBalance + " expected " + (100_000 + profit));
+        if (closed(nr).stream().noneMatch(c -> c.item().equals(id) && c.endedBy() == InvestmentHistory.Cause.SETTLEMENT)) return fail("no settlement row");
+        return pass("a deleted market closes its positions at the last price; isolated money returns to the main balance");
+    }
+
+    private TestResult test_itemIdMerged(List<Integer> accounts) throws Exception
+    {
+        ServerMarket alias = extraMarket("inv_alias"), canon = extraMarket("inv_canon");
+        ItemID aid = alias.getItemID(), cid = canon.getItemID();
+        int a = account(100_000), b = account(100_000);
+        accounts.add(a);
+        accounts.add(b);
+        manager.placeMarketOrder(a, aid, 2L * scale, false, 2, null);
+        manager.placeMarketOrder(b, aid, 2L * scale, false, 1, null);
+        manager.placeMarketOrder(b, cid, scale, false, 1, null);
+        step(alias, 2);
+        step(canon, 2);
+        InvestmentAccount.ItemState sa = manager.getAccount(a).items.get(aid);
+        if (sa == null || sa.size != 2L * scale) return fail("alias position not opened");
+        long canonSizeB = manager.getAccount(b).items.get(cid).size;
+        alias.test_setDefaultVolumeProviderFunction(p -> 0f);
+        alias.test_clearOrderbook();
+        if (manager.placeTakeProfit(a, aid, scale, 11000, null) != Result.SUCCESS) return fail("take profit refused");
+        manager.onItemIDsMerged(java.util.Map.of(aid, cid));
+        InvestmentAccount.ItemState moved = manager.getAccount(a).items.get(cid);
+        if (manager.getAccount(a).items.containsKey(aid) || moved != sa) return fail("position did not follow the merge");
+        if (moved.size != 2L * scale || moved.leverage != 2 || moved.orders.size() != 1) return fail("moved state changed: " + moved.size);
+        canon.test_setDefaultVolumeProviderFunction(p -> 0f);
+        canon.test_clearOrderbook();
+        step(canon, 1);
+        if (moved.orders.get(0).book == null || !moved.orders.get(0).book.getItemID().equals(cid)) return fail("take profit not placed again on the canonical market");
+        InvestmentAccount bAcc = manager.getAccount(b);
+        if (bAcc.items.containsKey(aid) || bAcc.items.get(cid).size != canonSizeB) return fail("both held: alias not closed or canonical changed");
+        if (closed(b).stream().noneMatch(c -> c.item().equals(aid) && c.endedBy() == InvestmentHistory.Cause.SETTLEMENT)) return fail("no settlement row for the alias");
+        // SM-436: history pages filtered by item (b has fills on both items)
+        InvestmentHistory.Page all = manager.historyPage(b, InvestmentHistory.PageKind.FILLS, 0, 50, false, null).get(30, TimeUnit.SECONDS);
+        InvestmentHistory.Page only = manager.historyPage(b, InvestmentHistory.PageKind.FILLS, 0, 50, false, cid).get(30, TimeUnit.SECONDS);
+        if (only.fills().isEmpty() || only.fills().stream().anyMatch(f -> !f.item().equals(cid)) || only.total() != only.fills().size()
+                || all.total() <= only.total()) return fail("item filter: all " + all.total() + ", only " + only.total());
+        mm().consolidateMergedMarkets(java.util.Map.of(aid, cid));
+        if (manager.getAccount(a).items.get(cid) != sa) return fail("consolidation dropped the moved position");
+        return pass("an ItemID merge moves the position to the canonical market, or closes it when the account holds both");
+    }
+
+    private TestResult test_itemIdRemoved(List<Integer> accounts) throws Exception
+    {
+        ServerMarket m = extraMarket("inv_rm");
+        ItemID id = m.getItemID();
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, id, 2L * scale, false, 1, null);
+        step(m, 2);
+        if (manager.getAccount(nr).items.get(id) == null) return fail("no position");
+        StockMarketModBackend.onItemIDsRemoved(java.util.Set.of(id)).get(2, TimeUnit.MINUTES);
+        if (manager.getAccount(nr).items.containsKey(id)) return fail("position kept");
+        if (closed(nr).stream().noneMatch(c -> c.item().equals(id) && c.endedBy() == InvestmentHistory.Cause.SETTLEMENT)) return fail("no settlement row");
+        return pass("a removed ItemID closes its positions at the last price");
+    }
+
+    private TestResult test_virtualBank(List<Integer> accounts) throws Exception
+    {
+        List<String> alerts = new java.util.ArrayList<>();
+        net.kroia.stockmarket.util.TradeAlerts.alertCapture = alerts::add;
+        try {
+            resetMarket(true, PRICE);
+            long realizedBefore = manager.getRealizedProfit(item), shortfallBefore = manager.getShortfall(item);
+            long resultBefore = manager.getVirtualBankResult(item);
+            int nr = account(100_000);
+            accounts.add(nr);
+            manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, null);
+            manager.placeMarketOrder(nr, item, 1000L * scale, true, 10, null);
+            step(2);
+            market.test_setCurrentMarketPrice(PRICE / 2);
+            manager.tick();
+            step(10);
+            long realized = manager.getRealizedProfit(item) - realizedBefore, shortfall = manager.getShortfall(item) - shortfallBefore;
+            if (realized >= 0 || shortfall <= 0) return fail("expected a loss with shortfall: realized " + realized + " shortfall " + shortfall);
+            if (manager.getVirtualBankResult(item) - resultBefore != realized + shortfall) return fail("result is not realized + shortfall");
+            if (alerts.stream().noneMatch(t -> t.contains("exceeded the pool"))) return fail("no shortfall alert: " + alerts);
+            // Profit alert: threshold 1.00, a profitable close
+            backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.set(1f);
+            resetMarket(true, PRICE);
+            int p = account(100_000);
+            accounts.add(p);
+            manager.placeMarketOrder(p, item, 5L * scale, false, 1, null);
+            step(2);
+            market.test_setCurrentMarketPrice(PRICE * 2);
+            manager.closePosition(p, item, null);
+            step(3);
+            if (alerts.stream().noneMatch(t -> t.contains("Investment account " + p + " realized"))) return fail("no profit alert: " + alerts);
+            if (!manager.save() || !manager.test_reload()) return fail("save/load failed");
+            if (manager.getShortfall(item) - shortfallBefore != shortfall) return fail("shortfall lost on reload");
+        } finally {
+            net.kroia.stockmarket.util.TradeAlerts.alertCapture = null;
+            backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.set(profitThresholdBefore);
+        }
+        return pass("the virtual bank result is realized profit plus shortfall; shortfalls and fast profits alert the admins");
     }
 
     /** Small helpers over the pure math, so the tests read like the design. */

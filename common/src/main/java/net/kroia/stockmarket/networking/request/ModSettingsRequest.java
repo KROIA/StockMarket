@@ -423,6 +423,11 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         //   live by the master's InvestmentManager (requests and engine step). Slaves forward every investment
         //   request to the master and never read them — no propagation needed. Turning ENABLED off (or a currency
         //   change) closes every account above.
+        //   MAX_OPEN_INTEREST_FACTOR (SM-436) is read live by the master's InvestmentManager when an opening order is
+        //   placed; not restart-required, no propagation needed. The per-market overrides (investment allowed,
+        //   leverages, max open interest) live in the master's market data and are edited through
+        //   InvestmentSettingsRequest, which follows the same rules (master only, read live, not propagated; clients
+        //   learn the effective rules from InvestmentSnapshot.markets).
         StockMarketWebInterface.apply(BACKEND_INSTANCES);
         if (Boolean.TRUE.equals(settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get()) && StockMarketWebInterface.getRunningPort() == -1) {
             String msg = "saved, but the web interface could not start (see server log)";
@@ -482,6 +487,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
      *       ({@code WebMarketCategory.parseOrder}); null = default order</li>
      *   <li>{@code Investment.LEVERAGE_LIST}: whole numbers 1..100, sorted, no duplicates; empty = "1"</li>
      *   <li>{@code Investment.LIQUIDATION_LOSS_PERCENT} ∈ [10, 100]; {@code MARGIN_CALL_LOSS_PERCENT} ∈ [1, liquidation - 1]</li>
+     *   <li>{@code Investment.MAX_OPEN_INTEREST_FACTOR} &ge; 0 (0 = unlimited); null = default</li>
      * </ul>
      * Static and side-effect free apart from the settings object itself, so the
      * in-game test suite can verify the bounds without a running request.
@@ -572,6 +578,9 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         settings.INVESTMENT.LIQUIDATION_LOSS_PERCENT.set(liquidation);
         settings.INVESTMENT.MARGIN_CALL_LOSS_PERCENT.set(clampFloat(settings.INVESTMENT.MARGIN_CALL_LOSS_PERCENT.get(),
                 1f, liquidation - 1f, Math.min(settings.INVESTMENT.MARGIN_CALL_LOSS_PERCENT.getDefaultValue(), liquidation - 1f)));
+        Long oiFactor = settings.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.get(); // SM-436
+        settings.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(oiFactor == null ? settings.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.getDefaultValue()
+                : Math.max(0L, oiFactor));
     }
 
     /** Clamps a Float setting value into [min, max]; null, NaN and Infinite fall back to {@code fallback}. */

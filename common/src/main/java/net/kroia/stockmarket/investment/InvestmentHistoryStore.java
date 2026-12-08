@@ -154,10 +154,12 @@ final class InvestmentHistoryStore
      *
      * @param readUpTo the account's read mark when the request came (copied into the page)
      * @param unread   unread events at that moment
+     * @param filter   SM-436: only rows of this item; null = all
      */
     CompletableFuture<InvestmentHistory.Page> page(int accountNr, InvestmentHistory.PageKind kind, int offset, int limit,
-                                                   long readUpTo, int unread)
+                                                   long readUpTo, int unread, @org.jetbrains.annotations.Nullable ItemID filter)
     {
+        String where = filter == null ? " WHERE accountid = ?" : " WHERE accountid = ? AND itemid = ?";
         int off = Math.max(0, offset), max = Math.max(0, Math.min(limit, InvestmentHistory.MAX_PAGE));
         String table = switch (kind) { case CLOSED -> "InvestmentClosedPosition"; case FILLS -> "InvestmentFill"; case EVENTS -> "InvestmentEvent"; };
         String columns = switch (kind)
@@ -169,20 +171,23 @@ final class InvestmentHistoryStore
         InvestmentHistory.Page empty = new InvestmentHistory.Page(kind, 0, off, readUpTo, unread, List.of(), List.of(), List.of());
         return read(empty, c -> {
             int total;
-            try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM " + table + " WHERE accountid = ?"))
+            try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM " + table + where))
             {
                 ps.setInt(1, accountNr);
+                if (filter != null) ps.setInt(2, filter.getShort());
                 try (ResultSet rs = ps.executeQuery()) { total = rs.next() ? rs.getInt(1) : 0; }
             }
             List<ClosedPosition> closed = new ArrayList<>();
             List<Fill> fills = new ArrayList<>();
             List<Event> events = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement("SELECT " + columns + " FROM " + table
-                    + " WHERE accountid = ? ORDER BY id DESC LIMIT ? OFFSET ?"))
+                    + where + " ORDER BY id DESC LIMIT ? OFFSET ?"))
             {
-                ps.setInt(1, accountNr);
-                ps.setInt(2, max);
-                ps.setInt(3, off);
+                int p = 1;
+                ps.setInt(p++, accountNr);
+                if (filter != null) ps.setInt(p++, filter.getShort());
+                ps.setInt(p++, max);
+                ps.setInt(p, off);
                 try (ResultSet rs = ps.executeQuery())
                 {
                     while (rs.next())

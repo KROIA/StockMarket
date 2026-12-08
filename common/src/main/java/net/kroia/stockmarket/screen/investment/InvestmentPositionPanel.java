@@ -6,9 +6,10 @@ import net.kroia.modutilities.gui.elements.SortableListHeader;
 import net.kroia.modutilities.gui.elements.TabElement;
 import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
-import net.kroia.modutilities.gui.layout.LayoutVertical;
+import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.stockmarket.investment.InvestmentMath;
 import net.kroia.stockmarket.investment.InvestmentSnapshot;
+import net.kroia.stockmarket.networking.request.InvestmentHistoryRequest;
 import net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest.Action;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import org.jetbrains.annotations.Nullable;
@@ -26,6 +27,8 @@ import java.util.List;
 public class InvestmentPositionPanel extends StockMarketGuiElement
 {
     private static final int ROW = 11;
+    /** Fills page reloads at most this often while the Fills tab is open. */
+    private static final long FILLS_RELOAD_MS = 1000;
 
     /**
      * One row of the order lists.
@@ -38,6 +41,17 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
      * @param cancel   cancels the order
      */
     record OrderRow(String kind, long price, long amount, long third, String thirdText, Runnable cancel) {}
+
+    /**
+     * SM-441: one row of the Fills tab: an execution of an order of the shown item (SM-435 history).
+     *
+     * @param time     epoch milliseconds
+     * @param volume   signed raw volume (+ bought, - sold)
+     * @param price    raw price of the fill
+     * @param realized profit realized by the fill
+     * @param cause    translated cause (Player, Take profit ...)
+     */
+    public record FillRow(long time, long volume, long price, long realized, String cause) {}
 
     private final InvestmentTradeView view;
     private final TabElement tabs = new TabElement();
@@ -54,16 +68,21 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
     private final Label tpslTitle = InvestmentUi.label(InvestmentUi.tr("tpsl_title"));
     private final Label dragHint = InvestmentUi.label(InvestmentUi.tr("hint.drag_tags"));
     private final SortableListHeader<OrderRow> tpslHeader = new SortableListHeader<>();
-    private final VerticalListView tpslList = listView();
+    private final VerticalListView tpslList = InvestmentTable.listView();
 
     // Pending orders tab
     private final GuiElement pendingTab = new Tab();
     private final SortableListHeader<OrderRow> pendingHeader = new SortableListHeader<>();
-    private final VerticalListView pendingList = listView();
+    private final VerticalListView pendingList = InvestmentTable.listView();
 
-    // Fills tab
+    // Fills tab (SM-441: the fills of the shown item from the SM-435 history)
     private final GuiElement fillsTab = new Tab();
-    private final Label fillsLabel = InvestmentUi.label(InvestmentUi.tr("fills_placeholder"));
+    private final SortableListHeader<FillRow> fillsHeader = new SortableListHeader<>();
+    private final VerticalListView fillsList = InvestmentTable.listView();
+    private List<FillRow> fillRows = new ArrayList<>();
+    /** Item and account revision the fills were last loaded for; reloaded when either changes. */
+    private @Nullable String fillsKey;
+    private long fillsRequested;
 
     private @Nullable InvestmentSnapshot.Item shownItem;
     private List<OrderRow> tpslRows = new ArrayList<>(), pendingRows = new ArrayList<>();
@@ -115,8 +134,17 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         pendingTab.addChild(pendingHeader);
         pendingTab.addChild(pendingList);
 
-        fillsLabel.setTextColor(InvestmentUi.TEXT_DIM);
-        fillsTab.addChild(fillsLabel);
+        fillsHeader.setColumns(List.of(
+                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.time"), 1.2f, Alignment.LEFT, Comparator.comparingLong(FillRow::time)),
+                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.side"), 0.7f, Alignment.LEFT, Comparator.comparingLong(FillRow::volume)).tooltip(InvestmentUi.tr("tip.side")),
+                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.amount"), 1f, Alignment.RIGHT, Comparator.comparingLong(r -> Math.abs(r.volume()))).tooltip(InvestmentUi.tr("tip.amount")),
+                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.price"), 1f, Alignment.RIGHT, Comparator.comparingLong(FillRow::price)),
+                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.realized"), 1.2f, Alignment.RIGHT, Comparator.comparingLong(FillRow::realized)).tooltip(InvestmentUi.tr("tip.fill_realized")),
+                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.by"), 1.1f, Alignment.LEFT, Comparator.comparing(FillRow::cause))));
+        fillsHeader.setSort(0, false); // newest first
+        fillsHeader.setOnSortChanged(this::refillFills);
+        fillsTab.addChild(fillsHeader);
+        fillsTab.addChild(fillsList);
 
         tabs.setTextFontScale(InvestmentUi.FONT);
         tabs.addTab(InvestmentUi.tr("tab.position"), positionTab);
@@ -129,13 +157,6 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         tabs.addTab(InvestmentUi.tr("tab.fills"), fillsTab);
         tabs.setTitleElementHoverTooltipSupplier(k -> InvestmentUi.tr(k == 0 ? "tip.tab_position" : k == 1 ? "tip.tab_pending" : "tip.tab_fills"));
         addChild(tabs);
-    }
-
-    private static VerticalListView listView()
-    {
-        VerticalListView l = new VerticalListView();
-        l.setLayout(new LayoutVertical(0, 0, true, false));
-        return l;
     }
 
     // ── actions ──────────────────────────────────────────────────────────────
@@ -278,9 +299,60 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
 
     private void refillLists()
     {
-        tpslHeader.refill(tpslList, tpslRows, r -> new TableRow(tpslHeader, r));
-        pendingHeader.refill(pendingList, pendingRows, r -> new TableRow(pendingHeader, r));
+        InvestmentTable.refill(tpslHeader, tpslList, tpslRows, InvestmentPositionPanel::orderCells);
+        InvestmentTable.refill(pendingHeader, pendingList, pendingRows, InvestmentPositionPanel::orderCells);
     }
+
+    private static List<GuiElement> orderCells(OrderRow row)
+    {
+        Label kind = InvestmentUi.label(row.kind());
+        Label price = InvestmentTable.num(InvestmentUi.money(row.price()), 0, false);
+        Label amount = InvestmentTable.num(InvestmentUi.amount(row.amount()), 0, false);
+        Label third = InvestmentTable.num(row.thirdText(), row.third() < 0 ? -1 : 0, true);
+        Button cancel = InvestmentUi.tip(InvestmentUi.button("x", row.cancel()), "cancel");
+        return List.of(kind, price, amount, third, cancel);
+    }
+
+    // ── Fills tab (SM-441) ───────────────────────────────────────────────────
+
+    /** Loads the fills while the Fills tab is open and the item or the account changed. */
+    private void updateFills()
+    {
+        InvestmentSnapshot s = view.snapshot();
+        net.kroia.banksystem.util.ItemID id = view.itemID();
+        if (tabs.getSelectedTab() != 2 || s == null || id == null) return;
+        String key = view.accountNr() + "/" + id + "/" + s.revision();
+        long now = System.currentTimeMillis();
+        if (key.equals(fillsKey) || now - fillsRequested < FILLS_RELOAD_MS) return;
+        fillsKey = key;
+        fillsRequested = now;
+        int nr = view.accountNr();
+        // SM-436: the server filters the fills to this item; the newest MAX_PAGE of them are shown
+        BACKEND_INSTANCES.NETWORKING.INVESTMENT_HISTORY_REQUEST.sendRequestToServer(new InvestmentHistoryRequest.InputData(
+                        nr, InvestmentHistory.PageKind.FILLS, 0, InvestmentHistory.MAX_PAGE, false, id))
+                .thenAccept(page -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
+                    if (page == null || nr != view.accountNr() || !id.equals(view.itemID())) return;
+                    List<FillRow> rows = new ArrayList<>();
+                    for (InvestmentHistory.Fill f : page.fills())
+                        rows.add(new FillRow(f.time(), f.volume(), f.price(), f.realized(), InvestmentUi.cause(f.cause())));
+                    fillRows = rows;
+                    refillFills();
+                }));
+    }
+
+    private void refillFills()
+    {
+        InvestmentTable.refill(fillsHeader, fillsList, fillRows, r -> List.of(
+                InvestmentUi.label(InvestmentUi.time(r.time())),
+                InvestmentUi.label(InvestmentUi.tr(r.volume() >= 0 ? "side.buy" : "side.sell")),
+                InvestmentTable.num(InvestmentUi.amount(Math.abs(r.volume())), 0, false),
+                InvestmentTable.num(InvestmentUi.money(r.price()), 0, false),
+                InvestmentTable.num(r.realized() == 0 ? "--" : InvestmentUi.signedMoney(r.realized()), r.realized(), true),
+                InvestmentUi.label(r.cause())));
+    }
+
+    /** @return the fill rows of the shown item (GUI tests) */
+    public List<FillRow> getFillRows() { return fillRows; }
 
     /** @return the rows of the pending-orders list (GUI tests) */
     public List<OrderRow> getPendingRows() { return pendingRows; }
@@ -290,7 +362,10 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
     // ── layout ───────────────────────────────────────────────────────────────
 
     @Override
-    protected void render() {}
+    protected void render()
+    {
+        updateFills();
+    }
 
     @Override
     protected void layoutChanged()
@@ -309,12 +384,8 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         {
             int p = 3, w = getWidth() - 2 * p, h = getHeight();
             if (this == positionTab) layoutPosition(p, w, h);
-            else if (this == pendingTab)
-            {
-                pendingHeader.setBounds(p, p, w - 6, SortableListHeader.DEFAULT_HEIGHT);
-                pendingList.setBounds(p, pendingHeader.getBottom(), w, h - pendingHeader.getBottom() - p);
-            }
-            else fillsLabel.setBounds(p, p, w, ROW);
+            else if (this == pendingTab) InvestmentTable.place(pendingHeader, pendingList, p, p, w, h - 2 * p);
+            else InvestmentTable.place(fillsHeader, fillsList, p, p, w, h - 2 * p);
         }
     }
 
@@ -340,47 +411,10 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         int listX = p + 4 * colW + 12;
         int listW = p + w - listX;
         tpslTitle.setBounds(listX, p, listW, ROW);
-        tpslHeader.setBounds(listX, tpslTitle.getBottom(), listW - 6, SortableListHeader.DEFAULT_HEIGHT);
         int bottomH = ROW + 2;
-        tpslList.setBounds(listX, tpslHeader.getBottom(), listW, Math.max(0, h - tpslHeader.getBottom() - bottomH - 9 - p));
+        InvestmentTable.place(tpslHeader, tpslList, listX, tpslTitle.getBottom(), listW,
+                Math.max(0, h - tpslTitle.getBottom() - bottomH - 9 - p));
         addTpBtn.setBounds(listX, tpslList.getBottom() + 1, listW / 3, bottomH);
         dragHint.setBounds(listX, addTpBtn.getBottom(), listW, 9);
-    }
-
-    /** One list row; its cells follow the column geometry of the header. */
-    private static final class TableRow extends GuiElement
-    {
-        private final SortableListHeader<OrderRow> header;
-        private final List<GuiElement> cells = new ArrayList<>();
-
-        TableRow(SortableListHeader<OrderRow> header, OrderRow row)
-        {
-            this.header = header;
-            setHeight(ROW);
-            Label kind = InvestmentUi.label(row.kind());
-            Label price = InvestmentUi.value();
-            price.setText(InvestmentUi.money(row.price()));
-            Label amount = InvestmentUi.value();
-            amount.setText(InvestmentUi.amount(row.amount()));
-            Label third = InvestmentUi.value();
-            third.setText(row.thirdText());
-            if (row.third() < 0) third.setTextColor(InvestmentUi.TEXT_WARN);
-            Button cancel = InvestmentUi.tip(InvestmentUi.button("x", row.cancel()), "cancel");
-            for (GuiElement c : new GuiElement[]{kind, price, amount, third, cancel})
-            {
-                cells.add(c);
-                addChild(c);
-            }
-        }
-
-        @Override
-        protected void render() {}
-
-        @Override
-        protected void layoutChanged()
-        {
-            for (int k = 0; k < cells.size(); k++)
-                cells.get(k).setBounds(header.getColumnX(k), 0, header.getColumnWidth(k), getHeight());
-        }
     }
 }

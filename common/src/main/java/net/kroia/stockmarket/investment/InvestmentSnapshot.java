@@ -27,12 +27,50 @@ import java.util.List;
  * @param leverages          the allowed leverages
  * @param items              one entry per item with a position, balance or order
  * @param unreadEvents       SM-435: unread entries of the account's event list (the Events tab counter)
+ * @param markets            SM-436: the investment rules of every market (tradable or close-only, its leverages)
+ * @param payoutFailed       SM-436: a settlement payout failed; the money waits in the main balance for the admin
  */
 public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, long mainBalance, long paidIn,
                                  boolean locked, boolean bankLocked, long crossUnrealized, long crossRequired,
                                  long crossAvailable, double crossLossFraction, double marginCallFraction,
-                                 double liquidationFraction, List<Integer> leverages, List<Item> items, int unreadEvents)
+                                 double liquidationFraction, List<Integer> leverages, List<Item> items, int unreadEvents,
+                                 List<MarketRule> markets, boolean payoutFailed)
 {
+    /**
+     * SM-436: the investment rules of one market, as the server applies them.
+     *
+     * @param itemID    the market item
+     * @param tradable  new or larger positions may be opened; false = close-only (investments switched off for the
+     *                  market, no virtual order book, a company share or the currency): only reducing orders work
+     * @param leverages the leverages a new position on this market may use (the market's own list or the global one)
+     */
+    public record MarketRule(ItemID itemID, boolean tradable, List<Integer> leverages)
+    {
+        public static final StreamCodec<RegistryFriendlyByteBuf, MarketRule> STREAM_CODEC = StreamCodec.of(
+                (buf, r) -> {
+                    ItemID.STREAM_CODEC.encode(buf, r.itemID);
+                    buf.writeBoolean(r.tradable);
+                    buf.writeVarInt(r.leverages.size());
+                    for (int l : r.leverages) buf.writeVarInt(l);
+                },
+                buf -> {
+                    ItemID id = ItemID.STREAM_CODEC.decode(buf);
+                    boolean tradable = buf.readBoolean();
+                    int n = buf.readVarInt();
+                    List<Integer> leverages = new ArrayList<>(n);
+                    for (int k = 0; k < n; k++) leverages.add(buf.readVarInt());
+                    return new MarketRule(id, tradable, leverages);
+                });
+    }
+
+    /** @return the rule of a market, or null when the snapshot has none for it */
+    public @org.jetbrains.annotations.Nullable MarketRule market(ItemID itemID)
+    {
+        for (MarketRule r : markets)
+            if (r.itemID.equals(itemID)) return r;
+        return null;
+    }
+
     /**
      * One item of the account.
      *
@@ -133,6 +171,9 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                 buf.writeVarInt(s.items.size());
                 for (Item i : s.items) Item.STREAM_CODEC.encode(buf, i);
                 buf.writeVarInt(s.unreadEvents);
+                buf.writeVarInt(s.markets.size());
+                for (MarketRule r : s.markets) MarketRule.STREAM_CODEC.encode(buf, r);
+                buf.writeBoolean(s.payoutFailed);
             },
             buf -> {
                 int accountNr = buf.readVarInt();
@@ -148,7 +189,11 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                 int m = buf.readVarInt();
                 List<Item> items = new ArrayList<>(m);
                 for (int k = 0; k < m; k++) items.add(Item.STREAM_CODEC.decode(buf));
+                int unread = buf.readVarInt();
+                int r = buf.readVarInt();
+                List<MarketRule> markets = new ArrayList<>(r);
+                for (int k = 0; k < r; k++) markets.add(MarketRule.STREAM_CODEC.decode(buf));
                 return new InvestmentSnapshot(accountNr, revision, enabled, main, paidIn, locked, bankLocked, cu, cr, ca,
-                        cl, mc, lq, leverages, items, buf.readVarInt());
+                        cl, mc, lq, leverages, items, unread, markets, buf.readBoolean());
             });
 }
