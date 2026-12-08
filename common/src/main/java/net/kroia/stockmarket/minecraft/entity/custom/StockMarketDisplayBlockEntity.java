@@ -26,7 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
+public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity implements net.kroia.stockmarket.integration.computercraft.DisplayViewHost {
 
     // ── DisplayType enum ──
 
@@ -89,6 +89,21 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
      */
     private boolean autoScaleY = false;
 
+    /**
+     * SM-447: the player who placed the display; owner of the CC: Tweaked peripheral (null = every Lua call answers
+     * "no owner"). Saved as "Owner".
+     */
+    private @org.jetbrains.annotations.Nullable java.util.UUID owner = null;
+
+    /**
+     * SM-447: counts the views a script set. The client applies the stored view to its live chart when this changes
+     * (a view a player set is never re-applied by a block update). Saved as "viewRev".
+     */
+    private int viewRevision = 0;
+
+    private final net.kroia.stockmarket.integration.computercraft.DisplayViewLogic viewLogic =
+            new net.kroia.stockmarket.integration.computercraft.DisplayViewLogic(this);
+
     // ── Constructor ──
 
     public StockMarketDisplayBlockEntity(BlockPos pos, BlockState blockState) {
@@ -103,6 +118,56 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
     public CandlestickChart getChart() { return chart; }
     /** SM-420: @return true if this display's chart auto-scales its Y axis */
     public boolean isAutoScaleY() { return autoScaleY; }
+
+    /** SM-447: the Lua view control; always call it on {@link #getControllerEntity()} (a display's state lives there). */
+    public net.kroia.stockmarket.integration.computercraft.DisplayViewLogic getViewLogic() { return viewLogic; }
+
+    // ── SM-447: DisplayViewHost (CC: Tweaked view control) ──
+
+    @Override
+    public @org.jetbrains.annotations.Nullable java.util.UUID owner() { return owner; }
+
+    /** Set when the block is placed: the placing player, or null (a machine, /setblock). */
+    public void setOwner(@org.jetbrains.annotations.Nullable java.util.UUID owner) {
+        this.owner = owner;
+        setChanged();
+    }
+
+    @Override public @org.jetbrains.annotations.Nullable ItemID market() { return selectedItemID; }
+    @Override public @org.jetbrains.annotations.Nullable ItemID pair() { return secondItemID; }
+    @Override public boolean autoScale() { return autoScaleY; }
+    @Override public @org.jetbrains.annotations.Nullable CompoundTag view() { return pendingViewport == null ? null : pendingViewport.copy(); }
+
+    @Override
+    public void applyMarket(ItemID market, @org.jetbrains.annotations.Nullable ItemID pair) {
+        onServerThread(() -> setConfig(DisplayType.PRICE_CHART, market, pair));
+    }
+
+    @Override
+    public void applyAutoScale(boolean on) {
+        onServerThread(() -> {
+            autoScaleY = on;
+            if (pendingViewport != null) pendingViewport.putBoolean("autoScaleY", on);
+            viewRevision++; // the client chart re-reads the flag and the view
+            syncToClientPublic();
+        });
+    }
+
+    @Override
+    public void applyView(CompoundTag view) {
+        onServerThread(() -> {
+            view.putBoolean("autoScaleY", autoScaleY);
+            pendingViewport = view;
+            viewRevision++;
+            syncToClientPublic();
+        });
+    }
+
+    /** Peripheral calls may finish on another thread (slave answers); block entity state is only touched on the server thread. */
+    private void onServerThread(Runnable task) {
+        if (level == null || level.getServer() == null) return;
+        level.getServer().execute(task);
+    }
 
     /**
      * Convenience overload for Item/Money mode (no second item).
@@ -307,6 +372,8 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
             tag.put("viewport", pendingViewport);
         }
         if (autoScaleY) tag.putBoolean("autoScaleY", true); // SM-420
+        if (owner != null) NbtCompat.putUUID(tag, "Owner", owner); // SM-447
+        if (viewRevision != 0) tag.putInt("viewRev", viewRevision); // SM-447
     }
 
     @Override
@@ -331,15 +398,17 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
         pendingViewport = view != null && CandlestickChart.isUntouchedDefaultViewport(view) ? null : view;
         // SM-420: own key, missing = off; keep the view tag consistent with it
         autoScaleY = tag.contains("autoScaleY") && NbtCompat.getBoolean(tag, "autoScaleY");
+        owner = tag.contains("Owner") ? NbtCompat.getUUID(tag, "Owner") : null; // SM-447
+        viewRevision = tag.contains("viewRev") ? NbtCompat.getInt(tag, "viewRev") : 0; // SM-447
         // keep the view's entry in step with the field, but never add "off" or drop the key, so stored views load unchanged
         if (pendingViewport != null && (autoScaleY || pendingViewport.contains("autoScaleY")))
             pendingViewport.putBoolean("autoScaleY", autoScaleY);
     }
 
     //@Override // mc<=1.21.5
-    //protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) { DisplayType oldType = displayType; ItemID oldItemID = selectedItemID; ItemID oldSecondID = secondItemID; super.loadAdditional(tag, registries); afterLoad(oldType, oldItemID, oldSecondID); } // mc<=1.21.5
+    //protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) { DisplayType oldType = displayType; ItemID oldItemID = selectedItemID; ItemID oldSecondID = secondItemID; int oldViewRev = viewRevision; super.loadAdditional(tag, registries); afterLoad(oldType, oldItemID, oldSecondID, oldViewRev); } // mc<=1.21.5
     @Override // mc>=1.21.6
-    protected void loadAdditional(net.minecraft.world.level.storage.ValueInput input) { DisplayType oldType = displayType; ItemID oldItemID = selectedItemID; ItemID oldSecondID = secondItemID; super.loadAdditional(input); afterLoad(oldType, oldItemID, oldSecondID); } // mc>=1.21.6
+    protected void loadAdditional(net.minecraft.world.level.storage.ValueInput input) { DisplayType oldType = displayType; ItemID oldItemID = selectedItemID; ItemID oldSecondID = secondItemID; int oldViewRev = viewRevision; super.loadAdditional(input); afterLoad(oldType, oldItemID, oldSecondID, oldViewRev); } // mc>=1.21.6
 
     /**
      * Client-side controller refresh after the base class loaded the tag
@@ -349,8 +418,9 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
      * @param oldType     display type before the load
      * @param oldItemID   selected item before the load
      * @param oldSecondID second selected item before the load
+     * @param oldViewRev  SM-447: script view counter before the load
      */
-    private void afterLoad(DisplayType oldType, ItemID oldItemID, ItemID oldSecondID) {
+    private void afterLoad(DisplayType oldType, ItemID oldItemID, ItemID oldSecondID, int oldViewRev) {
         if (level != null && level.isClientSide() && isController()) {
             if (oldType != this.displayType || !itemIDEquals(oldItemID, this.selectedItemID) || !itemIDEquals(oldSecondID, this.secondItemID)) {
                 // Disconnect old chart before rebuilding
@@ -361,6 +431,11 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity {
             }
             if (gui != null) {
                 wireCallbacks(gui);
+            }
+            // SM-447: a script set the view (or the auto-scale): hand it to the live chart, which a block update leaves alone
+            if (oldViewRev != viewRevision && pendingViewport != null && chart instanceof DisplayCandlestickChart dcc) {
+                dcc.setAutoScaleY(autoScaleY);
+                dcc.setInitialViewport(pendingViewport);
             }
         }
     }
