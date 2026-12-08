@@ -249,8 +249,28 @@ public class StockMarketClientHooks {
                 }
             }
 
+            // Recipe 3: Market Interface block (SM-375)
+            // Pattern: 3x3 shaped recipe, same as data/stockmarket/recipe/market_interface_block.json
+            // I = minecraft:iron_nugget, E = minecraft:emerald, C = banksystem:circuit_board,
+            // M = banksystem:metal_case_block, T = banksystem:bank_transmitter_module
+            {
+                String[] pattern = {"IEI", "CMC", "ITI"};
+                Map<Character, String> keys = Map.of(
+                        'I', "minecraft:iron_nugget",
+                        'E', "minecraft:emerald",
+                        'C', "banksystem:circuit_board",
+                        'M', "banksystem:metal_case_block",
+                        'T', "banksystem:bank_transmitter_module"
+                );
+                Path outputPath = exportDir.resolve("recipe_market_interface_block.png");
+                if (RecipeImageExporter.exportShapedRecipe(pattern, keys, "stockmarket:market_interface_block", outputPath))
+                {
+                    successCount++;
+                }
+            }
+
             // Notify the player in chat
-            String message = "StockMarket: Exported " + successCount + "/2 recipe images to " + exportDir;
+            String message = "StockMarket: Exported " + successCount + "/3 recipe images to " + exportDir;
             //mc.gui.getChat().addMessage(Component.literal(message)); // mc<=1.21.11
             //mc.gui.getChat().addClientSystemMessage(Component.literal(message)); // mc>=26.1 mc<=26.1
             mc.gui.hud.getChat().addClientSystemMessage(Component.literal(message)); // mc>=26.2
