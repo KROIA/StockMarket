@@ -47,7 +47,7 @@ public class MarketInterfaceSlaveTestSuite extends TestSuite {
         boolean before = backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get();
         backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
         try {
-            MarketInterfaceHost host = () -> UUID.randomUUID(); // list() only needs an owner to exist
+            MarketInterfaceHost host = MarketInterfaceLogicTestSuite.hostOf(UUID.randomUUID(), new net.kroia.banksystem.integration.computercraft.settings.InterfaceSettings()); // list() only needs an owner to exist
             Object[] result = await(new MarketInterfaceLogic(host).list(), WAIT_MS);
             if (result.length != 1) return fail("list() refused: " + java.util.Arrays.toString(result));
             Map<Integer, Object> rows = (Map<Integer, Object>) result[0];
@@ -119,7 +119,7 @@ public class MarketInterfaceSlaveTestSuite extends TestSuite {
             TestResult r = assertNotNull("market created for " + item, market);
             if (!r.passed()) return r;
             created = true;
-            MarketInterfaceHost host = () -> UUID.randomUUID();
+            MarketInterfaceHost host = MarketInterfaceLogicTestSuite.hostOf(UUID.randomUUID(), new net.kroia.banksystem.integration.computercraft.settings.InterfaceSettings());
             MarketInterfaceLogic logic = new MarketInterfaceLogic(host);
 
             r = assertEquals("override accepted", Boolean.TRUE, await(market.setTradingOverrideAsync(false), WAIT_MS));

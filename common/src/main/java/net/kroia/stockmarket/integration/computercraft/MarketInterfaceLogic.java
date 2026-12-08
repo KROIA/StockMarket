@@ -8,6 +8,7 @@ import net.kroia.banksystem.integration.computercraft.LuaAccounts;
 import net.kroia.banksystem.integration.computercraft.LuaFailure;
 import net.kroia.banksystem.integration.computercraft.LuaItems;
 import net.kroia.banksystem.integration.computercraft.LuaResult;
+import net.kroia.banksystem.integration.computercraft.settings.InterfaceRight;
 import net.kroia.banksystem.minecraft.item.custom.money.MoneyItem;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemIDManager;
@@ -44,6 +45,9 @@ public final class MarketInterfaceLogic {
 
     public static final String ERR_NO_MASTER = "no connection to the master server";
 
+    /** The InterfaceSettings limit key for the largest order amount a script may place (0 or unset = no limit). */
+    public static final String LIMIT_MAX_ORDER_SIZE = "max_order_size";
+
     private final MarketInterfaceHost host;
 
     public MarketInterfaceLogic(MarketInterfaceHost host) {
@@ -57,7 +61,7 @@ public final class MarketInterfaceLogic {
     public CompletableFuture<Object[]> accounts() {
         return run(() -> {
             UUID owner = host.owner();
-            return LuaAccounts.list(owner).thenCombine(bankManager().getBankAccountsDataAsync(owner), (rows, data) -> {
+            return LuaAccounts.list(owner, host.settings()::isExposed).thenCombine(bankManager().getBankAccountsDataAsync(owner), (rows, data) -> {
                 Set<Integer> tradeable = new HashSet<>();
                 for (BankAccountData account : data)
                     if (canTrade(account, owner))
@@ -120,7 +124,9 @@ public final class MarketInterfaceLogic {
 
     /** orders(account) -> { {id, item, type = "buy"|"sell", amount, filled, price}, ... }: the open limit orders of the account */
     public CompletableFuture<Object[]> orders(int account) {
-        return run(() -> LuaAccounts.member(host.owner(), account).thenCompose(acc ->
+        return run(() -> {
+            host.settings().check(account, InterfaceRight.READ);
+            return LuaAccounts.member(host.owner(), account).thenCompose(acc ->
                 send(StockMarketModBackend.getServerInstances().NETWORKING.ACTIVE_ORDERS_REQUEST,
                         new ActiveOrdersRequest.InputData(null, account, null, 0, Long.MAX_VALUE))
                         .thenCombine(scale(), (out, scale) -> {
@@ -129,7 +135,8 @@ public final class MarketInterfaceLogic {
                                 if (ItemIDManager.isResolvableOnThisServer(order.getItemID()))
                                     rows.add(orderRow(order, scale));
                             return LuaResult.array(rows);
-                        })));
+                        }));
+        });
     }
 
     private static Map<String, Object> orderRow(Order order, int scale) {
@@ -165,16 +172,22 @@ public final class MarketInterfaceLogic {
         return run(() -> send(StockMarketModBackend.getServerInstances().NETWORKING.ACTIVE_ORDERS_REQUEST,
                 new ActiveOrdersRequest.InputData(null, -1, host.owner(), 0, Long.MAX_VALUE)).thenCompose(out -> {
             for (Order order : out.orders())
-                if (order.getOrderID() == orderID)
+                if (order.getOrderID() == orderID) {
+                    host.settings().check(order.getBankAccountNr(), InterfaceRight.TRADE);
                     return send(StockMarketModBackend.getServerInstances().NETWORKING.CANCEL_ORDER_REQUEST,
                             new CancelOrderRequest.InputData(order.getItemID(), order.getTime(), order.getType().ordinal(),
                                     order.getStartPrice(), order.getTargetVolume()));
+                }
             return CompletableFuture.<Boolean>failedFuture(new LuaFailure("no open order " + (long) orderID));
         }));
     }
 
     /** Places one order for the owner through the one shared order path; completes with the placed order or a {@link LuaFailure}. */
     private CompletableFuture<Order> place(int account, Object item, Order.Type type, double volume, double price) {
+        host.settings().check(account, InterfaceRight.TRADE);
+        long maxSize = host.settings().limit(LIMIT_MAX_ORDER_SIZE, 0);
+        if (maxSize > 0 && Math.abs(volume) > maxSize)
+            throw new LuaFailure("order too large for this block (max " + maxSize + ")");
         ItemID id = item(item);
         CreateOrderRequest.InputData input = new CreateOrderRequest.InputData(id, account, type, volume, price);
         CreateOrderRequest request = StockMarketModBackend.getServerInstances().NETWORKING.CREATE_ORDER_REQUEST;
