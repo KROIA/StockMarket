@@ -181,6 +181,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
         // pie
         pieBox = new Box(this::layoutPie);
+        pie.setSliceGap(0); // slices edge to edge
         pie.setHoverTooltipSupplier(this::pieTooltip);
         pieTotal.setTextColor(InvestmentUi.TEXT_DIM);
         pieNote.setTextColor(InvestmentUi.TEXT_DIM);
