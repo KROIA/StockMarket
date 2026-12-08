@@ -250,6 +250,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         chartTitle.setAlignment(Alignment.RIGHT);
         chart.setSpaceFitsValueAxisOnly(true); // BS-317: Space as in the candlestick chart
         chart.setAllowNegativeValues(true); // SM-441: losses are shown below the 0 line (needs the BS dev_2.4.0 chart option)
+        chart.setLiveView(true); // time axis: rescales while the data is shorter than the span, then scrolls with the clock
         chart.setTimescaleChangeListener(ms -> {
             windowMs = ms;
             recenter = true;

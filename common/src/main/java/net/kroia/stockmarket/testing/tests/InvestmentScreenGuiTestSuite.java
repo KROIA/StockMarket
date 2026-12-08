@@ -87,6 +87,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("switch_off_warning_confirm_pays_out", () -> settingsTest(c -> test_switchOff(c, true)));
         // SM-450: market statistics
         addTest("market_stats_checkboxes_toggle_lines", () -> settingsTest(this::test_statsToggles));
+        addTest("market_stats_opens_on_last_selected_market", () -> settingsTest(this::test_statsRemembersMarket));
         addTest("manage_screen_statistics_button_opens_stats", () -> settingsTest(this::test_manageButton));
     }
 
@@ -906,8 +907,11 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (screen == null) return fail("market statistics screen did not open");
         if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
         if (!Gui.waitUntil(() -> !screen.getMarketButtons().isEmpty(), OPEN_TICKS)) return fail("no markets listed");
-        Gui.onClient(() -> screen.select(id));
-        if (!Gui.waitUntil(() -> screen.getLines().size() == 5, DATA_TICKS)) return fail("the chart has no five lines");
+        // the first market's history may already be loaded: wait for the map the fixture market's answer publishes
+        Object[] before = new Object[1];
+        Gui.onClient(() -> { before[0] = screen.getLines(); screen.select(id); });
+        if (!Gui.waitUntil(() -> id.equals(screen.getSelected()) && screen.getLines() != before[0] && screen.getLines().size() == 5, DATA_TICKS))
+            return fail("the chart has no five lines of the fixture market");
         if (!screen.getChart().isAllowNegativeValues()) return fail("the chart does not allow negative values");
         var boxes = screen.getToggles();
         var group = screen.getOiGroup();
@@ -936,6 +940,36 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (!Gui.waitUntil(() -> !screen.getLines().get("long").visible, DATA_TICKS)) return fail("unchecking the long box did not hide the line");
         if (!screen.getLines().get("short").visible) return fail("the short line followed the long box");
         return pass("each check box shows or hides its own chart line");
+    }
+
+    private static net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen openStats() {
+        Gui.onClient(() -> net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.open(null));
+        var screen = Gui.waitForScreen(net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.class, OPEN_TICKS);
+        if (screen != null) Gui.waitUntil(() -> screen.getSelected() != null, OPEN_TICKS);
+        return screen;
+    }
+
+    /** A market is selected on opening: the remembered one, else the first of the list. */
+    private TestResult test_statsRemembersMarket(Ctx2 c) {
+        Gui.onClient(() -> net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.setLastSelected(null));
+        var screen = openStats();
+        if (screen == null) return fail("market statistics screen did not open");
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        if (screen.getMarketButtons().size() < 2) return skip("needs at least two markets");
+        ItemID first = screen.getMarketButtons().get(0).getMarketID();
+        ItemID second = screen.getMarketButtons().get(1).getMarketID();
+        if (!first.equals(screen.getSelected())) return fail("opened on " + screen.getSelected() + ", not the first market " + first);
+        Gui.onClient(() -> screen.select(second));
+        Gui.close();
+        var again = openStats();
+        if (again == null || !second.equals(again.getSelected()))
+            return fail("reopened on " + (again == null ? null : again.getSelected()) + ", not the last selected " + second);
+        Gui.close();
+        Gui.onClient(() -> net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.setLastSelected(ItemID.INVALID_ID));
+        var third = openStats();
+        if (third == null || !first.equals(third.getSelected()))
+            return fail("with an unknown remembered market it opened on " + (third == null ? null : third.getSelected()) + ", not the first " + first);
+        return pass("the stats screen opens on the last selected market, else on the first");
     }
 
     /** The Market statistics button of the manage screen opens the stats screen. */

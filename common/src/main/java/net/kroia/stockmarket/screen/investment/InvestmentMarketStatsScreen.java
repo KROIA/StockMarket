@@ -79,13 +79,15 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
     private final Label oiGroupTitle = InvestmentUi.label(InvestmentUi.tr("stats.group.oi"));
     private final CheckBox[] toggles = new CheckBox[LINE_KEYS.length];
     /** The chart lines of the last answer by line key, for the check boxes. */
-    private final Map<String, BalanceHistoryChart.LineSeries> lines = new LinkedHashMap<>();
+    private volatile Map<String, BalanceHistoryChart.LineSeries> lines = new LinkedHashMap<>();
     private final BalanceHistoryChart chart = new BalanceHistoryChart();
     private final Label chartHint = InvestmentUi.label("");
     private final Label statusLabel = new Label("");
     private final Button reloadButton = new Button(InvestmentUi.tr("settings.reload"), this::reload);
 
     private @Nullable ItemID selected;
+    /** The market selected last in this running client; not saved. The next screen opens on it. */
+    private static @Nullable ItemID lastSelected;
     /** Chart window in milliseconds, -1 = all history. */
     private long windowMs = -1;
     private boolean recenter = true;
@@ -109,6 +111,7 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         icon.setShowTooltip(true);
         chart.setSpaceFitsValueAxisOnly(true);
         chart.setAllowNegativeValues(true); // the net flow and the bank result go below 0
+        chart.setLiveView(true);
         chart.setTimescaleChangeListener(ms -> {
             windowMs = ms;
             recenter = true;
@@ -174,6 +177,9 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             sorted.sort((a, b) -> StockMarketGuiElement.MARKET_TYPE_COMPARATOR.compare(a.override().itemID(), b.override().itemID()));
             for (MarketRow r : sorted) rows.put(r.override().itemID(), r);
             if (selected != null && !rows.containsKey(selected)) selected = null;
+            // first load: the market chosen last in this game, else the first one of the list
+            if (selected == null && !rows.isEmpty())
+                selected = lastSelected != null && rows.containsKey(lastSelected) ? lastSelected : rows.keySet().iterator().next();
             buttons.clear();
             for (ItemID id : rows.keySet()) buttons.add(new MarketButton(id));
             applyFilter();
@@ -224,6 +230,7 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         if (id != null && !rows.containsKey(id)) id = null;
         if (!java.util.Objects.equals(id, selected)) recenter = true;
         selected = id;
+        if (id != null) lastSelected = id;
         for (MarketButton b : buttons) b.setSelected(b.getMarketID().equals(id));
         showSelected();
         if (id == null)
@@ -274,15 +281,17 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         List<Point> sht = carried(series.get(InvestmentManager.SERIES_OI_SHORT), now);
         List<Point> flow = carried(series.get(InvestmentManager.SERIES_NET_FLOW), now);
         List<Point> bank = carried(series.get(InvestmentManager.SERIES_BANK_RESULT), now);
-        lines.clear();
-        lines.put("long", line(0, lng, scale));
-        lines.put("short", line(1, sht, scale));
-        lines.put("combined", line(2, combine(lng, sht), scale));
-        lines.put("flow", line(3, flow, scale));
-        lines.put("bank", line(4, bank, scale));
+        // built completely first and published in one assignment: other threads (GUI tests) never see a half-filled map
+        Map<String, BalanceHistoryChart.LineSeries> map = new LinkedHashMap<>();
+        map.put("long", line(0, lng, scale));
+        map.put("short", line(1, sht, scale));
+        map.put("combined", line(2, combine(lng, sht), scale));
+        map.put("flow", line(3, flow, scale));
+        map.put("bank", line(4, bank, scale));
+        lines = map;
         chart.clearSeries();
-        for (int i = LINE_KEYS.length - 1; i >= 0; i--) chart.addSeries(lines.get(LINE_KEYS[i]));
-        chart.setPinnedSeries(lines.get("combined"));
+        for (int i = LINE_KEYS.length - 1; i >= 0; i--) chart.addSeries(map.get(LINE_KEYS[i]));
+        chart.setPinnedSeries(map.get("combined"));
         applyVisibility();
         boolean any = false;
         for (List<Point> l : series.values()) any |= !l.isEmpty();
@@ -418,6 +427,8 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
 
     // ── GUI tests ────────────────────────────────────────────────────────────
 
+    /** Sets the market the next screen opens on (GUI tests). */
+    public static void setLastSelected(@Nullable ItemID id) { lastSelected = id; }
     /** @return the market the screen shows, or null */
     public @Nullable ItemID getSelected() { return selected; }
     /** @return the grid icons (GUI tests) */
