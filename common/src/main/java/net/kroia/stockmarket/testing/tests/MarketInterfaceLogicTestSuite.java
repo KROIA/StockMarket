@@ -3,6 +3,8 @@ package net.kroia.stockmarket.testing.tests;
 import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
 import net.kroia.banksystem.banking.BankPermission;
 import net.kroia.banksystem.banking.User;
+import net.kroia.banksystem.integration.computercraft.settings.InterfaceRight;
+import net.kroia.banksystem.integration.computercraft.settings.InterfaceSettings;
 import net.kroia.banksystem.minecraft.item.BankSystemItems;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.StockMarketModBackend;
@@ -56,6 +58,10 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         addTest("list_open_follows_trading_state", () -> guard(this::listOpen));
         addTest("list_rows_and_item_by_number", () -> guard(this::rowsAndNumbers));
         addTest("orders_and_cancel", () -> guard(this::ordersAndCancel));
+        addTest("new_block_exposes_nothing", () -> guard(this::exposesNothing));
+        addTest("rights_gate_each_call", () -> guard(this::rightsGate));
+        addTest("max_order_size_refuses_larger_order", () -> guard(this::maxOrderSize));
+        addTest("settings_survive_save_load", this::settingsRoundTrip);
     }
 
     @Override
@@ -97,9 +103,24 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         }
     }
 
-    private static MarketInterfaceLogic logicOf(UUID owner) {
-        MarketInterfaceHost host = () -> owner;
-        return new MarketInterfaceLogic(host);
+    /** A host with the given owner and settings; the settings object stays editable by the test while the logic uses it. */
+    public static MarketInterfaceHost hostOf(UUID owner, InterfaceSettings settings) {
+        return new MarketInterfaceHost() {
+            @Override public UUID owner() { return owner; }
+            @Override public InterfaceSettings settings() { return settings; }
+        };
+    }
+
+    /** A logic whose settings expose every account with the TRADE right, so tests of other behaviour need not set rights. */
+    private MarketInterfaceLogic logicOf(UUID owner) {
+        return new MarketInterfaceLogic(hostOf(owner, tradeAll));
+    }
+
+    /** Exposes every account the tests create (the numbers are not known before setup). */
+    private final InterfaceSettings tradeAll = new InterfaceSettings();
+
+    private void expose(InterfaceSettings settings, int account, InterfaceRight... rights) {
+        settings.set(account, java.util.List.of(rights));
     }
 
     private static Object[] await(CompletableFuture<Object[]> future) throws Exception {
@@ -135,6 +156,8 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         IServerBankAccount full = fixture.createBankAccount("full");
         IServerBankAccount depositOnly = fixture.createBankAccount("deposit");
         IServerBankAccount stranger = fixture.createBankAccount("stranger");
+        for (IServerBankAccount a : new IServerBankAccount[]{full, depositOnly, stranger})
+            expose(tradeAll, a.getAccountNumber(), InterfaceRight.TRADE);
         full.addUser(new User(owner, "MiOwner"), BankPermission.getAllPermissions());
         depositOnly.addUser(new User(owner, "MiOwner"), BankPermission.DEPOSIT.getValue());
         Object[] r = await(logicOf(owner).accounts());
@@ -245,6 +268,7 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         account.addUser(new User(owner, "MiOwner"), BankPermission.getAllPermissions());
         account.createBank(itemID, 0);
         account.createBank(moneyID, 10000000);
+        expose(tradeAll, account.getAccountNumber(), InterfaceRight.TRADE);
         // a limit buy far below the price of 100 rests in the book
         CreateOrderRequest.OutputData placed = backend.NETWORKING.CREATE_ORDER_REQUEST.placeOrder(
                 new CreateOrderRequest.InputData(itemID, account.getAccountNumber(), Order.Type.LIMIT, 2.0, 10.0), owner, "").get(10, TimeUnit.SECONDS);
@@ -271,5 +295,105 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
             return fail("cancel did not return true");
         Map<Integer, Object> after = (Map<Integer, Object>) await(logic.orders(account.getAccountNumber()))[0];
         return after.isEmpty() ? pass("order listed with real values, then cancelled") : fail("order still open");
+    }
+
+    /** A trading account of {@code owner} with money, so limit orders far below the price of 100 are accepted. */
+    private IServerBankAccount tradingAccount(UUID owner, String name) {
+        IServerBankAccount account = fixture.createBankAccount(name);
+        account.addUser(new User(owner, "MiOwner"), BankPermission.getAllPermissions());
+        account.createBank(itemID, 0);
+        account.createBank(moneyID, 10000000);
+        return account;
+    }
+
+    private static boolean isRefusal(Object[] r, String text) {
+        return isError(r, text);
+    }
+
+    /** A new block's settings expose no account: accounts() is empty, every account call is refused as not exposed. */
+    private TestResult exposesNothing() throws Exception {
+        UUID owner = fixture.createUser("none");
+        IServerBankAccount account = tradingAccount(owner, "hidden");
+        int nr = account.getAccountNumber();
+        MarketInterfaceLogic logic = new MarketInterfaceLogic(hostOf(owner, new InterfaceSettings()));
+        Object[] list = await(logic.accounts());
+        if (list.length != 1 || !(list[0] instanceof Map<?, ?> t) || !t.isEmpty())
+            return fail("accounts() answered " + java.util.Arrays.deepToString(list));
+        String text = InterfaceSettings.notExposedText(nr);
+        if (!isRefusal(await(logic.orders(nr)), text)) return fail("orders on a hidden account");
+        if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 1)), text)) return fail("buy on a hidden account");
+        if (!isRefusal(await(logic.sell(nr, (double) itemID.getShort(), 1)), text)) return fail("sell on a hidden account");
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), 1, 10)), text)) return fail("limit on a hidden account");
+        Object[] open = await(logic.list());
+        return open.length == 1 && open[0] instanceof Map<?, ?> m && !m.isEmpty()
+                ? pass("a new block exposes no account, market-only list() still works") : fail("list() needs no account");
+    }
+
+    /** READ-only: reads work, placing and cancelling are refused; with TRADE both work. */
+    private TestResult rightsGate() throws Exception {
+        UUID owner = fixture.createUser("gate");
+        IServerBankAccount account = tradingAccount(owner, "gate");
+        int nr = account.getAccountNumber();
+        InterfaceSettings settings = new InterfaceSettings();
+        MarketInterfaceLogic logic = new MarketInterfaceLogic(hostOf(owner, settings));
+        expose(settings, nr, InterfaceRight.READ);
+        Object[] listed = await(logic.accounts());
+        if (listed.length != 1 || !(listed[0] instanceof Map<?, ?> t) || t.size() != 1)
+            return fail("read-only accounts() answered " + java.util.Arrays.deepToString(listed));
+        Object[] orders = await(logic.orders(nr));
+        if (orders.length != 1 || !(orders[0] instanceof Map<?, ?>))
+            return fail("read-only orders() answered " + java.util.Arrays.deepToString(orders));
+        String text = InterfaceSettings.notAllowedText(InterfaceRight.TRADE, nr);
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), 1, 10)), text)) return fail("limit without TRADE");
+        if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 1)), text)) return fail("buy without TRADE");
+        if (!isRefusal(await(logic.sell(nr, (double) itemID.getShort(), 1)), text)) return fail("sell without TRADE");
+
+        // an order placed with TRADE cannot be cancelled once the right is taken away again
+        expose(settings, nr, InterfaceRight.TRADE);
+        Object[] placed = await(logic.limit(nr, (double) itemID.getShort(), 1, 10));
+        if (placed.length != 1 || !(placed[0] instanceof Double id))
+            return fail("limit with TRADE answered " + java.util.Arrays.deepToString(placed));
+        market.update();
+        expose(settings, nr, InterfaceRight.READ);
+        if (!isRefusal(await(logic.cancel(id.longValue())), text)) return fail("cancel without TRADE");
+        expose(settings, nr, InterfaceRight.TRADE);
+        Object[] cancelled = await(logic.cancel(id.longValue()));
+        return cancelled.length == 1 && Boolean.TRUE.equals(cancelled[0])
+                ? pass("READ-only reads, TRADE places and cancels") : fail("cancel with TRADE answered " + java.util.Arrays.deepToString(cancelled));
+    }
+
+    /** max_order_size refuses a larger order with a clear text; 0 (or unset) means no limit. */
+    private TestResult maxOrderSize() throws Exception {
+        UUID owner = fixture.createUser("size");
+        IServerBankAccount account = tradingAccount(owner, "size");
+        int nr = account.getAccountNumber();
+        InterfaceSettings settings = new InterfaceSettings();
+        expose(settings, nr, InterfaceRight.TRADE);
+        MarketInterfaceLogic logic = new MarketInterfaceLogic(hostOf(owner, settings));
+        settings.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 5);
+        String text = "order too large for this block (max 5)";
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), 6, 10)), text)) return fail("amount 6 over max 5 not refused");
+        if (!isRefusal(await(logic.limit(nr, (double) itemID.getShort(), -6, 10)), text)) return fail("sell amount -6 over max 5 not refused");
+        if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 6)), text)) return fail("market buy 6 over max 5 not refused");
+        Object[] ok = await(logic.limit(nr, (double) itemID.getShort(), 5, 10));
+        if (ok.length != 1 || !(ok[0] instanceof Double)) return fail("amount 5 at the limit refused: " + java.util.Arrays.deepToString(ok));
+        settings.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 0);
+        Object[] unlimited = await(logic.limit(nr, (double) itemID.getShort(), 6, 10));
+        return unlimited.length == 1 && unlimited[0] instanceof Double
+                ? pass("larger orders refused, 0 = no limit") : fail("limit 0 refused: " + java.util.Arrays.deepToString(unlimited));
+    }
+
+    /** The settings a block entity stores (rights and the max order size) survive the NBT round trip. */
+    private TestResult settingsRoundTrip() {
+        InterfaceSettings settings = new InterfaceSettings();
+        settings.set(11, java.util.List.of(InterfaceRight.TRADE));
+        settings.set(12, java.util.List.of(InterfaceRight.READ));
+        settings.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 250);
+        InterfaceSettings loaded = InterfaceSettings.load(settings.save());
+        if (!loaded.allows(11, InterfaceRight.TRADE)) return fail("TRADE lost");
+        if (!loaded.isExposed(12) || loaded.allows(12, InterfaceRight.TRADE)) return fail("read-only account changed");
+        if (loaded.isExposed(13)) return fail("hidden account appeared");
+        if (loaded.limit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 0) != 250) return fail("max order size lost");
+        return pass("NBT round trip keeps rights and the max order size");
     }
 }
