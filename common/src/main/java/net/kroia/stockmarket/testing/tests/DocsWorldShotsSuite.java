@@ -606,10 +606,19 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             Gui.sendCommand("fill 46 -60 -3 58 -52 3 air");
             Gui.sendCommand("setblock 50 -60 0 stockmarket:market_interface_block");
             Gui.sendCommand("data modify block 50 -60 0 Owner set from entity @s UUID");
-            for (int y = 0; y < 2; y++)
-                for (int x = 0; x < 3; x++)
-                    Gui.sendCommand("setblock " + (51 + x) + " " + (-59 + y) + " 0 computercraft:monitor_advanced[facing=south,orientation=north]"
-                            + "{XIndex:" + x + ",YIndex:" + y + ",Width:3,Height:2}");
+            // All six monitors in ONE server task: a monitor checks the corners of its rectangle on its first tick and
+            // resets to 1x1 when one is missing, which happens when the setblock commands run on different ticks.
+            // yIndex counts upwards from the bottom row, xIndex to the right of the front (east for facing south).
+            Boolean placed = await(server.submit(() -> {
+                var commands = server.getCommands();
+                var source = server.createCommandSourceStack().withSuppressedOutput();
+                for (int y = 0; y < 2; y++)
+                    for (int x = 0; x < 3; x++)
+                        commands.performPrefixedCommand(source, "setblock " + (51 + x) + " " + (-59 + y) + " 0 computercraft:monitor_advanced[facing=south,orientation=north]"
+                                + "{XIndex:" + x + ",YIndex:" + y + ",Width:3,Height:2}");
+                return true;
+            }), WAIT_MS);
+            if (!Boolean.TRUE.equals(placed)) return fail("the monitors were not placed");
             Gui.sendCommand("setblock 51 -60 0 computercraft:computer_advanced[facing=south]{ComputerId:1,On:1b}");
             Gui.waitTicks(300); // the computer boots, the ticker lists the markets on the monitor
             // the whole station (x 50..54, y -60..-57) from 8 blocks with a margin; a narrow view keeps it large
