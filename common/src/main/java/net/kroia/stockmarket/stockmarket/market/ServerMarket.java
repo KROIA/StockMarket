@@ -356,7 +356,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     {
         if(order.isFilled())
             return false;
-        if(settings.maintenance && order.isPlayerOrder())
+        if(settings.maintenance && (order.isPlayerOrder() || order.isInvestmentOrder()))
             return false;
         // Outside trading hours (or closed by override) no new orders of any kind are accepted.
         if(!tradingOpen)
@@ -422,7 +422,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
      */
     public int cancelOrdersOfBankAccount(int bankAccountNr)
     {
-        return cancelPlayerOrders(true, order -> order.getBankAccountNr() == bankAccountNr);
+        return cancelPlayerOrders(true, order -> !order.isInvestmentOrder() && order.getBankAccountNr() == bankAccountNr);
     }
 
     /**
@@ -430,6 +430,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
      * still buffered for matching, through {@link #onOrderCanceled(Order)} (unlock, CLOSE ledger row,
      * order record). Works whatever the maintenance state. Used by maintenance and market deletion.
      * Bot orders and inter-market legs are left alone (see {@link #cancelOrdersOfBankAccount(int)}).
+     * SM-432: investment orders are cancelled too, without any bank refund (they hold no reservation).
      *
      * @return the number of cancelled orders
      */
@@ -466,7 +467,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         {
             for (Order order : getLimitOrders()) // copy, safe to remove while iterating
             {
-                if (order.isBotOrder() || !filter.test(order)) continue;
+                if ((order.isBotOrder() && !order.isInvestmentOrder()) || !filter.test(order)) continue;
                 orderbook.removeOrder(order);
                 onOrderCanceled(order);
                 count++;
@@ -477,7 +478,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         {
             List<Order> matches = new ArrayList<>();
             for (Order order : buffer)
-                if (order.isPlayerOrder() && order.getType() != Order.Type.INTER_MARKET && filter.test(order))
+                if ((order.isPlayerOrder() || order.isInvestmentOrder()) && order.getType() != Order.Type.INTER_MARKET && filter.test(order))
                     matches.add(order);
             for (Order order : matches)
             {
@@ -487,6 +488,62 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
             }
         }
         return count;
+    }
+
+    /** SM-432: result of {@link #placeInvestmentOrder(Order, UUID, boolean)}. */
+    public enum InvestmentPlacement { PLACED, MARKET_CLOSED, ORDER_TOO_LARGE, TRADING_TOO_FAST, REJECTED }
+
+    /**
+     * SM-432: places an investment order with the same limits as a player order: market must be open,
+     * volume at most {@code maxOrderVolume}, and the owner's global trade cooldown must have elapsed.
+     * The order is buffered like any other and matched in the next {@link #update()}.
+     *
+     * @param order  an investment order ({@link Order#isInvestmentOrder()})
+     * @param owner  the player the investment account belongs to; his trade cooldown is checked and, when
+     *               the order is accepted, restarted. May be null (no cooldown).
+     * @param exempt true for orders the engine places itself (liquidation, stop loss): no volume limit and
+     *               no cooldown. The market must still be open.
+     * @return what happened; only {@link InvestmentPlacement#PLACED} means the order is in the market
+     */
+    public InvestmentPlacement placeInvestmentOrder(Order order, @Nullable UUID owner, boolean exempt)
+    {
+        if (!order.isInvestmentOrder())
+            return InvestmentPlacement.REJECTED;
+        if (getTradingState() != MarketSettings.TradingState.OPEN)
+            return InvestmentPlacement.MARKET_CLOSED;
+        ServerMarketManager manager = BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager();
+        if (!exempt)
+        {
+            long maxOrderVolume = settings.maxOrderVolume;
+            if (maxOrderVolume > 0 && Math.abs(order.getTargetVolume()) > maxOrderVolume * BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR)
+                return InvestmentPlacement.ORDER_TOO_LARGE;
+            if (owner != null && manager.getTradeCooldownRemainingMs(owner) > 0)
+                return InvestmentPlacement.TRADING_TOO_FAST;
+        }
+        if (!putOrder(order))
+            return InvestmentPlacement.REJECTED;
+        if (!exempt && owner != null)
+            manager.markPlayerOrderAccepted(owner);
+        return InvestmentPlacement.PLACED;
+    }
+
+    /**
+     * SM-432: sets the receiver of the investment fill reports of this market (the investment manager).
+     *
+     * @param listener the listener, or null for none
+     */
+    public void setInvestmentFillListener(@Nullable net.kroia.stockmarket.stockmarket.market.core.IInvestmentFillListener listener)
+    {
+        matchingEngine.setInvestmentFillListener(listener);
+    }
+
+    /**
+     * SM-432: reports a fill of a resting investment order that happened outside the engine's own loop
+     * (the inter-market depth walk). Delivered with the next matching update.
+     */
+    public void reportInvestmentFill(Order order, long filledVolume, long money)
+    {
+        matchingEngine.reportInvestmentFill(order, filledVolume, money);
     }
 
     public PriorityQueue<Order> getIncomingBuyMarketOrders()
