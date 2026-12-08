@@ -111,7 +111,9 @@ public class MarketInterfaceSlaveTestSuite extends TestSuite {
         boolean created = false;
         try {
             List<ItemID> markets = await(backend.MARKET_MANAGER.getAsync().getAvailableMarketIDsAsync(), WAIT_MS);
-            item = FixtureHooksTestSuite.itemWithoutMarket(markets);
+            // blacklisted items (e.g. command blocks) can't get a market: the master refuses createMarket
+            item = FixtureHooksTestSuite.itemWithoutMarket(markets, id -> Boolean.TRUE.equals(
+                    await(backend.BANK_SYSTEM_API.getServerBankManager().getAsync().isItemIDBlacklistedAsync(id), WAIT_MS)));
             if (item == null) return skip("every registered vanilla item already has a market");
             IAsyncMarket market = await(backend.MARKET_MANAGER.getAsync().createMarketAsync(item), WAIT_MS);
             TestResult r = assertNotNull("market created for " + item, market);
