@@ -64,6 +64,8 @@ public class CreateMarketTab extends StockMarketGuiElement {
     private final List<MarketPresetCategory> visibleCategories = new ArrayList<>();
     // SM-410: search above the category list; hides categories without a matching item
     private final TextBox categorySearchField;
+    // SM-410: "Search" caption left of the category search field
+    private final Label categorySearchLabel;
     // Search box for filtering items within a category
     private final TextBox searchField;
     private final Label searchLabel;
@@ -108,6 +110,8 @@ public class CreateMarketTab extends StockMarketGuiElement {
         categoryListView.setLayout(catLayout);
 
         // SM-410: category search (tooltip explains it; empty = all categories)
+        categorySearchLabel = new Label(Texts.SEARCH.getString());
+        categorySearchLabel.setAlignment(Label.Alignment.LEFT);
         categorySearchField = new TextBox();
         categorySearchField.setHoverTooltipSupplier(() -> Texts.CATEGORY_SEARCH_TOOLTIP.getString());
         categorySearchField.setOnTextChanged(s -> buildCategoryButtons());
@@ -155,6 +159,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         clearButton = new Button(Texts.CLEAR_SELECTION.getString(), this::onClearSelectionClicked);
 
         // Add children
+        addChild(categorySearchLabel);
         addChild(categorySearchField);
         addChild(categoryListView);
         addChild(searchLabel);
@@ -228,7 +233,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
     }
 
     /** SM-410: true if the preset's display name or item ID contains the (lower-case) text. */
-    private static boolean presetMatches(MarketPreset preset, String text) {
+    static boolean presetMatches(MarketPreset preset, String text) {
         if (text.isEmpty()) return true;
         ItemStack stack = preset.toItemStack();
         return preset.getItemId().toLowerCase().contains(text)
@@ -642,7 +647,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
         int eh = defaultElementHeight;
 
         // 3-column layout: [categories | search+items | selected]
-        int catWidth = width / 6;
+        // SM-410: the left column also holds the category search row (label + field), so keep it wide enough
+        int catSearchLabelWidth = categorySearchLabel.getTextWidth(categorySearchLabel.getText()) + 2 * categorySearchLabel.getPadding();
+        int catWidth = Math.max(width / 6, catSearchLabelWidth + spacing + 50);
         int rightWidth = width / 4;
         int midWidth = width - catWidth - rightWidth - 2 * spacing;
 
@@ -650,7 +657,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
         int rightX = midX + midWidth + spacing;
 
         // Left column: category list (full height)
-        categorySearchField.setBounds(padding, padding, catWidth, 15);
+        categorySearchLabel.setBounds(padding, padding, catSearchLabelWidth, 15);
+        categorySearchField.setBounds(categorySearchLabel.getRight() + spacing, padding,
+                catWidth - catSearchLabelWidth - spacing, 15);
         int catListTop = categorySearchField.getBottom() + spacing;
         categoryListView.setBounds(padding, catListTop, catWidth, height - (catListTop - padding));
 
