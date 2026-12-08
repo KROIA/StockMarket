@@ -67,6 +67,39 @@ public final class StockMarketClientIntegration {
      * @param market the market to chart (the company share item for BankSystem)
      * @return a new chart element; never null
      */
+    /**
+     * SM-433: whether the investment feature is on, for BankSystem's "Investments" button.
+     * TODO SM-441: the client does not learn the setting yet (client settings sync); returns false until the
+     * admin screen exists.
+     *
+     * @return false for now
+     */
+    public static boolean isInvestmentEnabled() {
+        return false;
+    }
+
+    /**
+     * SM-433: whether the local player is a StockMarket admin, for BankSystem's "Investments" button.
+     * TODO SM-441: the client has no admin flag; returns false until the admin screen exists.
+     *
+     * @return false for now
+     */
+    public static boolean isInvestmentAdmin() {
+        return false;
+    }
+
+    /**
+     * SM-433: opens the investment admin screen of a bank account.
+     * TODO SM-441: the screen does not exist yet; opens nothing and returns false.
+     *
+     * @param accountNr the bank account number
+     * @param parent    the screen to return to
+     * @return true if a screen was opened (always false for now)
+     */
+    public static boolean openInvestmentAdminScreen(int accountNr, net.minecraft.client.gui.screens.Screen parent) {
+        return false;
+    }
+
     public static @NotNull GuiElement createPriceChart(@NotNull ItemID market) {
         return DisplayCandlestickChart.createEmbedded(market);
     }

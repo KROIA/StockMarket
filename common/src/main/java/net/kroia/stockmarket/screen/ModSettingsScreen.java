@@ -584,6 +584,23 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                     }
                 });
             }
+            else if (type == String.class) {
+                // SM-433: free text (e.g. Investment.LEVERAGE_LIST); the master sanitizes the value.
+                Setting<String> stringSetting = (Setting<String>) setting;
+                textBox = new TextBox();
+                textBox.setHoverTooltipSupplier(() -> tooltip);
+                textBox.setHoverTooltipFontScale(hoverToolTipFontSize);
+                textBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
+                addChild(textBox);
+                bindings.add(new FieldBinding() {
+                    @Override public void loadFromSetting() {
+                        textBox.setText(stringSetting.get() != null ? stringSetting.get() : "");
+                    }
+                    @Override public void storeToSetting() {
+                        stringSetting.set(textBox.getText());
+                    }
+                });
+            }
             else {
                 // Defensive fallback for future settings with unsupported types:
                 // show the raw value read-only instead of hiding the setting.

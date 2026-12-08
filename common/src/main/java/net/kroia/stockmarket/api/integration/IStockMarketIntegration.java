@@ -138,4 +138,17 @@ public interface IStockMarketIntegration {
      *         for trading
      */
     boolean isMarketOpen(@NotNull ItemID subject);
+
+    /**
+     * SM-433 / BS-317: closes the investment account of a bank account: every position is closed at the last price
+     * without an order, the isolated balances return to the main balance and the main balance is deposited into the
+     * bank account. BankSystem calls it (by reflection, name and signature fixed) before it deletes an account or
+     * pays out a removed user. If the payout fails (e.g. the bank account is locked) the money stays in the
+     * investment account and a warning is logged.
+     * <p>
+     * Server-thread only, master only; a no-op on a slave or for an account without investments.
+     *
+     * @param accountNr the bank account number
+     */
+    void closeInvestmentAccount(int accountNr);
 }

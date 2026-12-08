@@ -50,6 +50,7 @@ public class StockMarketModSettings extends ModSettings {
     public final Market MARKET = createGroup(new Market());
     public final VillagerTrading VILLAGER_TRADING = createGroup(new VillagerTrading());
     public final Integrations INTEGRATIONS = createGroup(new Integrations());
+    public final Investment INVESTMENT = createGroup(new Investment());
     //public final Networking NETWORKING = createGroup(new Networking());
 
     public StockMarketModSettings() {
@@ -457,6 +458,55 @@ public class StockMarketModSettings extends ModSettings {
         public Integrations() { super("Integrations"); }
     }
 
+    /**
+     * SM-433: leveraged investment accounts ({@code InvestmentManager}). All read live by the master on every
+     * request and engine step (not restart-required). Master only, never propagated: slaves forward every
+     * investment request to the master.
+     */
+    public static final class Investment extends SettingsGroup
+    {
+        /**
+         * Feature on/off. Turning it off closes every open position at the last price and pays every
+         * investment account back into its bank account.
+         */
+        public final Setting<Boolean> ENABLED = registerSetting("ENABLED", true, Boolean.class);
+
+        /** Selectable leverages, comma-separated whole numbers 1..100 (sanitized: sorted, duplicates dropped). */
+        public final Setting<String> LEVERAGE_LIST = registerSetting("LEVERAGE_LIST", "1,2,3,5,10", String.class);
+
+        /**
+         * Margin call when the loss reaches this percentage of the covering balance (positive number,
+         * 75 = a loss of -75 %). Sanitized to below {@link #LIQUIDATION_LOSS_PERCENT}.
+         */
+        public final Setting<Float> MARGIN_CALL_LOSS_PERCENT = registerSetting("MARGIN_CALL_LOSS_PERCENT", 75f, Float.class);
+
+        /** Liquidation when the loss reaches this percentage of the covering balance (positive, 10..100). */
+        public final Setting<Float> LIQUIDATION_LOSS_PERCENT = registerSetting("LIQUIDATION_LOSS_PERCENT", 95f, Float.class);
+
+        public Investment() { super("Investment"); }
+
+        /**
+         * Parses {@link #LEVERAGE_LIST} leniently.
+         *
+         * @return the leverages, ascending, without duplicates; {@code [1]} when nothing valid is left
+         */
+        public int[] getLeverages()
+        {
+            java.util.TreeSet<Integer> set = new java.util.TreeSet<>();
+            String raw = LEVERAGE_LIST.get();
+            if (raw != null)
+                for (String part : raw.split(","))
+                {
+                    try {
+                        int v = Integer.parseInt(part.trim());
+                        if (v >= 1 && v <= 100) set.add(v);
+                    } catch (NumberFormatException ignored) {}
+                }
+            if (set.isEmpty()) set.add(1);
+            return set.stream().mapToInt(Integer::intValue).toArray();
+        }
+    }
+
 
 
     /*public static final class Networking extends SettingsGroup
@@ -478,7 +528,7 @@ public class StockMarketModSettings extends ModSettings {
      * "Mod Settings" screen and the {@code ModSettingsRequest} GET/SET payloads.
      * <p>
      * This is exactly the set of groups registered via {@code createGroup(...)}
-     * (Utilities, ServerMarket, VillagerTrading, Integrations). The {@link Player} group is
+     * (Utilities, ServerMarket, VillagerTrading, Integrations, Investment). The {@link Player} group is
      * intentionally EXCLUDED: it is never registered, never serialized to
      * settings.json and therefore dead — do not expose it in the UI.
      *
@@ -486,7 +536,7 @@ public class StockMarketModSettings extends ModSettings {
      */
     public List<SettingsGroup> getEditableGroups()
     {
-        return List.of(UTILITIES, MARKET, VILLAGER_TRADING, INTEGRATIONS);
+        return List.of(UTILITIES, MARKET, VILLAGER_TRADING, INTEGRATIONS, INVESTMENT);
     }
 
     /**

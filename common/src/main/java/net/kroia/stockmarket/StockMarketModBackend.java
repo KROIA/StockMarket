@@ -107,6 +107,9 @@ public class StockMarketModBackend implements StockMarketAPI {
         /** Villager trade repricing (master: computes/broadcasts the price table; slave: receives it). */
         public VillagerTradeManager VILLAGER_TRADE_MANAGER;
 
+        /** SM-433: leveraged investment accounts; master only (null on a slave). */
+        public net.kroia.stockmarket.investment.InvestmentManager INVESTMENT_MANAGER;
+
         public StockMarketNetworking NETWORKING;
         public StockMarketLogger LOGGER;
     }
@@ -423,6 +426,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             SERVER_INSTANCES.PLUGIN_MANAGER = PluginManager.createMaster();
             SERVER_INSTANCES.COMMAND_HANDLER = StockMarketCommandHandler.createMaster();
             SERVER_INSTANCES.DATA_MANAGER = new DataManager();
+            SERVER_INSTANCES.INVESTMENT_MANAGER = new net.kroia.stockmarket.investment.InvestmentManager(SERVER_INSTANCES); // loaded by DataManager.load
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER = new VillagerTradeManager(SERVER_INSTANCES);
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER.load(UtilitiesPlatform.getServer());
 
@@ -1235,6 +1239,9 @@ public class StockMarketModBackend implements StockMarketAPI {
 
         SERVER_INSTANCES.PLUGIN_MANAGER.getSync().update();
         SERVER_INSTANCES.MARKET_MANAGER.getSync().update();
+        // SM-433: investment engine step, after the markets updated (fills booked, prices settled).
+        if (SERVER_INSTANCES.INVESTMENT_MANAGER != null)
+            SERVER_INSTANCES.INVESTMENT_MANAGER.tick();
 
         // Villager trade repricing: refresh + broadcast the price table when
         // the configured interval elapsed (master-only tick).

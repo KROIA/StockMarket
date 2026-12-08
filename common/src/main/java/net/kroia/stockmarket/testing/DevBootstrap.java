@@ -77,6 +77,7 @@ public final class DevBootstrap {
         StockMarketTestRegistration.register();
         if (isMaster) {
             MatchingEngineTestSuite.setBackend(instances);
+            net.kroia.stockmarket.testing.tests.InvestmentTestSuite.setBackend(instances); // SM-433
             OrderbookTestSuite.setBackend(instances);
             CreateOrderRequestTestSuite.setBackend(instances);
             net.kroia.stockmarket.testing.tests.MarketInterfaceLogicTestSuite.setBackend(instances);

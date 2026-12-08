@@ -1,0 +1,134 @@
+package net.kroia.stockmarket.investment;
+
+/**
+ * SM-433: pure margin math of the investment accounts (design section 3.3). No game state, so it is tested offline.
+ * <p>
+ * Units: volumes and prices are raw (× scale factor), money is raw. A position is a signed {@code size} (positive =
+ * long, negative = short) and an {@code entryValue}: the positive money its fills cost (long) or brought in (short).
+ * Value of a raw volume at a raw price = {@code |volume| × price ÷ scaleFactor}.
+ */
+public final class InvestmentMath
+{
+    private InvestmentMath() {}
+
+    /**
+     * Result of {@link #applyFill}.
+     *
+     * @param size       new signed size
+     * @param entryValue new entry value (≥ 0, 0 when flat)
+     * @param realized   profit (or loss, negative) realized by the reducing part of the fill
+     */
+    public record Fill(long size, long entryValue, long realized) {}
+
+    /** {@code a × b ÷ c}, saturated to the long range instead of overflowing. {@code c} must be > 0. */
+    public static long mulDiv(long a, long b, long c)
+    {
+        try {
+            return Math.multiplyExact(a, b) / c;
+        } catch (ArithmeticException e) {
+            double v = (double) a * (double) b / (double) c;
+            return v >= Long.MAX_VALUE ? Long.MAX_VALUE : v <= Long.MIN_VALUE ? Long.MIN_VALUE : (long) v;
+        }
+    }
+
+    /** Value of {@code |size|} items at {@code price}. */
+    public static long marketValue(long size, long price, long scaleFactor)
+    {
+        return mulDiv(Math.abs(size), price, scaleFactor);
+    }
+
+    /**
+     * Unrealized profit of a position at a price: long = value − entry, short = entry − value.
+     *
+     * @return 0 for a flat position
+     */
+    public static long unrealized(long size, long entryValue, long price, long scaleFactor)
+    {
+        if (size == 0) return 0;
+        long value = marketValue(size, price, scaleFactor);
+        return size > 0 ? value - entryValue : entryValue - value;
+    }
+
+    /** Margin a position needs: entry value ÷ leverage, rounded up. */
+    public static long requiredMargin(long entryValue, int leverage)
+    {
+        if (entryValue <= 0) return 0;
+        int lev = Math.max(1, leverage);
+        return (entryValue + lev - 1) / lev;
+    }
+
+    /**
+     * Money that may leave the pool or back a new order: min(balance − required, equity − required), never below 0.
+     *
+     * @param balance  pool balance
+     * @param equity   pool balance + unrealized profit of the pool's positions
+     * @param required required margin of the pool's positions
+     */
+    public static long available(long balance, long equity, long required)
+    {
+        return Math.max(0, Math.min(balance - required, equity - required));
+    }
+
+    /** Largest value an order may open: available × leverage (saturated). */
+    public static long maxOpenValue(long available, int leverage)
+    {
+        return mulDiv(Math.max(0, available), Math.max(1, leverage), 1);
+    }
+
+    /**
+     * Loss percentage of a pool as a fraction: unrealized ÷ balance (−1 = equity 0).
+     *
+     * @return 0 without an unrealized loss on an empty pool; negative infinity for a loss on a pool with balance ≤ 0
+     */
+    public static double lossFraction(long unrealized, long balance)
+    {
+        if (balance <= 0) return unrealized < 0 ? Double.NEGATIVE_INFINITY : 0;
+        return (double) unrealized / (double) balance;
+    }
+
+    /**
+     * Liquidation price of an isolated position: entry price + threshold × balance ÷ size.
+     *
+     * @param threshold the liquidation loss as a negative fraction (−0.95)
+     * @return the raw price; 0 for a flat position (never negative)
+     */
+    public static long liquidationPrice(long size, long entryValue, long balance, double threshold, long scaleFactor)
+    {
+        if (size == 0) return 0;
+        double entryPrice = (double) entryValue * scaleFactor / Math.abs(size);
+        double price = entryPrice + threshold * balance * scaleFactor / size;
+        return Math.max(0, Math.round(price));
+    }
+
+    /**
+     * Applies one fill to a position. A fill in the position's direction adds to it (entry values add up, so the
+     * entry price averages); a fill against it reduces it and realizes the profit of the reduced part. A fill larger
+     * than the position (should not happen: orders are capped, no flip) opens the rest in the other direction.
+     *
+     * @param size       current signed size
+     * @param entryValue current entry value
+     * @param fillVolume signed filled volume (+ bought, − sold)
+     * @param fillMoney  money of the fill, any sign (only its amount is used)
+     */
+    public static Fill applyFill(long size, long entryValue, long fillVolume, long fillMoney)
+    {
+        long cost = Math.abs(fillMoney);
+        if (fillVolume == 0) return new Fill(size, entryValue, 0);
+        if (size == 0 || Long.signum(size) == Long.signum(fillVolume))
+            return new Fill(size + fillVolume, entryValue + cost, 0);
+
+        long absSize = Math.abs(size), absFill = Math.abs(fillVolume);
+        long closed = Math.min(absSize, absFill);
+        long entryPart = closed == absSize ? entryValue : mulDiv(entryValue, closed, absSize);
+        long moneyPart = closed == absFill ? cost : mulDiv(cost, closed, absFill);
+        long realized = size > 0 ? moneyPart - entryPart : entryPart - moneyPart;
+        long newSize = size + Long.signum(fillVolume) * closed;
+        long newEntry = newSize == 0 ? 0 : entryValue - entryPart;
+        if (absFill > absSize) // defensive: the rest opens the other way
+        {
+            newSize = Long.signum(fillVolume) * (absFill - closed);
+            newEntry = cost - moneyPart;
+        }
+        return new Fill(newSize, newEntry, realized);
+    }
+}

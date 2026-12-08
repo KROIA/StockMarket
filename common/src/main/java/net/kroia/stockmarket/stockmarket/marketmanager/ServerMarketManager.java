@@ -295,6 +295,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         // maintenance (e.g. loaded that way), otherwise clear() below would drop locked orders.
         market.setMaintenance(true);
 
+        // SM-433: investment positions are closed at the last price (no order) while the market still exists.
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(marketID, "market deleted");
+
         // Clear remaining orders (bot orders that survived close)
         market.getOrderbook().clear();
 

@@ -52,6 +52,7 @@ public class StockMarketNetworking extends NetworkPacketManager {
      */
     public final PluginPerformanceStream PLUGIN_PERFORMANCE_STREAM = (PluginPerformanceStream) StreamSystem.register(new PluginPerformanceStream());
     public final ActiveOrdersStream ACTIVE_ORDERS_STREAM = (ActiveOrdersStream) StreamSystem.register(new ActiveOrdersStream());
+    public final net.kroia.stockmarket.networking.stream.InvestmentAccountStream INVESTMENT_ACCOUNT_STREAM = (net.kroia.stockmarket.networking.stream.InvestmentAccountStream) StreamSystem.register(new net.kroia.stockmarket.networking.stream.InvestmentAccountStream()); // SM-433
 
     public final MarketPriceHistoryRequest MARKET_PRICE_HISTORY_REQUEST = (MarketPriceHistoryRequest) AsynchronousRequestResponseSystem.register(new MarketPriceHistoryRequest());
     public final MarketsRequest MARKETS_REQUEST = (MarketsRequest) AsynchronousRequestResponseSystem.register(new MarketsRequest());
@@ -67,6 +68,10 @@ public class StockMarketNetworking extends NetworkPacketManager {
     public final PlayerPreferencesGetRequest PLAYER_PREFERENCES_GET_REQUEST = (PlayerPreferencesGetRequest) AsynchronousRequestResponseSystem.register(new PlayerPreferencesGetRequest());
     public final PlayerPreferencesUpdateRequest PLAYER_PREFERENCES_UPDATE_REQUEST = (PlayerPreferencesUpdateRequest) AsynchronousRequestResponseSystem.register(new PlayerPreferencesUpdateRequest());
     public final CancelOrderRequest CANCEL_ORDER_REQUEST = (CancelOrderRequest) AsynchronousRequestResponseSystem.register(new CancelOrderRequest());
+    // SM-433: investment accounts
+    public final InvestmentTransferRequest INVESTMENT_TRANSFER_REQUEST = (InvestmentTransferRequest) AsynchronousRequestResponseSystem.register(new InvestmentTransferRequest());
+    public final InvestmentOrderRequest INVESTMENT_ORDER_REQUEST = (InvestmentOrderRequest) AsynchronousRequestResponseSystem.register(new InvestmentOrderRequest());
+    public final InvestmentSnapshotRequest INVESTMENT_SNAPSHOT_REQUEST = (InvestmentSnapshotRequest) AsynchronousRequestResponseSystem.register(new InvestmentSnapshotRequest());
     public final OrderHistoryRequest ORDER_HISTORY_REQUEST = (OrderHistoryRequest) AsynchronousRequestResponseSystem.register(new OrderHistoryRequest());
     public final TransactionHistoryRequest TRANSACTION_HISTORY_REQUEST = (TransactionHistoryRequest) AsynchronousRequestResponseSystem.register(new TransactionHistoryRequest());
     public final PresetUpdateRequest PRESET_UPDATE_REQUEST = (PresetUpdateRequest) AsynchronousRequestResponseSystem.register(new PresetUpdateRequest());

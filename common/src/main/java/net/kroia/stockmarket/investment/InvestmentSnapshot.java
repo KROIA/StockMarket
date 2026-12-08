@@ -1,0 +1,122 @@
+package net.kroia.stockmarket.investment;
+
+import net.kroia.banksystem.util.ItemID;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * SM-433: what a screen needs of one investment account, valued at the last traded prices. Sent by
+ * {@code InvestmentSnapshotRequest} and {@code InvestmentAccountStream}. Money, prices and volumes are raw.
+ *
+ * @param accountNr          bank / investment account number
+ * @param revision           the account's revision number
+ * @param enabled            the investment feature is on (and no currency change is pending)
+ * @param mainBalance        main balance (= cross pool balance)
+ * @param paidIn             deposits − withdrawals
+ * @param locked             investment account admin lock
+ * @param bankLocked         the bank account is locked (blocks the investment account too)
+ * @param crossUnrealized    unrealized profit of all cross positions
+ * @param crossRequired      required margin of all cross positions
+ * @param crossAvailable     money of the main balance that may be withdrawn or back new cross orders
+ * @param crossLossFraction  loss of the cross pool as a fraction (−1 = equity 0)
+ * @param marginCallFraction margin call threshold as a negative fraction
+ * @param liquidationFraction liquidation threshold as a negative fraction
+ * @param leverages          the allowed leverages
+ * @param items              one entry per item with a position, balance or order
+ */
+public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, long mainBalance, long paidIn,
+                                 boolean locked, boolean bankLocked, long crossUnrealized, long crossRequired,
+                                 long crossAvailable, double crossLossFraction, double marginCallFraction,
+                                 double liquidationFraction, List<Integer> leverages, List<Item> items)
+{
+    /**
+     * One item of the account.
+     *
+     * @param itemID           the market item
+     * @param isolated         isolated (true) or cross margin
+     * @param leverage         the item's leverage
+     * @param isolatedBalance  isolated pool balance
+     * @param size             signed position size
+     * @param entryValue       entry value (entry price = entryValue × scale ÷ |size|)
+     * @param price            last traded price used for the valuation
+     * @param unrealized       unrealized profit
+     * @param requiredMargin   required margin of the position
+     * @param available        isolated: money that may leave the pool or back a new order; cross: same as the account's
+     * @param lossFraction     isolated: loss of the pool; cross: the cross pool's
+     * @param liquidationPrice isolated only, else 0
+     * @param realizedProfit   profit realized on the item so far
+     * @param liquidating      the engine is closing the position
+     * @param orderPending     a market order is under way
+     * @param locked           admin item lock
+     */
+    public record Item(ItemID itemID, boolean isolated, int leverage, long isolatedBalance, long size, long entryValue,
+                       long price, long unrealized, long requiredMargin, long available, double lossFraction,
+                       long liquidationPrice, long realizedProfit, boolean liquidating, boolean orderPending,
+                       boolean locked)
+    {
+        public static final StreamCodec<RegistryFriendlyByteBuf, Item> STREAM_CODEC = StreamCodec.of(
+                (buf, i) -> {
+                    ItemID.STREAM_CODEC.encode(buf, i.itemID);
+                    buf.writeBoolean(i.isolated);
+                    buf.writeVarInt(i.leverage);
+                    buf.writeLong(i.isolatedBalance);
+                    buf.writeLong(i.size);
+                    buf.writeLong(i.entryValue);
+                    buf.writeLong(i.price);
+                    buf.writeLong(i.unrealized);
+                    buf.writeLong(i.requiredMargin);
+                    buf.writeLong(i.available);
+                    buf.writeDouble(i.lossFraction);
+                    buf.writeLong(i.liquidationPrice);
+                    buf.writeLong(i.realizedProfit);
+                    buf.writeBoolean(i.liquidating);
+                    buf.writeBoolean(i.orderPending);
+                    buf.writeBoolean(i.locked);
+                },
+                buf -> new Item(ItemID.STREAM_CODEC.decode(buf), buf.readBoolean(), buf.readVarInt(), buf.readLong(),
+                        buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(), buf.readLong(),
+                        buf.readDouble(), buf.readLong(), buf.readLong(), buf.readBoolean(), buf.readBoolean(),
+                        buf.readBoolean()));
+    }
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, InvestmentSnapshot> STREAM_CODEC = StreamCodec.of(
+            (buf, s) -> {
+                buf.writeVarInt(s.accountNr);
+                buf.writeLong(s.revision);
+                buf.writeBoolean(s.enabled);
+                buf.writeLong(s.mainBalance);
+                buf.writeLong(s.paidIn);
+                buf.writeBoolean(s.locked);
+                buf.writeBoolean(s.bankLocked);
+                buf.writeLong(s.crossUnrealized);
+                buf.writeLong(s.crossRequired);
+                buf.writeLong(s.crossAvailable);
+                buf.writeDouble(s.crossLossFraction);
+                buf.writeDouble(s.marginCallFraction);
+                buf.writeDouble(s.liquidationFraction);
+                buf.writeVarInt(s.leverages.size());
+                for (int l : s.leverages) buf.writeVarInt(l);
+                buf.writeVarInt(s.items.size());
+                for (Item i : s.items) Item.STREAM_CODEC.encode(buf, i);
+            },
+            buf -> {
+                int accountNr = buf.readVarInt();
+                long revision = buf.readLong();
+                boolean enabled = buf.readBoolean();
+                long main = buf.readLong(), paidIn = buf.readLong();
+                boolean locked = buf.readBoolean(), bankLocked = buf.readBoolean();
+                long cu = buf.readLong(), cr = buf.readLong(), ca = buf.readLong();
+                double cl = buf.readDouble(), mc = buf.readDouble(), lq = buf.readDouble();
+                int n = buf.readVarInt();
+                List<Integer> leverages = new ArrayList<>(n);
+                for (int k = 0; k < n; k++) leverages.add(buf.readVarInt());
+                int m = buf.readVarInt();
+                List<Item> items = new ArrayList<>(m);
+                for (int k = 0; k < m; k++) items.add(Item.STREAM_CODEC.decode(buf));
+                return new InvestmentSnapshot(accountNr, revision, enabled, main, paidIn, locked, bankLocked, cu, cr, ca,
+                        cl, mc, lq, leverages, items);
+            });
+}

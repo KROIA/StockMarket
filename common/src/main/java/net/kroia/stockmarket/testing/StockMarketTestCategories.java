@@ -134,6 +134,14 @@ public class StockMarketTestCategories {
     public static final TestCategory MATCHING_ENGINE = new TestCategory(
             "stockmarket", "sm_matching_engine", "Matching engine tests", MASTER_ONLY, true);
 
+    /** SM-433: investment accounts on fixture markets (transfers, market orders, liquidation, closeInvestmentAccount). */
+    public static final TestCategory INVESTMENT = new TestCategory(
+            "stockmarket", "sm_investment", "Investment account tests", MASTER_ONLY, true);
+
+    /** SM-433: pure margin math of the investment accounts; offline-capable. */
+    public static final TestCategory INVESTMENT_MATH = new TestCategory(
+            "stockmarket", "sm_investment_math", "Investment margin math tests", BOTH, false);
+
     public static final TestCategory ORDERBOOK_TEST = new TestCategory(
             "stockmarket", "sm_orderbook", "Orderbook tests", MASTER_ONLY, true);
 
