@@ -702,5 +702,7 @@
   "gui.stockmarket.load_refused.title": "StockMarket did not load this world",
   "gui.stockmarket.load_refused.too_new": "This world was saved by a newer version of StockMarket (data version %1$s, this version supports up to %2$s), so it was not loaded. Update StockMarket to open it. Nothing was changed.",
   "gui.stockmarket.load_refused.migration_failed": "Upgrading this world's StockMarket data to the new version failed, so the world was not loaded. Part of the data may already be upgraded. A backup of the StockMarket data from before the upgrade was saved here:\n%s\nThe reason is in the log file (logs/latest.log). Fix the cause and open the world again to continue the upgrade, or restore the backup.",
-  "gui.stockmarket.load_refused.migration_failed_no_backup": "Upgrading this world's StockMarket data to the new version failed before anything was changed, so the world was not loaded. The reason is in the log file (logs/latest.log)."
+  "gui.stockmarket.load_refused.migration_failed_no_backup": "Upgrading this world's StockMarket data to the new version failed before anything was changed, so the world was not loaded. The reason is in the log file (logs/latest.log).",
+  "gui.stockmarket.interface_settings.title.market_interface": "Market Interface Settings",
+  "gui.stockmarket.interface_settings.max_order_size": "Max order size (0 = no limit)"
 }

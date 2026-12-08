@@ -700,5 +700,7 @@
   "gui.stockmarket.load_refused.title": "StockMarket 未加载此世界",
   "gui.stockmarket.load_refused.too_new": "此世界由更新版本的 StockMarket 保存（数据版本 %1$s，此版本最高支持 %2$s），因此未加载。请更新 StockMarket 后再打开。未做任何更改。",
   "gui.stockmarket.load_refused.migration_failed": "将此世界的 StockMarket 数据升级到新版本失败，因此未加载该世界。部分数据可能已升级。升级前的 StockMarket 数据备份已保存在：\n%s\n原因请查看日志文件（logs/latest.log）。排除问题后重新打开世界以继续升级，或恢复备份。",
-  "gui.stockmarket.load_refused.migration_failed_no_backup": "将此世界的 StockMarket 数据升级到新版本失败，未做任何更改，因此未加载该世界。原因请查看日志文件（logs/latest.log）。"
+  "gui.stockmarket.load_refused.migration_failed_no_backup": "将此世界的 StockMarket 数据升级到新版本失败，未做任何更改，因此未加载该世界。原因请查看日志文件（logs/latest.log）。",
+  "gui.stockmarket.interface_settings.title.market_interface": "市场接口设置",
+  "gui.stockmarket.interface_settings.max_order_size": "最大订单量（0 = 无限制）"
 }
