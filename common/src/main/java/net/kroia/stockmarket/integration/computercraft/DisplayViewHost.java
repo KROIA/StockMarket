@@ -4,16 +4,12 @@ import net.kroia.banksystem.util.ItemID;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.UUID;
-
 /**
  * SM-447: the display block behind a {@link DisplayViewLogic}. Plain interface, so tests can stub it. The apply methods
  * may be called from any thread; the implementation moves the change onto the server thread.
  */
 public interface DisplayViewHost {
 
-    /** The player who placed the display, or null when it was placed without one (every call then answers "no owner"). */
-    @Nullable UUID owner();
 
     /** The "I want" item of the shown market, or null when the display shows nothing yet. */
     @Nullable ItemID market();

@@ -1,5 +1,10 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.banksystem.integration.computercraft.ComputerCraftSupport;
+import net.kroia.banksystem.integration.computercraft.drawing.DisplayDrawing;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawFrame;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingHost;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingLogic;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.stockmarket.StockMarketModBackend;
@@ -13,13 +18,12 @@ import net.kroia.testkit.TestSuite;
 import net.minecraft.nbt.CompoundTag;
 
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
  * SM-447: the StockMarket display's Lua view control, tested through its plain logic class with a stub host (no CC:
- * Tweaked, no block needed): owner and setting gates, view validation and tag format, market and pair rules.
+ * Tweaked, no block needed): setting gate, view validation and tag format, market and pair rules.
  * Run with {@code --only stockmarket/sm_display_view}.
  */
 public class DisplayViewLogicTestSuite extends TestSuite {
@@ -32,13 +36,11 @@ public class DisplayViewLogicTestSuite extends TestSuite {
 
     /** Records what the logic asks of the display. */
     private static final class StubHost implements DisplayViewHost {
-        UUID owner = UUID.randomUUID();
         ItemID market, pair;
         boolean autoScale;
         CompoundTag view;
         int views;
 
-        @Override public UUID owner() { return owner; }
         @Override public ItemID market() { return market; }
         @Override public ItemID pair() { return pair; }
         @Override public boolean autoScale() { return autoScale; }
@@ -46,6 +48,19 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         @Override public void applyMarket(ItemID m, ItemID p) { market = m; pair = p; view = null; }
         @Override public void applyAutoScale(boolean on) { autoScale = on; }
         @Override public void applyView(CompoundTag v) { view = v; views++; }
+    }
+
+    /** SM-447: a display without a block: keeps the frame the logic sends, like the block entity's server side. */
+    private static final class StubDrawingHost implements DrawingHost {
+        final DisplayDrawing drawing = new DisplayDrawing(ComputerCraftSupport.DISPLAY_LIMITS);
+        DrawFrame sent;
+
+        @Override public net.minecraft.world.level.block.entity.BlockEntity blockEntity() { return null; } // not used by the logic
+        @Override public net.minecraft.core.BlockPos displayPos() { return new net.minecraft.core.BlockPos(1, 2, 3); }
+        @Override public DisplayDrawing drawing() { return drawing; }
+        @Override public int[] canvasSize() { return new int[]{512, 256}; }
+        @Override public void sendFrame(DrawFrame frame) { sent = frame; }
+        @Override public void applyFrame(DrawFrame frame) { drawing.setShown(frame); }
     }
 
     private final TestFixture fixture = new TestFixture("DisplayView");
@@ -58,12 +73,15 @@ public class DisplayViewLogicTestSuite extends TestSuite {
 
     @Override
     public void registerTests() {
-        addTest("no_owner_answers_nil", () -> guard(this::noOwner));
+        addTest("ownerless_display_accepts_calls", () -> guard(this::ownerlessAccepts));
+        addTest("get_id", () -> guard(this::getId));
         addTest("setting_off_refuses", () -> guard(this::settingOff));
         addTest("set_view_tag_and_validation", () -> guard(this::viewTag));
         addTest("set_view_keeps_timeframe", () -> guard(this::keepsTimeframe));
         addTest("market_and_pair_rules", () -> guard(this::marketRules));
         addTest("auto_scale_and_get_view", () -> guard(this::autoScaleAndGetView));
+        addTest("draw_render_stores_frame", () -> guard(this::drawRenderStoresFrame));
+        addTest("shown_frame_nbt_round_trip", () -> guard(this::frameNbtRoundTrip));
     }
 
     @Override
@@ -99,16 +117,26 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         return result.length == 2 && result[0] == null && text.equals(result[1]);
     }
 
-    private TestResult noOwner() throws Exception {
+    /** SM-447: a display has no owner, so view calls and drawing calls work without one. */
+    private TestResult ownerlessAccepts() throws Exception {
         StubHost host = new StubHost();
-        host.owner = null;
         DisplayViewLogic logic = new DisplayViewLogic(host);
-        Object[][] results = {await(logic.getMarket()), await(logic.setMarket("minecraft:stone")), await(logic.setPair("minecraft:stone")),
-                await(logic.clearPair()), await(logic.setAutoScale(true)), await(logic.setView(10, 0, 1, 2, null)), await(logic.getView())};
-        for (Object[] r : results)
-            if (!isError(r, "no owner"))
-                return fail("expected nil, \"no owner\"");
-        return host.views == 0 && !host.autoScale ? pass("every method answers nil, no owner and changes nothing") : fail("a call changed the display");
+        if (!ok(await(logic.setAutoScale(true))) || !host.autoScale)
+            return fail("setAutoScale refused on an ownerless display");
+        if (!ok(await(logic.setView(10, 0, 1, 2, null))) || host.views != 1)
+            return fail("setView refused on an ownerless display");
+        StubDrawingHost draw = new StubDrawingHost();
+        DrawingLogic dl = new DrawingLogic(draw);
+        if (!drawSome(dl) || !ok(dl.render()) || draw.sent == null)
+            return fail("drawing refused on an ownerless display");
+        return pass("view and drawing calls work without an owner");
+    }
+
+    private TestResult getId() {
+        DrawingLogic logic = new DrawingLogic(new StubDrawingHost());
+        Object[] r = logic.getId();
+        return "1,2,3".equals(logic.id()) && r.length == 1 && "1,2,3".equals(r[0]) ? pass("getId and id() return the host's display position")
+                : fail("getId: " + java.util.Arrays.toString(r));
     }
 
     private TestResult settingOff() throws Exception {
@@ -184,5 +212,45 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         boolean same = (double) v.get("candles") == 12 && (double) v.get("back") == 2 && (double) v.get("minPrice") == 5
                 && (double) v.get("maxPrice") == 9 && (long) v.get("timeframeMs") == 60000L && Boolean.TRUE.equals(v.get("autoScale"));
         return same ? pass("getView returns what setView stored") : fail("getView: " + v);
+    }
+
+    private static boolean ok(Object[] r) {
+        return r.length == 1 && Boolean.TRUE.equals(r[0]);
+    }
+
+    /** Draws a line, a chart-space rect and a text through the logic and renders. */
+    private static boolean drawSome(DrawingLogic logic) {
+        return ok(logic.drawLine(0, 0, 100, 50, 0xFF0000, null)) && ok(logic.drawRect(10, 10, 20, 20, 0x00FF00, true, "chart"))
+                && ok(logic.drawText(5, 5, "hi", 0xFFFFFF, null));
+    }
+
+    private TestResult drawRenderStoresFrame() {
+        StubDrawingHost host = new StubDrawingHost();
+        DrawingLogic logic = new DrawingLogic(host);
+        Object[] size = logic.getCanvasSize();
+        if (size.length != 2 || (int) size[0] != 512 || (int) size[1] != 256)
+            return fail("getCanvasSize: " + java.util.Arrays.toString(size));
+        if (!drawSome(logic) || host.drawing.pendingCount() != 3)
+            return fail("draw calls not collected, pending " + host.drawing.pendingCount());
+        if (!host.drawing.shown().isEmpty())
+            return fail("a frame was shown before render()");
+        if (!ok(logic.render()))
+            return fail("render refused");
+        return !host.drawing.shown().isEmpty() && host.drawing.shown().calls().size() == 3 && host.drawing.pendingCount() == 0 && host.sent == host.drawing.shown()
+                ? pass("render shows and sends the 3 collected calls and clears the pending list") : fail("frame not stored: " + host.drawing.shown());
+    }
+
+    private TestResult frameNbtRoundTrip() {
+        StubDrawingHost host = new StubDrawingHost();
+        DrawingLogic logic = new DrawingLogic(host);
+        drawSome(logic);
+        logic.render();
+        CompoundTag tag = new CompoundTag();
+        host.drawing.shown().save(tag);
+        DrawFrame loaded = DrawFrame.load(tag);
+        StubDrawingHost other = new StubDrawingHost();
+        boolean changed = other.drawing.setShown(loaded);
+        return changed && loaded.equals(host.drawing.shown()) && DrawFrame.fromBytes(host.drawing.shown().toBytes()).equals(loaded)
+                ? pass("shown frame survives NBT and the network codec") : fail("round trip differs: " + loaded);
     }
 }
