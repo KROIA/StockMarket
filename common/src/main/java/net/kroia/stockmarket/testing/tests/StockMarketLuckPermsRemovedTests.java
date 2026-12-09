@@ -45,6 +45,12 @@ public class StockMarketLuckPermsRemovedTests extends TestSuite {
         return StockMarketTestCategories.USER;
     }
 
+    /** TK-18: selected with the "luckperms" integration, but runs without it (phase 2 = LuckPerms removed). */
+    @Override
+    public List<String> integrations() {
+        return List.of("luckperms");
+    }
+
     @Override
     public void registerTests() {
         addTest("lprm_phase1_record_state", this::recordPhase1);
