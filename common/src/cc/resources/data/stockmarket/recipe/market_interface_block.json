@@ -2,11 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
-    "I": {"item": "minecraft:iron_nugget"},
-    "E": {"item": "minecraft:emerald"},
-    "C": {"item": "banksystem:circuit_board"},
-    "M": {"item": "banksystem:metal_case_block"},
-    "T": {"item": "banksystem:bank_transmitter_module"}
+    "I": "minecraft:iron_nugget",
+    "E": "minecraft:emerald",
+    "C": "banksystem:circuit_board",
+    "M": "banksystem:metal_case_block",
+    "T": "banksystem:bank_transmitter_module"
   },
   "pattern": [
     "IEI",
