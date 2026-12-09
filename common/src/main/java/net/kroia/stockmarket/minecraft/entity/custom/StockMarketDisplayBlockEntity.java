@@ -142,9 +142,22 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
 
     // ── SM-447: DrawingHost (CC: Tweaked drawing) ──
 
-    /** The state of the whole screen lives in its controller block; a block outside any screen uses itself. */
-    private StockMarketDisplayBlockEntity target() {
-        return getControllerEntity() instanceof StockMarketDisplayBlockEntity c ? c : this;
+    /**
+     * SM-447: the screen's controller, resolved on the server thread (every tick, see {@link #serverTick}) because the
+     * script's computer thread must not call level.getBlockEntity (it returns null there). Null = not resolved / no screen.
+     */
+    private volatile StockMarketDisplayBlockEntity controllerCache;
+
+    @Override
+    public void serverTick() {
+        super.serverTick();
+        controllerCache = getControllerEntity() instanceof StockMarketDisplayBlockEntity c ? c : null;
+    }
+
+    /** The state of the whole screen lives in its controller block; a block outside any screen uses itself. Safe on any thread. */
+    public StockMarketDisplayBlockEntity target() {
+        StockMarketDisplayBlockEntity c = controllerCache;
+        return c != null && !c.isRemoved() ? c : this;
     }
 
     @Override public BlockEntity blockEntity() { return this; }
@@ -496,6 +509,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
 
     @Override
     public void setRemoved() {
+        controllerCache = null;
         if (level != null && level.isClientSide()) {
             if (chart instanceof DisplayCandlestickChart dcc) {
                 dcc.disconnect();
