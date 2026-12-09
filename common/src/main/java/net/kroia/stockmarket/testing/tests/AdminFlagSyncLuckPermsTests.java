@@ -61,6 +61,12 @@ public class AdminFlagSyncLuckPermsTests extends TestSuite {
         return StockMarketTestCategories.USER;
     }
 
+    /** TK-18: every test skips without LuckPerms (Fabric LuckPerms is server-only; client runs skip via "no master server" otherwise). */
+    @Override
+    public List<String> requiredMods() {
+        return List.of("luckperms");
+    }
+
     @Override
     public void registerTests() {
         addTest("lp_op_writes_node", lp(this::testOpWritesNode));
@@ -75,8 +81,6 @@ public class AdminFlagSyncLuckPermsTests extends TestSuite {
     /** Skips without LuckPerms or a master; afterwards deletes fake users/groups and restores the setting. */
     private Supplier<TestResult> lp(Supplier<TestResult> test) {
         return () -> {
-            if (!LuckPermsBridge.isAvailable())
-                return skip("LuckPerms not installed");
             if (getServer() == null || backend == null || backend.SERVER_SETTINGS == null || manager() == null)
                 return skip("no master server");
             settingBefore = backend.SERVER_SETTINGS.INTEGRATIONS.SYNC_ADMIN_FLAG_WITH_PERMISSION.get();
