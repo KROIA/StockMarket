@@ -307,6 +307,48 @@ public class CandlestickChart extends StockMarketGuiElement {
     }
 
     /**
+     * SM-447: maps (time ms, price) to pixels of this chart's parent (the display canvas) for script shapes drawn in
+     * "chart" space. Candles sit at their {@code openTimestamp}; between two candles it interpolates, beyond the ends it
+     * extrapolates with the selected candle delta. Valid after the chart was drawn once; maps nothing (null) while the
+     * chart has no candles.
+     */
+    public net.kroia.banksystem.integration.computercraft.drawing.ChartSpaceMapper asChartSpaceMapper() {
+        return new net.kroia.banksystem.integration.computercraft.drawing.ChartSpaceMapper() {
+            @Override
+            public int @Nullable [] toPixel(long timeMs, double price) {
+                if (data == null || data.getCandles().isEmpty() || chartviewRect.width == 0) return null;
+                List<PriceHistoryData.Candle> candles = data.getCandles();
+                int n = candles.size();
+                long delta = ClientMarket.getAvailableCandleTimeDeltas()[currentCandleTimeIdx];
+                double index; // fractional candle index, 0 = oldest
+                if (timeMs <= candles.get(0).openTimestamp) {
+                    index = (double) (timeMs - candles.get(0).openTimestamp) / delta;
+                } else if (timeMs >= candles.get(n - 1).openTimestamp) {
+                    index = (n - 1) + (double) (timeMs - candles.get(n - 1).openTimestamp) / delta;
+                } else {
+                    int lo = 0, hi = n - 1; // candles.get(lo).openTimestamp <= timeMs < candles.get(hi).openTimestamp
+                    while (hi - lo > 1) {
+                        int mid = (lo + hi) >>> 1;
+                        if (candles.get(mid).openTimestamp <= timeMs) lo = mid; else hi = mid;
+                    }
+                    long t0 = candles.get(lo).openTimestamp, t1 = candles.get(hi).openTimestamp;
+                    index = lo + (double) (timeMs - t0) / (t1 - t0);
+                }
+                // same transform as toCanvasSpaceX(candleCount - i - 1), in doubles, at the candle's centre
+                double back = (n - 1) - index;
+                double in1 = chartviewRect.x, in2 = chartviewRect.x - chartviewRect.width;
+                double x = (canvasRect.x + 1) + (back - in1) * (canvasRect.width - 2) / (in2 - in1) - candleWidth / 2.0;
+                return new int[]{getX() + (int) Math.round(x), getY() + toCanvasSpaceY(price)};
+            }
+
+            @Override
+            public int[] plotArea() {
+                return new int[]{getX() + canvasRect.x, getY() + canvasRect.y, canvasRect.width, canvasRect.height};
+            }
+        };
+    }
+
+    /**
      * Selects the candle time resolution by exact delta value (in milliseconds).
      * Fetches new candle data from the current provider if available.
      *
