@@ -18,12 +18,12 @@ import java.util.function.Supplier;
 
 /**
  * SM-447: the Lua API of the StockMarket display block (view control only) as plain Java, so it runs and is tested
- * without CC: Tweaked. Same rules as {@link MarketInterfaceLogic}: owner and the StockMarket CC setting are checked per
- * call, the future completes with the Lua values ({@link LuaResult}: value, or {@code nil, errorText}).
+ * without CC: Tweaked. Same rules as {@link MarketInterfaceLogic}: the StockMarket CC setting is checked per
+ * call (any script may control any display, there is no owner), the future completes with the Lua values ({@link LuaResult}: value, or {@code nil, errorText}).
  * <p>
  * The calls offer what a player has at the display: the market ("I want" item), the pair item ("I have" / currency),
  * the chart view and the Y auto-scale. The chart view is in candles, like a player's zoom and drag: x counts candles
- * back from the newest one, y is the real price. Time-to-candle mapping for drawing is {@code ChartSpaceMapper}.
+ * back from the newest one, y is the real price. Time-to-candle mapping for drawing is {@code CandlestickChart#asChartSpaceMapper}.
  */
 public final class DisplayViewLogic {
 
@@ -159,10 +159,26 @@ public final class DisplayViewLogic {
         });
     }
 
-    /** The StockMarket CC setting (read live) first, then BankSystem's refusal rules (its own setting, no owner). */
+    /**
+     * The StockMarket CC setting (read live), then the body. A {@link LuaFailure} anywhere becomes {@code nil, message},
+     * any other exception {@code nil, "internal error"}. No owner check: any script may control any display.
+     */
     private CompletableFuture<Object[]> run(Supplier<CompletableFuture<?>> body) {
         if (!MarketInterfaceLogic.isEnabled())
             return CompletableFuture.completedFuture(LuaResult.error(ComputerCraftSupport.ERR_DISABLED));
-        return LuaResult.run(host.owner(), body);
+        CompletableFuture<?> future;
+        try {
+            future = body.get();
+        } catch (LuaFailure e) {
+            return CompletableFuture.completedFuture(LuaResult.error(e.getMessage()));
+        } catch (RuntimeException e) {
+            return CompletableFuture.completedFuture(LuaResult.error("internal error"));
+        }
+        return future.handle((value, ex) -> {
+            if (ex == null)
+                return LuaResult.ok(value);
+            Throwable cause = ex instanceof java.util.concurrent.CompletionException && ex.getCause() != null ? ex.getCause() : ex;
+            return cause instanceof LuaFailure ? LuaResult.error(cause.getMessage()) : LuaResult.error("internal error");
+        });
     }
 }

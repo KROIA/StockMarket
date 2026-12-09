@@ -5,21 +5,20 @@ import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.lua.LuaFunction;
 import dan200.computercraft.api.lua.MethodResult;
 import dan200.computercraft.api.peripheral.IComputerAccess;
-import dan200.computercraft.api.peripheral.IPeripheral;
+import net.kroia.banksystem.integration.computercraft.cc.DrawingPeripheral;
 import net.kroia.banksystem.integration.computercraft.cc.LuaArgs;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingLogic;
 import net.kroia.banksystem.integration.computercraft.cc.LuaAwait;
-import net.kroia.modutilities.gui.display.AbstractDisplayBlockEntity;
 import net.kroia.stockmarket.integration.computercraft.DisplayViewLogic;
 import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
-import org.jetbrains.annotations.Nullable;
 
 /**
- * SM-447: Lua face of the StockMarket display block, type "market_display" (view control only). Loaded only when
+ * SM-447: Lua face of the StockMarket display block, type "market_display" (no owner, any script may control any display; view control and drawing: the drawing methods come from BankSystem's {@link DrawingPeripheral}). Loaded only when
  * CC: Tweaked is installed. A computer next to any block of a display screen drives the whole screen: every call goes to the
  * screen's controller block. All logic is in {@link DisplayViewLogic}; invalid arguments throw a Lua error, refusals
  * return {@code nil, errorText}.
  */
-public final class MarketDisplayPeripheral implements IPeripheral {
+public final class MarketDisplayPeripheral extends DrawingPeripheral {
 
     private final StockMarketDisplayBlockEntity block;
 
@@ -33,19 +32,19 @@ public final class MarketDisplayPeripheral implements IPeripheral {
     }
 
     @Override
-    public boolean equals(@Nullable IPeripheral other) {
-        return other instanceof MarketDisplayPeripheral p && p.block == block;
-    }
-
-    @Override
     public Object getTarget() {
         return block;
     }
 
     /** The state lives in the controller block of the screen; a block outside any screen uses itself. */
     private DisplayViewLogic logic() {
-        AbstractDisplayBlockEntity ctrl = block.getControllerEntity();
-        return (ctrl instanceof StockMarketDisplayBlockEntity c ? c : block).getViewLogic();
+        return block.target().getViewLogic();
+    }
+
+    /** The drawing state lives in the controller block too. */
+    @Override
+    protected DrawingLogic drawingLogic() {
+        return block.target().getDrawingLogic();
     }
 
     /** getMarket() -> {item, id, pairItem, pairId, autoScale}. */

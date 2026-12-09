@@ -377,8 +377,15 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         if (!isRefusal(await(logic.buy(nr, (double) itemID.getShort(), 6)), text)) return fail("market buy 6 over max 5 not refused");
         Object[] ok = await(logic.limit(nr, (double) itemID.getShort(), 5, 10));
         if (ok.length != 1 || !(ok[0] instanceof Double)) return fail("amount 5 at the limit refused: " + java.util.Arrays.deepToString(ok));
-        settings.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 0);
-        Object[] unlimited = await(logic.limit(nr, (double) itemID.getShort(), 6, 10));
+        // second user: the per-player order cooldown (CreateOrderRequest) would refuse a second order by the same owner
+        UUID owner2 = fixture.createUser("size2");
+        IServerBankAccount account2 = tradingAccount(owner2, "size2");
+        int nr2 = account2.getAccountNumber();
+        InterfaceSettings settings2 = new InterfaceSettings();
+        expose(settings2, nr2, InterfaceRight.TRADE);
+        settings2.setLimit(MarketInterfaceLogic.LIMIT_MAX_ORDER_SIZE, 0);
+        MarketInterfaceLogic logic2 = new MarketInterfaceLogic(hostOf(owner2, settings2));
+        Object[] unlimited = await(logic2.limit(nr2, (double) itemID.getShort(), 6, 10));
         return unlimited.length == 1 && unlimited[0] instanceof Double
                 ? pass("larger orders refused, 0 = no limit") : fail("limit 0 refused: " + java.util.Arrays.deepToString(unlimited));
     }
