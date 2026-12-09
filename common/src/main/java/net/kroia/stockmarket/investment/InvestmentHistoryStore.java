@@ -45,24 +45,27 @@ final class InvestmentHistoryStore
 
     // ── writes (server thread) ───────────────────────────────────────────────
 
-    void insertFill(int accountNr, Fill f)
+    /** @param actor SM-454: the player whose request caused the fill; null = the engine (see InvestmentManager) */
+    void insertFill(int accountNr, Fill f, @org.jetbrains.annotations.Nullable UUID actor)
     {
-        pending.add(c -> update(c, "INSERT INTO InvestmentFill (accountid, itemid, time, volume, price, realized, cause) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                accountNr, (int) f.item().getShort(), f.time(), f.volume(), f.price(), f.realized(), f.cause().ordinal()));
+        pending.add(c -> update(c, "INSERT INTO InvestmentFill (accountid, itemid, time, volume, price, realized, cause, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                accountNr, (int) f.item().getShort(), f.time(), f.volume(), f.price(), f.realized(), f.cause().ordinal(), actor == null ? null : actor.toString()));
     }
 
-    void insertClosed(int accountNr, ClosedPosition p)
+    /** @param leverage SM-455: the leverage the trade ran with; @param isolated its margin mode */
+    void insertClosed(int accountNr, ClosedPosition p, int leverage, boolean isolated)
     {
-        pending.add(c -> update(c, "INSERT INTO InvestmentClosedPosition (accountid, itemid, opened_time, closed_time, largest_size, entry_price, exit_price, profit, fraction, ended_by, shortfall) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        pending.add(c -> update(c, "INSERT INTO InvestmentClosedPosition (accountid, itemid, opened_time, closed_time, largest_size, entry_price, exit_price, profit, fraction, ended_by, shortfall, leverage, isolated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 accountNr, (int) p.item().getShort(), p.openedMs(), p.closedMs(), p.largestSize(), p.entryPrice(), p.exitPrice(),
-                p.profit(), p.fraction(), p.endedBy().ordinal(), p.shortfall()));
+                p.profit(), p.fraction(), p.endedBy().ordinal(), p.shortfall(), leverage, isolated ? 1 : 0));
     }
 
-    void insertEvent(int accountNr, Event e)
+    /** @param actor SM-454: the player (or admin) whose request caused the event; null = the engine */
+    void insertEvent(int accountNr, Event e, @org.jetbrains.annotations.Nullable UUID actor)
     {
-        pending.add(c -> update(c, "INSERT INTO InvestmentEvent (accountid, event_id, time, kind, itemid, volume, price, amount, fraction, extra, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        pending.add(c -> update(c, "INSERT INTO InvestmentEvent (accountid, event_id, time, kind, itemid, volume, price, amount, fraction, extra, text, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 accountNr, e.id(), e.time(), e.kind().ordinal(), (int) e.item().getShort(), e.volume(), e.price(), e.amount(),
-                e.fraction(), e.extra(), e.text()));
+                e.fraction(), e.extra(), e.text(), actor == null ? null : actor.toString()));
     }
 
     void insertProfit(int accountNr, ItemID item, ProfitPoint p)
@@ -208,6 +211,29 @@ final class InvestmentHistoryStore
                 }
             }
             return new InvestmentHistory.Page(kind, total, off, readUpTo, unread, closed, fills, events);
+        });
+    }
+
+    /** Test helper: every row of an account in a table (column name to value), oldest first. */
+    CompletableFuture<List<Map<String, Object>>> test_rows(String table, int accountNr)
+    {
+        return read(List.of(), c -> {
+            List<Map<String, Object>> out = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT * FROM " + table + " WHERE accountid = ? ORDER BY id"))
+            {
+                ps.setInt(1, accountNr);
+                try (ResultSet rs = ps.executeQuery())
+                {
+                    java.sql.ResultSetMetaData md = rs.getMetaData();
+                    while (rs.next())
+                    {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        for (int i = 1; i <= md.getColumnCount(); i++) row.put(md.getColumnName(i), rs.getObject(i));
+                        out.add(row);
+                    }
+                }
+            }
+            return out;
         });
     }
 

@@ -99,6 +99,8 @@ public final class InvestmentAccount
                 tradeProfit, tradeShortfall;
         /** SM-435: what placed {@link #pendingOrder} (player, stop loss or liquidation); not saved. */
         public transient InvestmentHistory.Cause pendingCause = InvestmentHistory.Cause.PLAYER;
+        /** SM-454: the player who placed {@link #pendingOrder} (cause PLAYER); null = system; not saved. */
+        @Nullable public transient java.util.UUID pendingActor;
 
         /** @return true when the state holds nothing worth keeping */
         public boolean isEmpty()

@@ -116,6 +116,11 @@ public class InvestmentTestSuite extends TestSuite
         addTest("admin_payOut_closesAndPaysBank_lockStays", () -> scratch(this::test_adminPayOut));
         addTest("admin_clear_deletesWithoutPayout", () -> scratch(this::test_adminClear));
         addTest("admin_save_rejectedAsAWhole", () -> scratch(this::test_adminRejected));
+        // SM-454..457: audit data
+        addTest("audit_actor_onEventsAndFills", () -> scratch(this::test_auditActor));
+        addTest("audit_closedPosition_leverageAndMode", () -> scratch(this::test_auditClosedMode));
+        addTest("audit_adminBalanceEdit_amountAndExtra", () -> scratch(this::test_auditAdminNumbers));
+        addTest("audit_adminPayOut_ledgerNamesAdmin", () -> scratch(this::test_auditPayoutActor));
         addTest("admin_request_permissionAndAnswer", () -> scratch(this::test_adminRequest));
     }
 
@@ -1423,6 +1428,73 @@ public class InvestmentTestSuite extends TestSuite
                 .anyMatch(c -> c.endedBy() == InvestmentHistory.Cause.ADMIN);
         if (!adminClose) return fail("the closed position is not marked as ended by an admin");
         return pass("pay out closes at the last price (cause ADMIN), moves all money to the bank account and keeps the lock");
+    }
+
+    // ── SM-454..457: data for the offline audit tool ─────────────────────────
+
+    private List<java.util.Map<String, Object>> dbRows(String table, int nr) throws Exception
+    {
+        return manager.test_rows(table, nr).get(30, TimeUnit.SECONDS);
+    }
+
+    private TestResult test_auditActor(List<Integer> accounts) throws Exception
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        java.util.UUID member = java.util.UUID.nameUUIDFromBytes("sm454-member".getBytes());
+        manager.transfer(nr, TransferKind.MAIN_TO_ISOLATED, item, 10_000, member);
+        manager.placeMarketOrder(nr, item, scale, true, 2, member);
+        step(3);
+        // the engine closes the position (settlement): no player acted
+        manager.closeMarketPositions(item, "test");
+        List<java.util.Map<String, Object>> events = dbRows("InvestmentEvent", nr), fills = dbRows("InvestmentFill", nr);
+        String m = member.toString();
+        boolean transfer = events.stream().anyMatch(e -> ((Number) e.get("kind")).intValue() == InvestmentHistory.EventKind.TO_ISOLATED.ordinal() && m.equals(e.get("actor")));
+        if (!transfer) return fail("the isolated move does not carry the member: " + events);
+        if (fills.size() < 2) return fail("expected the open and the close fill, got " + fills.size());
+        if (!m.equals(fills.get(0).get("actor"))) return fail("the opening fill does not carry the member: " + fills.get(0));
+        if (fills.get(fills.size() - 1).get("actor") != null) return fail("an engine close carries an actor");
+        return pass("events and fills of a member's request carry his UUID; a settlement close has none");
+    }
+
+    private TestResult test_auditClosedMode(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts); // 2x, isolated
+        manager.closePosition(nr, item, null);
+        step(3);
+        List<java.util.Map<String, Object>> rows = dbRows("InvestmentClosedPosition", nr);
+        if (rows.size() != 1) return fail("expected one closed position, got " + rows.size());
+        if (((Number) rows.get(0).get("leverage")).intValue() != 2 || ((Number) rows.get(0).get("isolated")).intValue() != 1)
+            return fail("leverage or mode wrong: " + rows.get(0));
+        return pass("a closed position stores the leverage and margin mode the trade ran with");
+    }
+
+    private TestResult test_auditAdminNumbers(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        long main = manager.getAccount(nr).mainBalance;
+        if (!adminSave(nr, InvestmentAdminAction.of(InvestmentAdminAction.Kind.SET_MAIN_BALANCE, ItemID.INVALID_ID, 0, main + 5000, false))
+                .is(InvestmentManager.AdminResult.OK)) return fail("save refused");
+        List<java.util.Map<String, Object>> admin = dbRows("InvestmentEvent", nr).stream()
+                .filter(e -> ((Number) e.get("kind")).intValue() == InvestmentHistory.EventKind.ADMIN.ordinal()).toList();
+        if (admin.size() != 1) return fail("expected one admin event, got " + admin.size());
+        java.util.Map<String, Object> e = admin.get(0);
+        if (((Number) e.get("amount")).longValue() != 5000 || ((Number) e.get("extra")).longValue() != main + 5000)
+            return fail("amount/extra wrong: " + e);
+        if (!ADMIN.toString().equals(e.get("actor")) || !e.get("text").toString().contains(ADMIN_NAME)) return fail("actor or text wrong: " + e);
+        return pass("a balance edit writes the signed change as amount, the new value as extra, the text and the admin");
+    }
+
+    private TestResult test_auditPayoutActor(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        if (!adminSave(nr, InvestmentAdminAction.of(InvestmentAdminAction.Kind.PAY_OUT)).is(InvestmentManager.AdminResult.OK)) return fail("save refused");
+        List<TransactionLogRecord> rows = rows(nr).stream().filter(r -> r.type() == LedgerType.INVESTMENT_TO_BANK).toList();
+        if (rows.isEmpty()) return fail("no payout ledger row");
+        if (!ADMIN.equals(rows.get(0).actorUuid()) || rows.get(0).source() != LedgerActor.Source.ADMIN)
+            return fail("the payout row does not name the admin: " + rows.get(0));
+        return pass("an admin payout's ledger row names the admin");
     }
 
     private TestResult test_adminClear(List<Integer> accounts) throws Exception

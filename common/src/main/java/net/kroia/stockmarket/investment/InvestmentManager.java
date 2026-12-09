@@ -419,7 +419,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance += amount;
                 a.paidIn += amount;
                 changed(a);
-                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.DEPOSIT, null, 0, 0, amount, Double.NaN, 0, null));
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.DEPOSIT, null, 0, 0, amount, Double.NaN, 0, null), actor);
                 save();
             }
             case MAIN_TO_BANK -> {
@@ -432,7 +432,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.paidIn -= amount;
                 if (a.mainBalance == 0) a.payoutFailed = false; // SM-436: the stuck money left
                 changed(a);
-                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.WITHDRAW, null, 0, 0, amount, Double.NaN, 0, null));
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.WITHDRAW, null, 0, 0, amount, Double.NaN, 0, null), actor);
                 save();
             }
             case MAIN_TO_ISOLATED -> {
@@ -446,7 +446,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance -= amount;
                 s.isolatedBalance += amount;
                 changed(a);
-                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.TO_ISOLATED, itemID, 0, 0, amount, Double.NaN, 0, null));
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.TO_ISOLATED, itemID, 0, 0, amount, Double.NaN, 0, null), actor);
             }
             case ISOLATED_TO_MAIN -> {
                 InvestmentAccount.ItemState s = a == null || itemID == null ? null : a.items.get(itemID);
@@ -458,7 +458,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.mainBalance += amount;
                 if (s.isEmpty()) a.items.remove(itemID);
                 changed(a);
-                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.FROM_ISOLATED, itemID, 0, 0, amount, Double.NaN, 0, null));
+                notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.FROM_ISOLATED, itemID, 0, 0, amount, Double.NaN, 0, null), actor);
             }
         }
         return Result.SUCCESS;
@@ -479,12 +479,27 @@ public final class InvestmentManager implements IInvestmentFillListener
         ItemID currency = markets().getTradingCurrencyID();
         IServerBank bank = type == LedgerType.BANK_TO_INVESTMENT ? account.getBank(currency) : account.getOrCreateBank(currency);
         if (bank == null) return BankStatus.FAILED_NO_BANK;
+        // SM-457: an admin payout names the admin; other system moves stay "system"
+        LedgerActor who = actor != null ? TransactionLedger.player(actor) : adminActor != null ? adminActor : LedgerActor.system();
+        if (actor == null && adminActor != null) actor = adminActor.uuid();
         BankStatus status = TransactionLedger.tagged(type, actor, null,
                 () -> type == LedgerType.BANK_TO_INVESTMENT ? bank.withdraw(amount) : bank.deposit(amount));
         if (status == BankStatus.SUCCESS)
             TransactionLedger.INSTANCE.log(accountNr, type, currency, amount,
-                    actor != null ? TransactionLedger.player(actor) : LedgerActor.system(), null, null);
+                    who, null, null);
         return status;
+    }
+
+    /**
+     * SM-454/457: the admin while {@link #applyAdminActions} runs (null otherwise). Events, fills and the payout's
+     * ledger row of an admin action name him. The engine causes (liquidation, settlement, stop loss, take profit,
+     * resting limit fills) have no actor: no player acted at that moment.
+     */
+    @Nullable private LedgerActor adminActor;
+
+    @Nullable private UUID currentActor()
+    {
+        return adminActor == null ? null : adminActor.uuid();
     }
 
     // ── Market orders ────────────────────────────────────────────────────────
@@ -565,6 +580,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         {
             s.pendingOrder = order;
             s.pendingCause = InvestmentHistory.Cause.PLAYER;
+            s.pendingActor = player;
             // SM-434 reduce-only: the take profits may cover only what this close leaves of the position
             if (reducing) trimTakeProfits(itemID, s, Math.abs(size) - Math.abs(volume));
             changed(a);
@@ -1020,7 +1036,8 @@ public final class InvestmentManager implements IInvestmentFillListener
         InvestmentHistory h = history(a.accountNr);
         h.totals(id).realized += f.realized();
         store.insertFill(a.accountNr, new InvestmentHistory.Fill(now, id, filledVolume,
-                InvestmentMath.averagePrice(filledVolume, money, scale()), f.realized(), cause));
+                InvestmentMath.averagePrice(filledVolume, money, scale()), f.realized(), cause),
+                cause == InvestmentHistory.Cause.PLAYER ? s.pendingActor : currentActor());
         if (sizeBefore != 0 && Long.signum(s.size) != Long.signum(sizeBefore))
         {
             closeTrade(a, h, id, s, cause, balanceBefore, text, now);
@@ -1051,7 +1068,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 InvestmentMath.averagePrice(s.tradeExitVolume, s.tradeExitMoney, scale()), s.tradeProfit,
                 InvestmentMath.fractionOf(s.tradeProfit, balanceBefore), cause, s.tradeShortfall);
         h.addClosed(c);
-        store.insertClosed(a.accountNr, c);
+        store.insertClosed(a.accountNr, c, s.leverage, s.isolated); // SM-455: fixed while the trade is open
         recordProfitPoint(a, h, id, now);
         InvestmentHistory.EventKind kind = switch (cause)
         {
@@ -1073,8 +1090,14 @@ public final class InvestmentManager implements IInvestmentFillListener
      */
     private void notify(int accountNr, InvestmentHistory.Event event)
     {
+        notify(accountNr, event, currentActor());
+    }
+
+    /** @param actor SM-454: the player or admin whose request caused the event; null = the engine */
+    private void notify(int accountNr, InvestmentHistory.Event event, @Nullable UUID actor)
+    {
         InvestmentHistory.Event e = history(accountNr).number(event, System.currentTimeMillis());
-        store.insertEvent(accountNr, e);
+        store.insertEvent(accountNr, e, actor);
         markDirty(); // the event number and read mark are saved with the state
         switch (e.kind())
         {
@@ -1090,7 +1113,18 @@ public final class InvestmentManager implements IInvestmentFillListener
      */
     public void addAdminEvent(int accountNr, String text)
     {
-        notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.ADMIN, null, 0, 0, 0, Double.NaN, 0, text));
+        addAdminEvent(accountNr, text, 0, 0);
+    }
+
+    /**
+     * SM-456: {@link #addAdminEvent(int, String)} with the change as numbers.
+     *
+     * @param amount signed change of the money the action made (raw), 0 when it moves none
+     * @param extra  the new value (raw), 0 when there is none
+     */
+    public void addAdminEvent(int accountNr, String text, long amount, long extra)
+    {
+        notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.ADMIN, null, 0, 0, amount, Double.NaN, extra, text));
     }
 
     private static void removeFromBuffers(ServerMarket m, Order order)
@@ -1242,6 +1276,8 @@ public final class InvestmentManager implements IInvestmentFillListener
         for (InvestmentAdminAction act : actions)
             if (!adminActionFits(a, act)) return AdminResult.INVALID;
         LedgerActor actor = LedgerActor.admin(adminUuid, adminName);
+        adminActor = actor;
+        try {
         for (InvestmentAdminAction act : actions)
         {
             a = accounts.get(accountNr);
@@ -1252,6 +1288,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             a = accounts.get(accountNr);
             if (a != null) a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
         }
+        } finally { adminActor = null; }
         save();
         return AdminResult.OK;
     }
@@ -1282,6 +1319,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         String type = "investment_" + act.kind().name().toLowerCase(Locale.ROOT);
         String state;
         String event = null; // null = the action writes its own event
+        long eventAmount = 0, eventExtra = 0; // SM-456: balance edits: signed change and new value
         switch (act.kind())
         {
             case CLOSE_POSITION -> {
@@ -1320,6 +1358,8 @@ public final class InvestmentManager implements IInvestmentFillListener
                 long delta = act.amount() - a.mainBalance;
                 state = "main_balance " + a.mainBalance + "->" + act.amount();
                 a.mainBalance = act.amount();
+                eventAmount = delta;
+                eventExtra = act.amount();
                 a.paidIn += delta; // the edit counts as paid in / out, so the profit percentage is not distorted
                 if (a.mainBalance == 0) a.payoutFailed = false;
                 changed(a);
@@ -1332,6 +1372,8 @@ public final class InvestmentManager implements IInvestmentFillListener
                 state = "isolated_balance " + s.isolatedBalance + "->" + act.amount();
                 s.isolated = true;
                 s.isolatedBalance = act.amount();
+                eventAmount = delta;
+                eventExtra = act.amount();
                 a.paidIn += delta;
                 changed(a);
                 event = adminName + ": set the isolated balance of " + item + " to " + MoneyFormat.format(act.amount())
@@ -1357,11 +1399,12 @@ public final class InvestmentManager implements IInvestmentFillListener
                 a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
                 changed(a);
                 state = "cleared money " + money;
+                eventAmount = -money;
                 event = adminName + ": cleared the account (deleted " + MoneyFormat.format(money) + " and all positions and orders)";
             }
             default -> { return; }
         }
-        if (event != null) addAdminEvent(nr, event);
+        if (event != null) addAdminEvent(nr, event, eventAmount, eventExtra);
         AdminAudit.adminChange(type, "account " + nr + (item.isEmpty() ? "" : " item " + AdminAudit.quote(item)), state, actor);
         InvestmentAccount now = accounts.get(nr);
         if (now != null && now.items.isEmpty() && !now.locked && now.mainBalance == 0 && !now.payoutFailed
@@ -1568,7 +1611,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 if (s.pendingCause == InvestmentHistory.Cause.PLAYER && !s.liquidating && o.getFilledVolume() != 0)
                     notify(a.accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.ORDER_FILLED, e.getKey(),
                             o.getFilledVolume(), InvestmentMath.averagePrice(o.getFilledVolume(), o.getTransferredMoney(), scale()),
-                            0, Double.NaN, 0, null));
+                            0, Double.NaN, 0, null), s.pendingActor);
                 if (s.liquidating && s.size != 0 && o.getFilledVolume() == 0)
                     closeAtLastPrice(a, e.getKey(), s, InvestmentHistory.Cause.LIQUIDATION, "liquidation, empty book");
                 if (s.size == 0 && s.liquidating)
@@ -1989,6 +2032,12 @@ public final class InvestmentManager implements IInvestmentFillListener
             histories.put(h.accountNr, h);
         }
         return true;
+    }
+
+    /** Test helper: the database rows of an account in an Investment* table (column name to value). */
+    public CompletableFuture<List<Map<String, Object>>> test_rows(String table, int accountNr)
+    {
+        return store.test_rows(table, accountNr);
     }
 
     /**

@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS InvestmentFill (
     volume INTEGER NOT NULL,
     price INTEGER NOT NULL,
     realized INTEGER NOT NULL,
-    cause INTEGER NOT NULL
+    cause INTEGER NOT NULL,
+    actor TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_investment_fill_account ON InvestmentFill (accountid, id);
 
@@ -22,7 +23,9 @@ CREATE TABLE IF NOT EXISTS InvestmentClosedPosition (
     profit INTEGER NOT NULL,
     fraction REAL,
     ended_by INTEGER NOT NULL,
-    shortfall INTEGER NOT NULL
+    shortfall INTEGER NOT NULL,
+    leverage INTEGER NOT NULL,
+    isolated INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_investment_closed_account ON InvestmentClosedPosition (accountid, id);
 
@@ -38,7 +41,8 @@ CREATE TABLE IF NOT EXISTS InvestmentEvent (
     amount INTEGER NOT NULL,
     fraction REAL,
     extra INTEGER NOT NULL,
-    text TEXT NOT NULL
+    text TEXT NOT NULL,
+    actor TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_investment_event_account ON InvestmentEvent (accountid, id);
 
