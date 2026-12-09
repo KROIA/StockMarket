@@ -142,7 +142,7 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         addTest("market_interface_recipe", this::test_marketInterfaceRecipe);
         addTest("market_interface_block", () -> !CC_BUILD ? skip("this build has no Market Interface block") : withFov(50, () -> corner("stockmarket/market-interface-block.png", SCENE,
                 34.1, -60.0, -24.9, 135f, 26f, this::interfaceBackdrop, () -> new Rectangle(560, 140, 800, 800))));
-        addTest("market_interface_setup", this::test_marketInterfaceSetup);
+        addTest("market_interface_setup", requiresMod("computercraft", this::test_marketInterfaceSetup)); // TK-18: skips without CC
     }
 
     // ---------------------------------------------------------------- home corner
@@ -585,8 +585,6 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
      */
     private TestResult test_marketInterfaceSetup() {
         if (cornerProblem != null) return skip(cornerProblem);
-        if (!net.kroia.banksystem.integration.computercraft.ComputerCraftSupport.isInstalled())
-            return skip("CC: Tweaked is not loaded in this cell (run_matrix --extra-mods <dir>/neoforge/<cc jar>)");
         Path page = findWorkspaceFile("Docs/docs/stockmarket/computercraft.md");
         if (page == null) return skip("no Docs/docs/stockmarket/computercraft.md in a parent folder of the game dir");
         try {
