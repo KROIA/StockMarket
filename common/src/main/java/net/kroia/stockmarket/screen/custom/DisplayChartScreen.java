@@ -1,5 +1,10 @@
 package net.kroia.stockmarket.screen.custom;
 
+import net.kroia.banksystem.integration.computercraft.ComputerCraftSupport;
+import net.kroia.banksystem.integration.computercraft.drawing.DisplayDrawing;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawCall;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawFrame;
+import net.kroia.banksystem.integration.computercraft.drawing.DrawingLayer;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.client.ClientCompat;
@@ -39,6 +44,23 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
     private final Button configureButton;
     /** SM-420: auto-scale Y toggle; only exists in this opened view, never on the block face. */
     private final CheckBox autoScaleBox;
+    // SM-447: the block's Lua drawing, split into two layers because canvas shapes are stretched to the chart area
+    // (scaled) while chart shapes are mapped by the chart's axes (not scaled). Each layer has its own filtered copy.
+    private final DisplayDrawing canvasDrawing = new DisplayDrawing(ComputerCraftSupport.DISPLAY_LIMITS);
+    private final DisplayDrawing chartDrawing = new DisplayDrawing(ComputerCraftSupport.DISPLAY_LIMITS);
+    private DrawFrame lastSourceFrame = null;
+    private int[] canvasSize = {1, 1};
+    private final DrawingLayer canvasLayer = new DrawingLayer() {
+        @Override
+        protected void render() {
+            // canvas px -> chart area px, x and y independently; the pose is already at this layer's origin
+            graphicsPushPose();
+            graphicsScale((float) getWidth() / canvasSize[0], (float) getHeight() / canvasSize[1]);
+            super.render();
+            graphicsPopPose();
+        }
+    };
+    private final DrawingLayer chartLayer = new DrawingLayer();
 
     public DisplayChartScreen(BlockPos controllerPos, ItemID itemID, ItemID secondItemID, long blockKey, CompoundTag initialViewport) {
         super(Component.translatable("gui.stockmarket.display_config_screen.price_chart"));
@@ -52,6 +74,13 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
             chart.setInitialViewport(initialViewport);
         }
         addElement(chart);
+        // the layers draw only; setInteractive(true) avoids the grey "non interactive" overlay of the base class
+        canvasLayer.setInteractive(true);
+        chartLayer.setInteractive(true);
+        canvasLayer.bind(canvasDrawing, () -> null);
+        chartLayer.bind(chartDrawing, () -> chart.asChartSpaceMapper());
+        addElement(canvasLayer);
+        addElement(chartLayer);
 
         // SM-420: the setting rides in the viewport tag, so it is saved/synced with the existing viewport path
         autoScaleBox = new CheckBox(Component.translatable("gui.stockmarket.display_chart_screen.auto_scale_y").getString());
@@ -89,13 +118,36 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
         autoScaleBox.setBounds(p, p, Math.max(120, autoScaleBox.getTextWidth(autoScaleBox.getText()) + 24), buttonH);
         int chartY = p + buttonH + p;
         chart.setBounds(p, chartY, getWidth() - p * 2, getHeight() - chartY - p);
+        canvasLayer.setBounds(chart.getLeft(), chart.getTop(), chart.getWidth(), chart.getHeight());
+        // chart-space pixels come in the chart's parent space (this screen), so this layer covers the whole screen
+        chartLayer.setBounds(0, 0, getWidth(), getHeight());
     }
 
     @Override
     //public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) { // mc<=1.21.11
     public void render(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) { // mc>=26.1
+        refreshDrawing();
         super.render(guiGraphics, mouseX, mouseY, partialTick);
         syncViewportToDisplay();
+    }
+
+    /**
+     * SM-447: picks up a new frame of the controller's drawing. The frame object only changes when a new one arrives
+     * (DisplayFramePacket / load), so an identity check per render is enough; it is then split by space.
+     */
+    private void refreshDrawing() {
+        DrawFrame source = DrawFrame.EMPTY;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && mc.level.getBlockEntity(controllerPos) instanceof StockMarketDisplayBlockEntity e) {
+            source = e.drawing().shown();
+            canvasSize = e.canvasSize();
+        }
+        if (source == lastSourceFrame) return;
+        lastSourceFrame = source;
+        canvasDrawing.setShown(new DrawFrame(source.calls().stream().filter(c -> !c.chart()).toList()));
+        chartDrawing.setShown(new DrawFrame(source.calls().stream().filter(DrawCall::chart).toList()));
+        canvasLayer.invalidate();
+        chartLayer.invalidate();
     }
 
     @Override
