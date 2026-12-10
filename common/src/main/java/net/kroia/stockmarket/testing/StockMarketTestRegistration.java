@@ -147,6 +147,8 @@ public class StockMarketTestRegistration {
             TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketInterfaceSlaveTestSuite()); // SM-375 (slave only)
         if (net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED)
             TestRegistry.register(new net.kroia.stockmarket.testing.tests.DisplayViewLogicTestSuite()); // SM-447 (master only)
+        if (net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED)
+            registerByName("net.kroia.stockmarket.testing.tests.MarketCcPeripheralTests"); // BS-323 (src/cc; needs CC: Tweaked)
         TestRegistry.register(new DatabaseTestSuite());
         TestRegistry.register(new MarketPriceManagerTestSuite());
         TestRegistry.register(new OrderRecordManagerTestSuite());
@@ -178,5 +180,16 @@ public class StockMarketTestRegistration {
         // Last: the removed-suite's phase 1 leaves the sync setting on (autotest runs only).
         TestRegistry.register(new AdminFlagSyncLuckPermsTests());
         TestRegistry.register(new StockMarketLuckPermsRemovedTests());
+    }
+
+    /** Registers a suite that exists only in the CC source set (src/cc); by name so the nocc build still compiles. */
+    private static void registerByName(String className) {
+        try {
+            TestRegistry.register((net.kroia.testkit.TestSuite) Class.forName(className).getDeclaredConstructor().newInstance());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot register " + className, e);
+        } catch (LinkageError e) {
+            // offline JUnit run: the CC API is compileOnly, so the suite cannot load there; skip it
+        }
     }
 }
