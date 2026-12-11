@@ -50,7 +50,6 @@ public class CompositionView extends StockMarketGuiElement {
     private double total;
     private int pieHeight = 120;
     private boolean showTable = true;
-    private int minHeight = 0;
 
     public CompositionView() {
         setEnableBackground(false);
@@ -84,14 +83,8 @@ public class CompositionView extends StockMarketGuiElement {
     /** @param height height of the pie area in pixels (default 120) */
     public void setPieHeight(int height) { this.pieHeight = height; layoutChanged(); }
 
-    /** @param height SM-481: minimum height of the view, so a panel is filled (table list full height, pie centered) */
-    public void setMinHeight(int height) { if (height == minHeight) return; this.minHeight = height; setHeight(getPreferredHeight()); layoutChanged(); }
-
     /** SM-481: highlights the slice of a part (index in the list given to setParts), -1 for none; parts without a slice clear it. */
     public void highlightPart(int partIndex) { pie.setHighlightedSlice(partIndex < 0 ? -1 : sliceParts.indexOf(partIndex)); }
-
-    /** @return the height this view needs for its current rows */
-    public int getPreferredHeight() { return Math.max(minHeight, Math.max(pieHeight, showTable ? SortableListHeader.DEFAULT_HEIGHT + parts.size() * ROW_H : 0) + 2 * padding); }
 
     /**
      * Shows a new composition.
@@ -99,6 +92,12 @@ public class CompositionView extends StockMarketGuiElement {
      * @param newParts the rows, in leg order
      */
     public void setParts(List<Part> newParts) {
+        // same legs (item, quantity, name): only the prices changed, keep the row elements (hover, scroll position)
+        boolean sameStructure = newParts.size() == parts.size();
+        for (int i = 0; sameStructure && i < parts.size(); i++) {
+            Part a = parts.get(i), b = newParts.get(i);
+            sameStructure = a.name().equals(b.name()) && a.quantity() == b.quantity();
+        }
         parts.clear();
         parts.addAll(newParts);
         total = 0;
@@ -113,15 +112,17 @@ public class CompositionView extends StockMarketGuiElement {
             sliceParts.add(i);
         }
         pie.setSlices(slices);
-        if (showTable) fillRows();
-        setHeight(getPreferredHeight());
+        // ponytail: rows keep their sort order while only prices change; a click on a column title re-sorts
+        if (showTable && !sameStructure) fillRows();
+        if (!showTable) setHeight(pieHeight + 2 * padding);
         layoutChanged();
     }
 
     private static int color(int partIndex) { return PALETTE[partIndex % PALETTE.length]; }
 
     private void fillRows() {
-        header.refill(rows, parts, RowView::new);
+        header.refill(rows, parts, p -> new RowView(parts.indexOf(p)));
+        layoutChanged(); // re-lay the new rows at once
     }
 
     private double share(Part p) { return total <= 0 ? 0 : p.value() / total * 100.0; }
@@ -146,7 +147,7 @@ public class CompositionView extends StockMarketGuiElement {
         pie.setBounds(getWidth() - size - padding, (getHeight() - size) / 2, size, size);
         int tw = pie.getLeft() - padding;
         header.setBounds(0, padding, tw, SortableListHeader.DEFAULT_HEIGHT);
-        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, Math.max(0, Math.max(parts.size() * ROW_H, getHeight() - 2 * padding - SortableListHeader.DEFAULT_HEIGHT)));
+        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, Math.max(0, getHeight() - 2 * padding - SortableListHeader.DEFAULT_HEIGHT)); // the list scrolls on its own
     }
 
     @Override
@@ -156,11 +157,12 @@ public class CompositionView extends StockMarketGuiElement {
 
     /** One table row: colour swatch, icon, name and the numbers, aligned with the header columns. */
     private final class RowView extends GuiElement {
-        private final Part part;
+        /** Index into {@link #parts}; the part is read each frame so price updates show without rebuilding the row. */
+        private final int idx;
 
-        RowView(Part part) {
+        RowView(int idx) {
             super(0, 0, 100, ROW_H);
-            this.part = part;
+            this.idx = idx;
             setEnableBackground(false);
             setEnableOutline(false);
         }
@@ -172,15 +174,17 @@ public class CompositionView extends StockMarketGuiElement {
 
         @Override
         protected void render() {
+            if (idx < 0 || idx >= parts.size()) return;
+            Part part = parts.get(idx);
             boolean over = isMouseOver(); // SM-476: hovering a row highlights its slice
-            if (over) pie.setHighlightedSlice(sliceParts.indexOf(parts.indexOf(part)));
+            if (over) pie.setHighlightedSlice(sliceParts.indexOf(idx));
             else if (wasHover) pie.setHighlightedSlice(-1);
             wasHover = over;
             int w = getWidth();
             int[] cw = SortableListHeader.columnWidths(header.getColumns(), w);
             int[] cx = new int[cw.length];
             for (int i = 1; i < cw.length; i++) cx[i] = cx[i - 1] + cw[i - 1];
-            drawRect(2, 5, 6, 8, color(parts.indexOf(part)));
+            drawRect(2, 5, 6, 8, color(idx));
             drawItem(part.stack(), 10, 1);
             drawText(part.name(), 28, 5, 0xFFFFFFFF, 0.9f);
             boolean isShort = part.quantity() < 0;

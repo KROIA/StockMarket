@@ -7,8 +7,6 @@ import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.TextBox;
-import net.kroia.modutilities.gui.elements.VerticalListView;
-import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.investment.IndexDefinition;
 import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.networking.request.IndexAdminRequest;
@@ -48,7 +46,6 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
 
     private final Label title = new Label("");
     private final CompositionView composition = new CompositionView();
-    private final VerticalListView compositionScroll = new VerticalListView();
     private final CheckBox maintenance = IndexClient.tip(new CheckBox(IndexClient.tr("settings.maintenance")), "settings.maintenance.tooltip");
     private final CheckBox allowed = IndexClient.tip(new CheckBox(IndexClient.tr("settings.allowed")), "settings.allowed.tooltip");
     private final Label nameLabel = IndexClient.tip(new Label(IndexClient.tr("settings.name")), "settings.name.tooltip");
@@ -90,12 +87,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         nameBox.setOnTextChanged(t -> refreshButtons());
         maintenance.setOnStateChanged(on -> { if (!loading) setFlag(IndexAdminRequest.Kind.SET_MAINTENANCE, on); });
         allowed.setOnStateChanged(on -> { if (!loading) setFlag(IndexAdminRequest.Kind.SET_ALLOWED, on); });
-        LayoutVertical lv = new LayoutVertical();
-        lv.stretchX = true;
-        lv.stretchY = false;
-        compositionScroll.setLayout(lv);
-        compositionScroll.addChild(composition);
-        for (var e : List.of(title, chart, depth, oiLabel, oiValue, compositionScroll, maintenance, allowed, nameLabel, nameBox, iconLabel, iconView, changeIcon,
+        for (var e : List.of(title, chart, depth, oiLabel, oiValue, composition, maintenance, allowed, nameLabel, nameBox, iconLabel, iconView, changeIcon,
                 leverageLabel, leverageValue, hoursLabel, hoursValue, createdLabel, createdValue, legNote, banner, apply, help, ticker))
             addElement(e);
         for (Label l : List.of(oiLabel, nameLabel, iconLabel, leverageLabel, hoursLabel, createdLabel)) l.setAlignment(Label.Alignment.RIGHT);
@@ -156,10 +148,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
             String name = stack.isEmpty() ? leg.item().getName() : stack.getHoverName().getString();
             parts.add(new CompositionView.Part(stack, name, leg.quantity(), m == null ? Double.NaN : m.getCurrentMarketRealPrice(), false));
         }
-        int before = composition.getHeight();
         composition.setParts(parts);
-        if (before != composition.getHeight())
-            compositionScroll.setBounds(compositionScroll.getLeft(), compositionScroll.getTop(), compositionScroll.getWidth(), compositionScroll.getHeight());
     }
 
     /** Computes the common trading hours of the legs from their market settings. */
@@ -257,10 +246,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         banner.setBounds(rx, y += EH, rw, EH);
         apply.setBounds(rx, top + upperH - EH, rw, EH);
         int lowTop = top + upperH + S;
-        compositionScroll.setBounds(P, lowTop, w, P + h - lowTop);
-        composition.setWidth(compositionScroll.getContainerWidth());
-        // SM-481: viewport height = list height - 2 border px - 2 layout paddings (getContainerHeight() is the CONTENT height, feeding it back would grow every pass)
-        composition.setMinHeight(Math.max(0, compositionScroll.getHeight() - 2 - 2 * compositionScroll.getLayout().padding));
+        composition.setBounds(P, lowTop, w, P + h - lowTop); // SM-481: plain panel, its own list scrolls
         ticker.setBounds(0, 0, 1, 1);
     }
 
