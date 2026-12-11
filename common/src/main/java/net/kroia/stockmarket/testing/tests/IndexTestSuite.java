@@ -163,6 +163,16 @@ public class IndexTestSuite extends TestSuite
         }
     }
 
+    /** Moves the prices of A and B and rebuilds their virtual books around the new price (bids below, asks above). */
+    private void movePrices(long price)
+    {
+        for (ServerMarket m : new ServerMarket[]{mA, mB})
+        {
+            m.test_setCurrentMarketPrice(price);
+            m.test_resetVirtualOrderBookVolume();
+        }
+    }
+
     private void step(int times)
     {
         for (int i = 0; i < times; i++)
@@ -266,9 +276,15 @@ public class IndexTestSuite extends TestSuite
         if (p == null || p.units <= 0) return fail("no position opened");
         if (p.legSize[0] <= 0 || p.legSize[1] >= 0 || p.legSize[0] != -p.legSize[1]) return fail("legs " + p.legSize[0] + "/" + p.legSize[1]);
         if (manager.getOpenInterest(B)[1] != -p.legSize[1]) return fail("the short leg is not in the short open interest of B");
+        // the order moved the leg prices (A up by its buy, B down by its short sale): the index price is A - B
         Long price = indices.price(d);
-        if (price == null || price != 0) return fail("index price " + price + " expected 0 (equal leg prices)");
-        return pass("buying an index with a negative leg shorts that leg; the index price can be zero");
+        if (price == null || price != mA.getCurrentMarketPrice() - mB.getCurrentMarketPrice())
+            return fail("index price " + price + " is not price(A) - price(B)");
+        mA.test_setCurrentMarketPrice(PRICE);
+        mB.test_setCurrentMarketPrice(PRICE);
+        price = indices.price(d);
+        if (price == null || price != 0) return fail("index price " + price + " expected 0 for equal leg prices");
+        return pass("buying an index with a negative leg shorts that leg; the index price is A - B and can be zero");
     }
 
     private TestResult test_safetyRule(List<Integer> accounts)
@@ -505,9 +521,12 @@ public class IndexTestSuite extends TestSuite
         if (indices.placeLimitEntry(nr, d.id, -scale, price, false, 2) != Result.WRONG_DIRECTION) return fail("an entry against the queued ones was accepted");
         step(3);
         if (p.units != 0) return fail("filled above the limit price");
-        if (manager.getOpenInterest(A)[0] != 2L * scale) return fail("the queued entry does not count in the open interest");
-        mA.test_setCurrentMarketPrice(PRICE * 9 / 10);
-        mB.test_setCurrentMarketPrice(PRICE * 9 / 10);
+        // queued entries count against the open-interest cap (getOpenInterest reports positions only)
+        manager.setMarketSettings(A, null, null, 2); // A: at most 2 items per side, all taken by the queued entry
+        if (indices.placeLimitEntry(nr, d.id, scale, price - 1000, false, 2) != Result.OPEN_INTEREST_LIMIT)
+            return fail("the queued entry does not count against the open-interest cap");
+        manager.setMarketSettings(A, null, null, -1);
+        movePrices(PRICE * 9 / 10);
         step(6);
         if (p.units <= 0) return fail("the limit entry did not fill when the price was reached");
         if (p.legSize[0] != p.legSize[1]) return fail("proportions broken");
@@ -558,8 +577,7 @@ public class IndexTestSuite extends TestSuite
         indices.placeMarketOrder(nr, d.id, -units / 2, false, 1, null);
         step(4);
         if (p.orders.size() != 1 || Math.abs(p.orders.get(0).units) > p.units) return fail("the take profit was not trimmed to the position");
-        mA.test_setCurrentMarketPrice(PRICE * 13 / 10);
-        mB.test_setCurrentMarketPrice(PRICE * 13 / 10);
+        movePrices(PRICE * 13 / 10);
         step(8);
         if (p.units != 0 || !p.orders.isEmpty()) return fail("the take profit did not close the position: units " + p.units + " orders " + p.orders.size());
         return pass("a take profit fills at its limit through the walk, is reduce-only and shrinks with the position");
