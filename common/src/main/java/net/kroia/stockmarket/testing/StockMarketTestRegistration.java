@@ -145,6 +145,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentTestSuite()); // SM-433
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexTestSuite()); // SM-462
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexSlaveTestSuite()); // SM-462
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.RemovedItemReportTestSuite()); // SM-464
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketSeriesTestSuite()); // SM-450
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthTestSuite()); // SM-437
         TestRegistry.register(new OrderbookTestSuite());

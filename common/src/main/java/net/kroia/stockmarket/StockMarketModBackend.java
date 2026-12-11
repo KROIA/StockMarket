@@ -206,6 +206,7 @@ public class StockMarketModBackend implements StockMarketAPI {
                 net.kroia.stockmarket.screen.widgets.DisplayCandlestickChart::new);
 
         EventRegistration.init();
+        net.kroia.stockmarket.investment.RemovedItemReport.register(); // SM-464: text for BankSystem's missing-item refusal
         // SM-325: once per JVM (constructor), so it also works on NeoForge where onServerSetup runs without a server.
         LifecycleEvent.SERVER_BEFORE_START.register(StockMarketModBackend::onServerBeforeStart);
         // AdminFlagSync.init() (LuckPerms listener) runs at server start, see onBankSystemSetupComplete (T-217).
