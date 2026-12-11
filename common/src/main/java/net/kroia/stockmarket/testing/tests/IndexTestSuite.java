@@ -74,6 +74,10 @@ public class IndexTestSuite extends TestSuite
         addTest("marketRemoved_retiresIndices", () -> scratch(this::test_marketRemoved));
         addTest("itemIdMerge_legsAddQuantities_netToZero_retire", () -> scratch(this::test_merge));
         addTest("stopLoss_closesAllLegs", () -> scratch(this::test_stopLoss));
+        addTest("limitEntry_queued_reserves_fillsPartially_cancelReleases", () -> scratch(this::test_limitEntry));
+        addTest("limitEntry_moneyShortAtFill_restCancelled", () -> scratch(this::test_limitShort));
+        addTest("takeProfit_fillsAtLimit_trimmedAfterClose", () -> scratch(this::test_takeProfit));
+        addTest("queuedOrders_cancelledOnRetire_andPersist", () -> scratch(this::test_queuedLifecycle));
         addTest("request_listAndAdminRights", () -> scratch(this::test_requests));
     }
 
@@ -480,6 +484,101 @@ public class IndexTestSuite extends TestSuite
         p = pos(nr, d);
         if (p != null && p.units != 0) return fail("the stop loss did not close the position, units " + p.units);
         return pass("a stop loss on the index price closes all legs together");
+    }
+
+    private TestResult test_limitEntry(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Lim", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        long price = indices.price(d); // 2 x PRICE
+        long reserve = net.kroia.stockmarket.investment.InvestmentMath.requiredMargin(2L * PRICE * 2, 2);
+        if (indices.placeLimitEntry(nr, d.id, 2L * scale, price - 1000, false, 2) != Result.SUCCESS) return fail("limit entry refused");
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.orders.size() != 1 || p.orders.get(0).reserve != reserve) return fail("reserve " + (p == null ? -1 : p.orders.get(0).reserve) + " expected " + reserve);
+        if (manager.snapshot(nr).indexPositions().get(0).orders().size() != 1) return fail("the order is not in the snapshot");
+        if (indices.placeLimitEntry(nr, d.id, -scale, price, false, 2) != Result.WRONG_DIRECTION) return fail("an entry against the queued ones was accepted");
+        step(3);
+        if (p.units != 0) return fail("filled above the limit price");
+        if (manager.getOpenInterest(A)[0] != 2L * scale) return fail("the queued entry does not count in the open interest");
+        mA.test_setCurrentMarketPrice(PRICE * 9 / 10);
+        mB.test_setCurrentMarketPrice(PRICE * 9 / 10);
+        step(6);
+        if (p.units <= 0) return fail("the limit entry did not fill when the price was reached");
+        if (p.legSize[0] != p.legSize[1]) return fail("proportions broken");
+        if (p.grossEntry() > 2L * PRICE * 2) return fail("filled more than the order");
+        if (p.orders.isEmpty()) { if (p.units != 2L * scale) return fail("order gone but not filled completely"); }
+        else
+        {
+            if (p.orders.get(0).units != 2L * scale - p.units) return fail("the rest is not what was left: " + p.orders.get(0).units);
+            long id = p.orders.get(0).id;
+            if (indices.cancelOrder(nr, d.id, id) != Result.SUCCESS) return fail("cancel refused");
+            if (!p.orders.isEmpty()) return fail("cancel left the order");
+        }
+        return pass("a queued entry reserves margin, waits above its limit, fills through the walk (partially keeps the rest) and cancels");
+    }
+
+    private TestResult test_limitShort(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Short", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 100_000);
+        long price = indices.price(d);
+        if (indices.placeLimitEntry(nr, d.id, 3L * scale, price + 100_000, true, 10) != Result.NOT_ENOUGH_MONEY) return fail("a reserve beyond the pool was accepted");
+        if (indices.placeLimitEntry(nr, d.id, 3L * scale, price + 100_000, false, 10) != Result.SUCCESS) return fail("entry refused");
+        IndexPosition p = pos(nr, d);
+        manager.transfer(nr, InvestmentManager.TransferKind.MAIN_TO_BANK, null, 99_000, null); // free money is gone before the fill
+        step(6);
+        if (!p.orders.isEmpty()) return fail("the rest was not cancelled when the money was short");
+        if (p.grossEntry() > 10_000 * 10) return fail("filled beyond the free money");
+        return pass("at fill the free money is checked again: what it covers fills, the rest is cancelled");
+    }
+
+    private TestResult test_takeProfit(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("TP", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        long units = p.units;
+        if (indices.placeTakeProfit(nr, d.id, units + scale, 2 * PRICE + 5000) != Result.EXCEEDS_POSITION) return fail("a take profit larger than the position was accepted");
+        if (indices.placeTakeProfit(nr, d.id, units, 2 * PRICE + 5000) != Result.SUCCESS) return fail("take profit refused");
+        if (indices.placeTakeProfit(nr, d.id, scale, 2 * PRICE + 6000) != Result.EXCEEDS_POSITION) return fail("take profits beyond the position together");
+        step(2);
+        if (p.units != units) return fail("filled below its limit");
+        // a manual partial close trims the take profit to what is left
+        indices.placeMarketOrder(nr, d.id, -units / 2, false, 1, null);
+        step(4);
+        if (p.orders.size() != 1 || Math.abs(p.orders.get(0).units) > p.units) return fail("the take profit was not trimmed to the position");
+        mA.test_setCurrentMarketPrice(PRICE * 13 / 10);
+        mB.test_setCurrentMarketPrice(PRICE * 13 / 10);
+        step(8);
+        if (p.units != 0 || !p.orders.isEmpty()) return fail("the take profit did not close the position: units " + p.units + " orders " + p.orders.size());
+        return pass("a take profit fills at its limit through the walk, is reduce-only and shrinks with the position");
+    }
+
+    private TestResult test_queuedLifecycle(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Life", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        long price = indices.price(d);
+        indices.placeLimitEntry(nr, d.id, scale, price - 1000, false, 2);
+        manager.save();
+        manager.test_reload();
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.orders.size() != 1 || p.orders.get(0).units != scale) return fail("the queued order did not survive save and load");
+        manager.getAccount(nr).locked = true;
+        boolean refused = indices.cancelOrder(nr, d.id, p.orders.get(0).id) == Result.ACCOUNT_LOCKED;
+        manager.getAccount(nr).locked = false;
+        if (!refused) return fail("the account lock was ignored");
+        indices.retire(d.id, "test");
+        createdIndices.remove((Integer) d.id);
+        if (!manager.getAccount(nr).indices.isEmpty()) return fail("retire left the queued order");
+        return pass("queued orders persist, follow the account lock and go with a retired index");
     }
 
     private TestResult test_requests(List<Integer> accounts) throws Exception

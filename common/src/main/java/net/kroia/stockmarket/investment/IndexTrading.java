@@ -304,7 +304,9 @@ public final class IndexTrading
     /** @return required margin on the gross value of the entry (I4) */
     long required(IndexPosition p)
     {
-        return InvestmentMath.requiredMargin(p.grossEntry(), p.leverage);
+        long reserve = 0;
+        for (IndexPosition.Resting r : p.orders) reserve += r.reserve; // SM-463: queued entries reserve margin
+        return InvestmentMath.requiredMargin(p.grossEntry(), p.leverage) + reserve;
     }
 
     private InvestmentManager.Pool isolatedPool(IndexDefinition d, IndexPosition p)
@@ -658,6 +660,7 @@ public final class IndexTrading
         if (units == Long.MAX_VALUE) units = 0;
         long[] realized = new long[n];
         long now = System.currentTimeMillis();
+        long unitsBefore = pos.units;
         for (int i = 0; i < n; i++)
         {
             long absFilled = Math.abs(pend.filled[i]);
@@ -692,6 +695,8 @@ public final class IndexTrading
         pos.units += (long) dir * units;
         if (pos.units == 0) Arrays.fill(pos.legSize, 0);
         book(a, d, pos, realized);
+        if (pend.restingId != 0) applyResting(pos, pend, units);
+        if (Math.abs(pos.units) < Math.abs(unitsBefore)) trimTakeProfits(pos); // reduce-only (design 4.3)
         if (pend.excess.isEmpty())
         {
             pos.pending = null;
@@ -813,6 +818,7 @@ public final class IndexTrading
                     + "), units " + p.units + ", profit " + Arrays.stream(realized).sum());
         }
         p.units = 0;
+        p.orders.clear(); // SM-463
         Arrays.fill(p.legSize, 0);
         Arrays.fill(p.legEntry, 0);
         p.stopLossSet = false;
@@ -981,6 +987,7 @@ public final class IndexTrading
         if (!p.liquidating)
         {
             cancelPending(d, p);
+            p.orders.clear(); // SM-463: queued orders go, their reserve is free again
             p.liquidating = true;
             backend.LOGGER.info("[Index] account " + a.accountNr + ": liquidating " + d.name + " (units " + p.units + ")");
             im.changed(a);
@@ -1001,6 +1008,7 @@ public final class IndexTrading
             if (price == null) continue;
             if (p.units > 0 ? price <= p.stopLoss : price >= p.stopLoss)
             {
+                p.orders.clear(); // SM-463
                 // the stop loss stays set until the position is flat: an unfilled rest is closed again next step
                 placeEngineClose(a, d, p, InvestmentHistory.Cause.STOP_LOSS); // market order, no price guarantee
                 im.changed(a);
@@ -1039,6 +1047,218 @@ public final class IndexTrading
         p.stopLoss = off ? 0 : price;
         im.changed(a);
         return Result.SUCCESS;
+    }
+
+    // ── Queued limit entries and take profits (I6, I7, I23) ──────────────────
+
+    /**
+     * Queues a limit entry: opens or enlarges the position when the walk reaches {@code price}. Reserves
+     * {@code units × gross value at the current leg prices ÷ leverage} of the pool (I23). Not against the position, and
+     * on a flat index all entries point the same way. Refused on a close-only index. Margin mode and leverage are set
+     * and fixed like for a market order.
+     *
+     * @param units    raw signed index units (+ buy, - sell), rounded down to 0.01
+     * @param price    limit on the index price (signed)
+     * @param isolated margin mode
+     * @param leverage one of the index's own leverages
+     */
+    public Result placeLimitEntry(int accountNr, int indexId, long units, long price, boolean isolated, int leverage)
+    {
+        return placeResting(accountNr, indexId, false, units, price, isolated, leverage);
+    }
+
+    /**
+     * Queues a take profit: a reduce-only order against the position that fills when the walk reaches {@code price}.
+     * All take profits together are at most the position.
+     *
+     * @param units raw index units to close, &gt; 0 (the direction follows from the position)
+     * @param price limit on the index price (signed): a long sells at this price or higher
+     */
+    public Result placeTakeProfit(int accountNr, int indexId, long units, long price)
+    {
+        return placeResting(accountNr, indexId, true, Math.abs(units), price, false, 0);
+    }
+
+    private Result placeResting(int accountNr, int indexId, boolean takeProfit, long units, long price, boolean isolated, int leverage)
+    {
+        if (!im.isEnabled()) return Result.DISABLED;
+        long step = IndexWalk.step(scale());
+        units = Long.signum(units) * (Math.abs(units) / step * step);
+        if (units == 0) return Result.INVALID_AMOUNT;
+        InvestmentAccount a = im.getAccount(accountNr);
+        Result lock = im.checkLocks(accountNr, a);
+        if (lock != Result.SUCCESS) return lock;
+        IndexDefinition d = defs.get(indexId);
+        if (d == null) return Result.NO_MARKET;
+        if (a == null) return takeProfit ? Result.NO_POSITION : Result.NOT_ENOUGH_MONEY;
+        IndexPosition pos = a.indices.get(indexId);
+        if (pos != null)
+        {
+            if (pos.locked) return Result.ITEM_LOCKED;
+            if (pos.liquidating) return Result.LIQUIDATING;
+        }
+        if (stateOf(d) != State.OPEN) return Result.MARKET_CLOSED;
+        long size = pos == null ? 0 : pos.units;
+        long reserve = 0;
+        if (takeProfit)
+        {
+            if (size == 0) return Result.NO_POSITION;
+            units = -Long.signum(size) * Math.abs(units);
+            long total = Math.abs(units);
+            for (IndexPosition.Resting r : pos.orders) if (r.takeProfit) total += Math.abs(r.units);
+            if (total > Math.abs(size)) return Result.EXCEEDS_POSITION;
+        }
+        else
+        {
+            if (size != 0 && Long.signum(units) != Long.signum(size)) return Result.WRONG_DIRECTION;
+            if (pos != null && size == 0)
+                for (IndexPosition.Resting r : pos.orders)
+                    if (!r.takeProfit && Long.signum(r.units) != Long.signum(units)) return Result.WRONG_DIRECTION;
+            if (!openAllowed(d)) return Result.NOT_ALLOWED;
+            if (Arrays.stream(d.leverages).noneMatch(l -> l == leverage)) return Result.LEVERAGE_NOT_ALLOWED;
+            for (int i = 0; i < d.legs().size(); i++)
+            {
+                IndexDefinition.Leg l = d.legs().get(i);
+                boolean legLong = (units > 0) == (l.quantity() > 0);
+                if (Math.abs(units) * Math.abs(l.quantity()) > im.openInterestRoom(im.market(l.item()), legLong, null))
+                    return Result.OPEN_INTEREST_LIMIT;
+            }
+            boolean fixed = pos != null && (size != 0 || pos.pending != null || !pos.orders.isEmpty());
+            if (fixed && (pos.isolated != isolated || pos.leverage != leverage)) return Result.SETTINGS_LOCKED;
+            if (pos == null) pos = getOrCreate(a, d);
+            if (pos.isolated != isolated || pos.leverage != leverage)
+            {
+                if (pos.isolated && !isolated)
+                {
+                    a.mainBalance += pos.isolatedBalance;
+                    pos.isolatedBalance = 0;
+                }
+                pos.isolated = isolated;
+                pos.leverage = leverage;
+            }
+            reserve = InvestmentMath.requiredMargin(grossAtCurrent(d, Math.abs(units)), leverage);
+            if (reserve > poolOf(a, d, pos).available())
+            {
+                if (pos.isEmpty()) a.indices.remove(indexId);
+                return Result.NOT_ENOUGH_MONEY;
+            }
+        }
+        pos.orders.add(new IndexPosition.Resting(++a.lastOrderId, takeProfit, price, units, reserve));
+        im.changed(a);
+        return Result.SUCCESS;
+    }
+
+    /** Gross value {@code Σ |quantity| × leg price × units} at the current leg prices (raw money). */
+    private long grossAtCurrent(IndexDefinition d, long units)
+    {
+        long perUnit = 0;
+        for (IndexDefinition.Leg l : d.legs())
+            perUnit += (long) Math.abs(l.quantity()) * im.market(l.item()).getCurrentMarketPrice();
+        return InvestmentMath.mulDiv(perUnit, units, scale());
+    }
+
+    /** Cancels a queued limit entry or take profit; the entry's reserve is free again. Allowed while the index is closed. */
+    public Result cancelOrder(int accountNr, int indexId, long orderId)
+    {
+        InvestmentAccount a = im.getAccount(accountNr);
+        Result lock = im.checkLocks(accountNr, a);
+        if (lock != Result.SUCCESS) return lock;
+        IndexPosition p = a == null ? null : a.indices.get(indexId);
+        IndexPosition.Resting r = p == null ? null : p.orders.stream().filter(o -> o.id == orderId).findFirst().orElse(null);
+        if (r == null) return Result.NO_ORDER;
+        if (p.locked) return Result.ITEM_LOCKED;
+        p.orders.remove(r);
+        if (p.pending != null && p.pending.restingId == orderId) p.pending.restingId = 0;
+        if (p.isEmpty()) a.indices.remove(indexId);
+        im.changed(a);
+        return Result.SUCCESS;
+    }
+
+    /** Reduce-only: cuts the take profits so their total is at most the position; a flat position loses all orders. */
+    private void trimTakeProfits(IndexPosition p)
+    {
+        if (p.units == 0)
+        {
+            p.orders.clear();
+            return;
+        }
+        List<IndexPosition.Resting> tps = p.orders.stream().filter(r -> r.takeProfit).toList();
+        long[] cut = InvestmentMath.trimToTotal(tps.stream().mapToLong(r -> Math.abs(r.units)).toArray(), Math.abs(p.units));
+        for (int i = 0; i < cut.length; i++)
+        {
+            IndexPosition.Resting r = tps.get(i);
+            if (cut[i] == 0) p.orders.remove(r);
+            else r.units = Long.signum(r.units) * cut[i];
+        }
+    }
+
+    /** The queued order filled {@code units}: its rest shrinks (and its reserve with it) or it is done. */
+    private void applyResting(IndexPosition pos, IndexPosition.PendingOrder pend, long units)
+    {
+        for (Iterator<IndexPosition.Resting> it = pos.orders.iterator(); it.hasNext(); )
+        {
+            IndexPosition.Resting r = it.next();
+            if (r.id != pend.restingId) continue;
+            long before = Math.abs(r.units), left = Math.max(0, before - units);
+            r.units = Long.signum(r.units) * left;
+            r.reserve = before == 0 ? 0 : InvestmentMath.mulDiv(r.reserve, left, before);
+            if (left == 0 || pend.cancelRest) it.remove(); // I23: the free money covered only part of it
+            return;
+        }
+    }
+
+    /**
+     * The per-tick check of the queued orders (design I6): the walk runs with the order's limit price; when it fills,
+     * the legs are placed as market orders in this tick, so the price is guaranteed by the walk. The rest of a
+     * partial fill stays queued (I7). A limit entry re-checks the free money at fill; what the money does not cover is
+     * cancelled (I23). One order per position per step.
+     */
+    void checkResting(InvestmentAccount a)
+    {
+        for (Map.Entry<Integer, IndexPosition> e : a.indices.entrySet())
+        {
+            IndexPosition pos = e.getValue();
+            IndexDefinition d = defs.get(e.getKey());
+            if (d == null || pos.orders.isEmpty() || pos.pending != null || pos.liquidating) continue;
+            if (!openAllowed(d) && pos.orders.removeIf(r -> !r.takeProfit)) im.changed(a); // close-only: entries are dropped
+            if (stateOf(d) != State.OPEN) continue;
+            for (IndexPosition.Resting r : new ArrayList<>(pos.orders))
+            {
+                boolean buy = r.units > 0;
+                long maxUnits = Math.abs(r.units), maxGross = Long.MAX_VALUE;
+                boolean moneyShort = false;
+                if (r.takeProfit)
+                {
+                    if (pos.units == 0) { pos.orders.remove(r); continue; }
+                    maxUnits = Math.min(maxUnits, Math.abs(pos.units));
+                }
+                else
+                {
+                    for (int i = 0; i < d.legs().size(); i++)
+                    {
+                        IndexDefinition.Leg l = d.legs().get(i);
+                        long room = im.openInterestRoom(im.market(l.item()), (r.units > 0) == (l.quantity() > 0), null);
+                        if (room != Long.MAX_VALUE) maxUnits = Math.min(maxUnits, room / Math.abs(l.quantity()));
+                    }
+                    maxGross = InvestmentMath.maxOpenValue(poolOf(a, d, pos).available() + r.reserve, pos.leverage);
+                }
+                IndexWalk.Result w = walk(d, buy, r.price, maxUnits, maxGross);
+                if (!r.takeProfit && w.units() < maxUnits)
+                    moneyShort = walk(d, buy, r.price, maxUnits, Long.MAX_VALUE).units() > w.units();
+                if (w.units() == 0)
+                {
+                    if (moneyShort) { pos.orders.remove(r); im.changed(a); }
+                    continue;
+                }
+                InvestmentHistory.Cause cause = r.takeProfit ? InvestmentHistory.Cause.TAKE_PROFIT : InvestmentHistory.Cause.LIMIT;
+                if (placeLegs(a, d, pos, buy ? 1 : -1, w.legVolume(), cause, null, true) == Result.SUCCESS)
+                {
+                    pos.pending.restingId = r.id;
+                    pos.pending.cancelRest = moneyShort;
+                    break;
+                }
+            }
+        }
     }
 
     // ── Money (isolated pool of an index) ────────────────────────────────────
@@ -1106,6 +1326,9 @@ public final class IndexTrading
                 IndexPosition p = e.getValue();
                 if (Long.signum(p.legSize[leg]) == sign) used += Math.abs(p.legSize[leg]);
                 IndexPosition.PendingOrder pend = p.pending;
+                for (IndexPosition.Resting r : p.orders) // SM-463: queued entries count like item entries
+                    if (!r.takeProfit && Long.signum(r.units) * Long.signum(d.legs().get(leg).quantity()) == sign)
+                        used += Math.abs(r.units) * Math.abs(d.legs().get(leg).quantity());
                 if (pend != null && !pend.settled && pend.legOrders[leg] != null)
                 {
                     Order o = pend.legOrders[leg];
@@ -1187,6 +1410,7 @@ public final class IndexTrading
                 IndexPosition p = a.indices.get(d.id);
                 if (p == null) continue;
                 cancelPending(d, p);
+                p.orders.clear(); // SM-463: queued orders were priced on the old legs
                 p.liquidating = false;
                 mergeLegs(a, d, p, newLegs, aliasToCanonical);
                 im.changed(a);
@@ -1262,11 +1486,13 @@ public final class IndexTrading
      * @param stopLoss       the stop loss trigger (index price)
      * @param legSize        signed raw size per leg, in leg order
      * @param legEntry       entry value per leg, in leg order
+     * @param orders         SM-463: queued limit entries and take profits ({@code volume} = signed raw index units)
      */
     public record Position(int indexId, boolean isolated, int leverage, long isolatedBalance, long units, long entryPrice,
                            long price, long unrealized, long requiredMargin, long available, double lossFraction,
                            long liquidationPrice, long realizedProfit, boolean liquidating, boolean orderPending,
-                           boolean locked, boolean stopLossSet, long stopLoss, List<Long> legSize, List<Long> legEntry)
+                           boolean locked, boolean stopLossSet, long stopLoss, List<Long> legSize, List<Long> legEntry,
+                           List<InvestmentSnapshot.Resting> orders)
     {
         public static final StreamCodec<RegistryFriendlyByteBuf, Position> STREAM_CODEC = StreamCodec.of(
                 (buf, p) -> {
@@ -1294,6 +1520,8 @@ public final class IndexTrading
                         buf.writeLong(p.legSize.get(i));
                         buf.writeLong(p.legEntry.get(i));
                     }
+                    buf.writeVarInt(p.orders.size());
+                    for (InvestmentSnapshot.Resting r : p.orders) InvestmentSnapshot.Resting.STREAM_CODEC.encode(buf, r);
                 },
                 buf -> {
                     int indexId = buf.readVarInt();
@@ -1313,8 +1541,11 @@ public final class IndexTrading
                         sizes.add(buf.readLong());
                         entries.add(buf.readLong());
                     }
+                    int on = buf.readVarInt();
+                    List<InvestmentSnapshot.Resting> orders = new ArrayList<>(on);
+                    for (int i = 0; i < on; i++) orders.add(InvestmentSnapshot.Resting.STREAM_CODEC.decode(buf));
                     return new Position(indexId, isolated, leverage, iso, units, entry, price, unrealized, required, available,
-                            loss, liq, realized, liquidating, pending, locked, stopSet, stop, sizes, entries);
+                            loss, liq, realized, liquidating, pending, locked, stopSet, stop, sizes, entries, orders);
                 });
     }
 
@@ -1333,7 +1564,8 @@ public final class IndexTrading
             list.add(new Position(d.id, p.isolated, p.leverage, p.isolatedBalance, p.units, entryPrice(d, p),
                     price == null ? 0 : price, unrealized, required(p), pool.available(), pool.loss(),
                     liquidationPrice(a, d, p), p.realizedProfit, p.liquidating, p.pending != null, p.locked, p.stopLossSet,
-                    p.stopLoss, Arrays.stream(p.legSize).boxed().toList(), Arrays.stream(p.legEntry).boxed().toList()));
+                    p.stopLoss, Arrays.stream(p.legSize).boxed().toList(), Arrays.stream(p.legEntry).boxed().toList(),
+                    p.orders.stream().map(r -> new InvestmentSnapshot.Resting(r.id, r.takeProfit, r.price, r.units)).toList()));
         }
         return list;
     }

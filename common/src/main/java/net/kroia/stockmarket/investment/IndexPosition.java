@@ -36,6 +36,10 @@ public final class IndexPosition
         final List<Excess> excess = new ArrayList<>();
         /** True once the legs are settled and only the excess orders are outstanding. */
         boolean settled;
+        /** SM-463: the queued order this market order fills (0 = none). */
+        long restingId;
+        /** SM-463: cancel the rest of that order afterwards (the free money did not cover it). */
+        boolean cancelRest;
         final InvestmentHistory.Cause cause;
         @Nullable final UUID actor;
 
@@ -57,6 +61,33 @@ public final class IndexPosition
      * @param openMoney raw money (signed like a fill: negative = paid) of the excess when it was filled
      */
     record Excess(int leg, Order order, long openMoney) {}
+
+    /**
+     * SM-463: a queued limit entry or take profit of an index (design I6, I23). It is not in any leg's book: the
+     * engine step runs the walk with {@link #price} each tick and places the legs when the walk fills.
+     */
+    public static final class Resting
+    {
+        /** Number within the account (shared with the item orders' counter). */
+        public final long id;
+        /** True = take profit (reduce-only), false = limit entry (reserves margin). */
+        public final boolean takeProfit;
+        /** Limit on the index price (signed). A buy fills at this price or lower, a sell at this price or higher. */
+        public final long price;
+        /** Signed raw index units still open (+ buy, - sell). */
+        public long units;
+        /** Margin reserved for the open rest of a limit entry (0 for a take profit). */
+        public long reserve;
+
+        public Resting(long id, boolean takeProfit, long price, long units, long reserve)
+        {
+            this.id = id;
+            this.takeProfit = takeProfit;
+            this.price = price;
+            this.units = units;
+            this.reserve = reserve;
+        }
+    }
 
     /** True = isolated pool, false = cross (covered by the main balance). */
     public boolean isolated = true;
@@ -80,6 +111,8 @@ public final class IndexPosition
     /** Stop loss on the index price (signed: an index price can be negative), only valid while {@link #stopLossSet}. */
     public long stopLoss;
     public boolean stopLossSet;
+    /** SM-463: queued limit entries and take profits, in placing order. */
+    public final List<Resting> orders = new ArrayList<>();
     /** The market order that is under way, not saved. */
     @Nullable transient PendingOrder pending;
 
@@ -95,7 +128,7 @@ public final class IndexPosition
     /** @return true when the state holds nothing worth keeping */
     public boolean isEmpty()
     {
-        return units == 0 && isolatedBalance == 0 && pending == null && !locked && realizedProfit == 0 && !stopLossSet;
+        return units == 0 && isolatedBalance == 0 && pending == null && !locked && realizedProfit == 0 && !stopLossSet && orders.isEmpty();
     }
 
     /** @return the sum of the legs' entry values: the gross money the position cost (margin base, design I4) */
@@ -128,6 +161,18 @@ public final class IndexPosition
         tag.putBoolean("locked", locked);
         tag.putLong("stopLoss", stopLoss);
         tag.putBoolean("stopLossSet", stopLossSet);
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        for (Resting r : orders)
+        {
+            CompoundTag t = new CompoundTag();
+            t.putLong("id", r.id);
+            t.putBoolean("takeProfit", r.takeProfit);
+            t.putLong("price", r.price);
+            t.putLong("units", r.units);
+            t.putLong("reserve", r.reserve);
+            list.add(t);
+        }
+        tag.put("orders", list);
         return tag;
     }
 
@@ -147,6 +192,13 @@ public final class IndexPosition
         p.locked = NbtCompat.getBoolean(tag, "locked");
         p.stopLoss = NbtCompat.getLong(tag, "stopLoss");
         p.stopLossSet = NbtCompat.getBoolean(tag, "stopLossSet");
+        net.minecraft.nbt.ListTag list = NbtCompat.getList(tag, "orders", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++)
+        {
+            CompoundTag t = NbtCompat.getCompound(list, i);
+            p.orders.add(new Resting(NbtCompat.getLong(t, "id"), NbtCompat.getBoolean(t, "takeProfit"),
+                    NbtCompat.getLong(t, "price"), NbtCompat.getLong(t, "units"), NbtCompat.getLong(t, "reserve")));
+        }
         return p;
     }
 }

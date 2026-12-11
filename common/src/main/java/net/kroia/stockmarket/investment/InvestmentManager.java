@@ -1627,6 +1627,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 evaluate(a, changedMarkets);
                 checkStopLosses(a); // SM-434: after the liquidations
                 indices.checkStopLosses(a); // SM-462
+                indices.checkResting(a); // SM-463
             }
             syncResting(); // SM-434: (re)place the book copies of the resting orders
         }

@@ -19,7 +19,13 @@ import java.util.concurrent.CompletableFuture;
 public class IndexTradeRequest extends StockMarketGenericRequest<IndexTradeRequest.InputData, InvestmentManager.Result>
 {
     /** What to do. */
-    public enum Kind { MARKET, CLOSE, SET_STOP_LOSS, CLEAR_STOP_LOSS, TO_ISOLATED, FROM_ISOLATED }
+    public enum Kind { MARKET, CLOSE, SET_STOP_LOSS, CLEAR_STOP_LOSS, TO_ISOLATED, FROM_ISOLATED,
+        /** SM-463: queue a limit entry ({@code amount} units, {@code price}). */
+        LIMIT_ENTRY,
+        /** SM-463: queue a take profit ({@code amount} units to close, {@code price}). */
+        TAKE_PROFIT,
+        /** SM-463: cancel the queued order {@code orderId}. */
+        CANCEL_ORDER }
 
     /**
      * @param accountNr bank / investment account number
@@ -28,18 +34,26 @@ public class IndexTradeRequest extends StockMarketGenericRequest<IndexTradeReque
      * @param amount    MARKET: raw signed index units (+ buy, − sell); SET_STOP_LOSS: the trigger index price (signed);
      *                  TO / FROM_ISOLATED: raw money &gt; 0; ignored otherwise
      * @param isolated  MARKET: margin mode of an opening order
-     * @param leverage  MARKET: leverage of an opening order
+     * @param leverage  MARKET, LIMIT_ENTRY: leverage of an opening order
+     * @param price     LIMIT_ENTRY, TAKE_PROFIT: limit on the index price (signed)
+     * @param orderId   CANCEL_ORDER: the queued order's number
      */
-    public record InputData(int accountNr, int indexId, Kind kind, long amount, boolean isolated, int leverage)
+    public record InputData(int accountNr, int indexId, Kind kind, long amount, boolean isolated, int leverage, long price, long orderId)
     {
-        public static final StreamCodec<RegistryFriendlyByteBuf, InputData> STREAM_CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, InputData::accountNr,
-                ByteBufCodecs.VAR_INT, InputData::indexId,
-                ExtraCodecUtils.enumStreamCodec(Kind.class), InputData::kind,
-                ByteBufCodecs.VAR_LONG, InputData::amount,
-                ByteBufCodecs.BOOL, InputData::isolated,
-                ByteBufCodecs.VAR_INT, InputData::leverage,
-                InputData::new);
+        private static final StreamCodec<RegistryFriendlyByteBuf, Kind> KIND_CODEC = ExtraCodecUtils.enumStreamCodec(Kind.class);
+        public static final StreamCodec<RegistryFriendlyByteBuf, InputData> STREAM_CODEC = StreamCodec.of(
+                (buf, in) -> {
+                    buf.writeVarInt(in.accountNr);
+                    buf.writeVarInt(in.indexId);
+                    KIND_CODEC.encode(buf, in.kind);
+                    buf.writeVarLong(in.amount);
+                    buf.writeBoolean(in.isolated);
+                    buf.writeVarInt(in.leverage);
+                    buf.writeVarLong(in.price);
+                    buf.writeVarLong(in.orderId);
+                },
+                buf -> new InputData(buf.readVarInt(), buf.readVarInt(), KIND_CODEC.decode(buf), buf.readVarLong(),
+                        buf.readBoolean(), buf.readVarInt(), buf.readVarLong(), buf.readVarLong()));
     }
 
     @Override
@@ -63,6 +77,9 @@ public class IndexTradeRequest extends StockMarketGenericRequest<IndexTradeReque
                 case CLEAR_STOP_LOSS -> indices.setStopLoss(in.accountNr, in.indexId, 0, true);
                 case TO_ISOLATED -> indices.transferIsolated(in.accountNr, in.indexId, true, in.amount);
                 case FROM_ISOLATED -> indices.transferIsolated(in.accountNr, in.indexId, false, in.amount);
+                case LIMIT_ENTRY -> indices.placeLimitEntry(in.accountNr, in.indexId, in.amount, in.price, in.isolated, in.leverage);
+                case TAKE_PROFIT -> indices.placeTakeProfit(in.accountNr, in.indexId, in.amount, in.price);
+                case CANCEL_ORDER -> indices.cancelOrder(in.accountNr, in.indexId, in.orderId);
             };
         }
         return CompletableFuture.completedFuture(result);
