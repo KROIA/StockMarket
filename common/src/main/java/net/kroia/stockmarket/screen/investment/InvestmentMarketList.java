@@ -2,11 +2,13 @@ package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
+import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
+import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.investment.InvestmentSnapshot;
 import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
@@ -28,11 +30,22 @@ public class InvestmentMarketList extends StockMarketGuiElement
     private final LayoutGrid gridLayout = new LayoutGrid(0, 0, false, false, 0, 1, Alignment.TOP);
     private final Label hint = InvestmentUi.label(InvestmentUi.tr("market_list.no_shares"));
     private final List<Marked> buttons = new ArrayList<>();
+    /** SM-466: the icons of the Indices side; {@link #buttons} are the items. */
+    private final List<Marked> indexButtons = new ArrayList<>();
+    private final Button itemsBtn, indicesBtn;
+    /** SM-466: the Indices side is shown. */
+    private boolean indices;
 
     InvestmentMarketList(InvestmentTradeView view)
     {
         this.view = view;
         setEnableBackground(true);
+        itemsBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("index.switch_items"), () -> setIndices(false)), "switch_items");
+        indicesBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("index.switch_indices"), () -> setIndices(true)), "switch_indices");
+        InvestmentUi.select(itemsBtn, true);
+        InvestmentUi.select(indicesBtn, false);
+        addChild(itemsBtn);
+        addChild(indicesBtn);
         search.setTextFontScale(0.7f);
         search.setMaxChars(40);
         search.setOnTextChanged(t -> applyFilter());
@@ -45,7 +58,17 @@ public class InvestmentMarketList extends StockMarketGuiElement
         addChild(hint);
     }
 
-    /** @return the markets of the list, in display order */
+    /** SM-466: switches between the item markets and the indices. */
+    private void setIndices(boolean indices)
+    {
+        this.indices = indices;
+        InvestmentUi.select(itemsBtn, !indices);
+        InvestmentUi.select(indicesBtn, indices);
+        hint.setText(InvestmentUi.tr(indices ? "index.list_hint" : "market_list.no_shares"));
+        applyFilter();
+    }
+
+    /** @return the item markets of the list, in display order (indices are not part of it) */
     List<ItemID> listedMarkets()
     {
         List<ItemID> out = new ArrayList<>();
@@ -63,6 +86,10 @@ public class InvestmentMarketList extends StockMarketGuiElement
         ids.sort(MARKET_TYPE_COMPARATOR);
         for (ItemID id : ids)
             buttons.add(new Marked(id));
+        indexButtons.clear();
+        for (IndexTrading.Info info : InvestmentIndices.list())
+            indexButtons.add(new Marked(IndexTrading.key(info.def().id), InvestmentIndices.iconStack(info.def()), info.def().name,
+                    () -> InvestmentIndices.legsTooltip(info.def())));
         applyFilter();
         refreshMarkers();
     }
@@ -71,7 +98,9 @@ public class InvestmentMarketList extends StockMarketGuiElement
     void refreshMarkers()
     {
         ItemID selected = view.itemID();
-        for (Marked b : buttons)
+        List<Marked> all = new ArrayList<>(buttons);
+        all.addAll(indexButtons);
+        for (Marked b : all)
         {
             b.setSelected(b.getMarketID().equals(selected));
             InvestmentSnapshot.Item i = view.itemOf(b.getMarketID());
@@ -84,10 +113,10 @@ public class InvestmentMarketList extends StockMarketGuiElement
     {
         grid.removeChilds();
         String filter = search.getText().toLowerCase(Locale.ROOT).trim();
-        for (Marked b : buttons)
+        for (Marked b : indices ? indexButtons : buttons)
             if (filter.isEmpty()
-                    || b.getItemStack().getHoverName().getString().toLowerCase(Locale.ROOT).contains(filter)
-                    || ClientPlayerUtilities.getItemDisplayText(b.getItemStack()).toLowerCase(Locale.ROOT).contains(filter))
+                    || b.label.toLowerCase(Locale.ROOT).contains(filter)
+                    || (!indices && ClientPlayerUtilities.getItemDisplayText(b.getItemStack()).toLowerCase(Locale.ROOT).contains(filter)))
                 grid.addChild(b);
     }
 
@@ -98,7 +127,9 @@ public class InvestmentMarketList extends StockMarketGuiElement
     protected void layoutChanged()
     {
         int p = 2, w = getWidth();
-        search.setBounds(p, p, w - 2 * p, 12);
+        itemsBtn.setBounds(p, p, (w - 3 * p) / 2, 11);
+        indicesBtn.setBounds(itemsBtn.getRight() + p, p, w - 3 * p - itemsBtn.getWidth(), 11);
+        search.setBounds(p, itemsBtn.getBottom() + p, w - 2 * p, 12);
         int hintH = 9;
         grid.setBounds(p, search.getBottom() + p, w - 2 * p, Math.max(0, getHeight() - search.getBottom() - 2 * p - hintH));
         hint.setBounds(p, grid.getBottom(), w - 2 * p, hintH);
@@ -110,11 +141,21 @@ public class InvestmentMarketList extends StockMarketGuiElement
     private final class Marked extends MarketItemButton
     {
         boolean held, closeOnly;
+        /** Name used by the search box. */
+        final String label;
 
         Marked(ItemID id)
         {
-            super(id.getStack(), id, view::showMarket, null);
-            setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString()
+            this(id, id.getStack(), id.getStack().getHoverName().getString(), () -> id.getStack().getHoverName().getString());
+        }
+
+        /** SM-466: an index icon; {@code tip} gives the name (items) or the name and one line per leg (indices). */
+        Marked(ItemID id, net.minecraft.world.item.ItemStack stack, String label, java.util.function.Supplier<String> tip)
+        {
+            super(stack, id, view::showMarket, null);
+            this.label = label;
+            if (InvestmentIndices.isIndex(id)) setShowTooltip(false); // an index icon is only a stand-in for the hover text below
+            setHoverTooltipSupplier(() -> tip.get()
                     + (held ? "\n" + InvestmentUi.tr("market_list.held") : "")
                     + (closeOnly ? "\n" + InvestmentUi.tr("market_list.close_only") : ""));
             setHoverTooltipFontScale(hoverToolTipFontSize);

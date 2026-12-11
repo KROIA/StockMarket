@@ -209,6 +209,19 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     // ── Public API ──
 
+    /** SM-466: an index price can be zero or negative; the view then may reach below 0. Off for item markets. */
+    private boolean allowNegative = false;
+
+    /**
+     * SM-466: lets the price axis go below zero (index prices with short legs, design I3).
+     *
+     * @param allow true to draw negative prices and let the view scroll below 0
+     */
+    public void setAllowNegativePrices(boolean allow) { allowNegative = allow; }
+
+    /** @return the lowest price the view may start at */
+    private double minViewY() { return allowNegative ? -1e15 : 0; }
+
     public void addOverlay(Overlay overlay) { overlays.add(overlay); }
 
     public void removeOverlay(Overlay overlay) { overlays.remove(overlay); }
@@ -560,7 +573,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         double min = data.toRealPrice(data.getMinPrice(firstIndexInclusive, lastIndexInclusive));
         double max = data.toRealPrice(data.getMaxPrice(firstIndexInclusive, lastIndexInclusive));
         double price = data.getCurrentMarketRealPrice();
-        if (price > 0) {
+        if (allowNegative || price > 0) {
             min = Math.min(min, price);
             max = Math.max(max, price);
         }
@@ -568,7 +581,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         if (min >= bottom && max <= top)
             return;
         double margin = (Math.max(max, top) - Math.min(min, bottom)) * 0.1;
-        if (min < bottom) bottom = Math.max(0, min - margin);
+        if (min < bottom) bottom = Math.max(minViewY(), min - margin);
         if (max > top) top = max + margin;
         chartviewRect.y = bottom;
         chartviewRect.height = top - bottom;
@@ -788,7 +801,7 @@ public class CandlestickChart extends StockMarketGuiElement {
      * @param badgeTop top of the current-price badge, or {@link #NO_BADGE}
      */
     private void renderHorizontalValueLabel(double price, int badgeTop) {
-        if (price < 0)
+        if (price < 0 && !allowNegative)
             return;
         int textHeight = getTextHeight();
         int yPos = toCanvasSpaceY(price);
@@ -808,7 +821,7 @@ public class CandlestickChart extends StockMarketGuiElement {
     }
 
     private void renderHorizontalValueLine(double price) {
-        if (price <= 0)
+        if (price <= 0 && !allowNegative)
             return;
         int yPos = toCanvasSpaceY(price);
         drawRect(canvasRect.x, yPos - 1, canvasRect.width, 2, colorHorizontalLine);
@@ -912,7 +925,7 @@ public class CandlestickChart extends StockMarketGuiElement {
 
                 // Shift the rect so the point under the mouse stays fixed
                 double mouseNormY = (mouseWorldY - chartviewRect.y) / (chartviewRect.height / zoomFactor);
-                chartviewRect.y = Math.max(0, mouseWorldY - mouseNormY * chartviewRect.height);
+                chartviewRect.y = Math.max(minViewY(), mouseWorldY - mouseNormY * chartviewRect.height);
             } else {
                 chartviewRect.height = Math.max(Math.min(newHeight, Long.MAX_VALUE), 0.1);
             }
@@ -986,7 +999,7 @@ public class CandlestickChart extends StockMarketGuiElement {
             // Subtract because dragging right should move the view left
             chartviewRect.x -= worldDeltaX;
             if (!autoScaleY) // SM-420: Y pan disabled while auto-scaling
-                chartviewRect.y = Math.max(0, chartviewRect.y - worldDeltaY);
+                chartviewRect.y = Math.max(minViewY(), chartviewRect.y - worldDeltaY);
             if (dy != 0 && !autoScaleY)
                 autoWidenVertical = false; // SM-368: the user picked the range now
 
@@ -1171,7 +1184,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         // SM-386: a flat range (one candle, or a price that never moved) gets 10% of the price around it instead
         // of a zero-height view
         double margin = (priceDifference > 0 ? priceDifference : Math.max(maxPrice, 1)) * 0.1;
-        chartviewRect.y = Math.max(0, minPrice - margin);
+        chartviewRect.y = Math.max(minViewY(), minPrice - margin);
         chartviewRect.height = (maxPrice + margin) - chartviewRect.y;
         autoWidenVertical = true;
     }
@@ -1186,7 +1199,7 @@ public class CandlestickChart extends StockMarketGuiElement {
 
             double priceDifference = maxPrice - minPrice;
 
-            chartviewRect.y = Math.max(0, minPrice - priceDifference * 0.1);
+            chartviewRect.y = Math.max(minViewY(), minPrice - priceDifference * 0.1);
             chartviewRect.height = Math.max((maxPrice + priceDifference * 0.1) - chartviewRect.y, 0.1);
             autoWidenVertical = true;
             if (chartviewRect.width > lastIndex) {

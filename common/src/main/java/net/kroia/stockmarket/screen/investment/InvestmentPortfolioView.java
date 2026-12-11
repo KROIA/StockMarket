@@ -78,6 +78,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
                           double average, int color) {}
 
     private final InvestmentTradeView trade;
+    private int seenIndexVersion = 0;
     private Consumer<ItemID> onTrade = id -> {};
 
     // account
@@ -221,7 +222,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         pendingHeader.setSort(0, true); // mockup "Item ▲"
         pendingHeader.setOnSortChanged(this::refillPending);
         historyHeader.setColumns(List.of(
-                col("col.item", 1.4f, Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> c.item().getStack().getHoverName().getString()), null),
+                col("col.item", 1.4f, Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> InvestmentIndices.name(c.item())), null),
                 col("col.side", 0.6f, Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> c.largestSize() > 0), "tip.side"),
                 col("size", 0.6f, Alignment.RIGHT, Comparator.comparingLong((ClosedPosition c) -> Math.abs(c.largestSize())), "tip.size"),
                 col("col.entry", 0.8f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::entryPrice), "tip.entry"),
@@ -325,6 +326,12 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     @Override
     protected void render()
     {
+        InvestmentIndices.refreshIfStale();
+        if (InvestmentIndices.version() != seenIndexVersion) // SM-466: names and icons of the index rows
+        {
+            seenIndexVersion = InvestmentIndices.version();
+            refreshFromSnapshot();
+        }
         int nr = trade.accountNr();
         if (nr != shownAccount)
         {
@@ -450,9 +457,9 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         List<PositionRow> positions = new ArrayList<>();
         List<PendingRow> pending = new ArrayList<>();
         List<LegendEntry> slices = new ArrayList<>();
-        for (InvestmentSnapshot.Item i : s.items())
+        for (InvestmentSnapshot.Item i : InvestmentIndices.allItems(s)) // SM-466: index positions are rows like items
         {
-            String name = i.itemID().getStack().getHoverName().getString();
+            String name = InvestmentIndices.name(i.itemID());
             int tps = 0;
             for (InvestmentSnapshot.Resting r : i.orders())
             {
@@ -472,7 +479,8 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
                     InvestmentMath.mulDiv(i.entryValue(), scale, Math.abs(i.size())), i.price(), i.unrealized(),
                     i.isolated() ? i.isolatedBalance() : s.mainBalance(), i.liquidationPrice(), tpsl.isEmpty() ? "–" : tpsl));
             slices.add(new LegendEntry(i.itemID(), name, i.size() > 0,
-                    Math.abs(InvestmentMath.marketValue(i.size(), i.price(), scale)), itemColor(i.itemID()), 0));
+                    InvestmentIndices.isIndex(i.itemID()) ? InvestmentIndices.grossValue(s, i.itemID())
+                            : Math.abs(InvestmentMath.marketValue(i.size(), i.price(), scale)), itemColor(i.itemID()), 0));
         }
         setPositions(positions);
         setPending(pending);
@@ -532,7 +540,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     /** @return the item's colour, the same BankSystem's balance history and the profit chart use */
     static int itemColor(ItemID id)
     {
-        return ItemColorUtil.getColor(id.getShort(), id.getStack(), Math.abs(id.getShort()));
+        return ItemColorUtil.getColor(id.getShort(), InvestmentIndices.stack(id), Math.abs(id.getShort()));
     }
 
     private static int color(long sign)
@@ -562,7 +570,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         for (InvestmentStatistics.ItemRow r : st.items())
         {
             int c = itemColor(r.item());
-            String name = r.item().getStack().getHoverName().getString();
+            String name = InvestmentIndices.name(r.item());
             rows.add(new StatRow(r.item(), name, r.trades(), r.won(), r.realized(), r.open(), r.profit(), r.averageFraction(), c));
             BalanceHistoryChart.LineSeries line = series(keyOf(r.item()), name, c, st.series().get(r.item()), r.profit(), st, scale);
             chart.addSeries(line);
@@ -603,7 +611,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
     private void showBestWorst(int k, String key, @Nullable ClosedPosition c)
     {
-        totalKeys[k].setText(InvestmentUi.tr(key, c == null ? "" : "(" + c.item().getStack().getHoverName().getString() + ")"));
+        totalKeys[k].setText(InvestmentUi.tr(key, c == null ? "" : "(" + InvestmentIndices.name(c.item()) + ")"));
         if (c == null) totalValues[k].setText("--");
         else setProfit(totalValues[k], c.profit(), c.fraction());
     }
@@ -630,14 +638,16 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     private void refillPositions()
     {
         InvestmentTable.refill(positionsHeader, positionsList, positionRows, r -> List.of(
-                InvestmentTable.itemCell(r.item()),
+                InvestmentIndices.isIndex(r.item())
+                        ? InvestmentTable.itemCell(r.item(), () -> InvestmentIndices.positionTooltip(r.item(), shownSnapshot)) // legs of the index
+                        : InvestmentTable.itemCell(r.item()),
                 InvestmentUi.label(InvestmentUi.tr(r.isolated() ? "isolated" : "cross")),
                 InvestmentTable.num(r.leverage() + "x", 0, false),
                 InvestmentTable.num((r.size() > 0 ? "+" : "") + InvestmentUi.amount(r.size()), 0, false),
                 InvestmentTable.num(InvestmentUi.money(r.entry()), 0, false),
                 InvestmentTable.num(InvestmentUi.money(r.price()), 0, false),
                 InvestmentTable.num(InvestmentUi.profit(r.pl(), r.base()), r.pl(), true),
-                InvestmentTable.num(r.liquidation() <= 0 ? "--" : InvestmentUi.money(r.liquidation()) + (r.isolated() ? "" : " *"), 0, false),
+                InvestmentTable.num(r.liquidation() == 0 || (r.liquidation() < 0 && !InvestmentIndices.isIndex(r.item())) ? "--" : InvestmentUi.money(r.liquidation()) + (r.isolated() ? "" : " *"), 0, false),
                 InvestmentUi.label(r.tpsl()),
                 new Buttons(InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("trade"), () -> onTrade.accept(r.item())), "trade"),
                         InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("close"), () -> close(r)), "close_all"))));
@@ -955,8 +965,8 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         LegendRow(LegendEntry e)
         {
             setHeight(InvestmentTable.ROW);
-            icon.setItemStack(e.item().getStack());
-            icon.setShowTooltip(true);
+            icon.setItemStack(InvestmentIndices.stack(e.item()));
+            icon.setShowTooltip(!InvestmentIndices.isIndex(e.item()));
             name = InvestmentUi.label(e.name());
             name.setTextColor(e.color() | 0xFF000000);
             side = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr(e.isLong() ? "long" : "short")), e.isLong() ? "long" : "short");

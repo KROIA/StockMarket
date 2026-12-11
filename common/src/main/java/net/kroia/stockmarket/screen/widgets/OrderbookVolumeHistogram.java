@@ -110,6 +110,37 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
 
     private boolean isPair() { return pairHave != null && pairWant != null; }
 
+    /**
+     * SM-466: one leg of the index whose depth is estimated.
+     *
+     * @param market   the leg's market
+     * @param quantity signed quantity of the leg per index unit
+     * @param name     the leg's item name (for the bar tooltip)
+     */
+    public record IndexLeg(ClientMarket market, int quantity, String name) {}
+
+    /** SM-466: legs of the index depth estimate, null outside index mode. */
+    private @Nullable List<IndexLeg> indexLegs;
+    /** SM-466: tooltip text per bar of the index estimate (units and limiting leg), same length as the chunks. */
+    private String[] indexBarTips = new String[0];
+    private static final int INDEX_BINS = 50;
+
+    /**
+     * SM-466: switches the histogram to index mode: the depth is estimated on the client from the legs' order books
+     * over the chart's visible index price range (see {@link DepthWalk#cumulativeByIndexPrice}). Display only.
+     *
+     * @param legs the legs of the index, or null to leave index mode
+     */
+    public void setIndex(@Nullable List<IndexLeg> legs)
+    {
+        if (legs == indexLegs) return;
+        indexLegs = legs;
+        volumeChunks = null;
+        indexBarTips = new String[0];
+    }
+
+    private boolean isIndex() { return indexLegs != null && !indexLegs.isEmpty(); }
+
     public void addOverlay(Overlay overlay) { overlays.add(overlay); }
     public void removeOverlay(Overlay overlay) { overlays.remove(overlay); }
 
@@ -142,7 +173,7 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
     {
         super.renderBackground();
         @Nullable ClientMarket market = parentChart.getMarket();
-        if (market == null && !isPair())
+        if (market == null && !isPair() && !isIndex())
             return;
         renderHistogram();
 
@@ -160,7 +191,7 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
     @Override
     protected void render() {
         @Nullable ClientMarket market = parentChart.getMarket();
-        if (market == null && !isPair())
+        if (market == null && !isPair() && !isIndex())
             return;
 
         updateRequestTickCounter++;
@@ -169,6 +200,7 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
             updateRequestTickCounter = 0;
             double startPrice = parentChart.getMinVisiblePrice();
             double endPrice = parentChart.getMaxVisiblePrice();
+            if (isIndex()) { requestIndexDepth(startPrice, endPrice); return; }
             if (isPair()) { requestPairDepth(startPrice, endPrice); return; }
             market.requestOrderbookVolume(startPrice, endPrice, 50, showArrayBorders).thenAccept(response -> {
                 this.startPrice = response.startPrice();
@@ -180,6 +212,76 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
             });
         }
         renderArrayBorderTooltip();
+        renderIndexBarTooltip();
+    }
+
+    /**
+     * SM-466: loads the depth of every leg over a price range wide enough for the visible index price range and walks
+     * it (lockstep, {@link DepthWalk#cumulativeByIndexPrice}). Buy side (prices above the current index price) is
+     * shown red (negative), sell side green. The range per leg is its price +- m, where m is the largest distance of
+     * the visible range from the index price divided by the gross value: no leg has to move more than that for the
+     * index to reach the edge of the view. Estimate: all legs hold their current price in the request range.
+     */
+    private void requestIndexDepth(double priceMin, double priceMax)
+    {
+        final List<IndexLeg> legs = indexLegs;
+        double indexSum = 0, gross = 0;
+        for (IndexLeg l : legs)
+        {
+            double p = l.market().getCurrentMarketRealPrice();
+            if (!(p > 0)) return; // a leg has no price yet
+            indexSum += l.quantity() * p;
+            gross += Math.abs(l.quantity()) * p;
+        }
+        if (!(priceMax > priceMin) || !(gross > 0)) return;
+        final double index = indexSum;
+        double m = Math.min(0.95, Math.max(Math.abs(priceMin - index), Math.abs(priceMax - index)) / gross);
+        List<CompletableFuture<OrderbookVolumeRequest.OutputData>> futures = new ArrayList<>();
+        for (IndexLeg l : legs)
+        {
+            double p = l.market().getCurrentMarketRealPrice();
+            futures.add(l.market().requestOrderbookVolume(p * (1 - m), p * (1 + m), PAIR_BINS * 3));
+        }
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).thenAccept(v -> {
+            if (legs != indexLegs) return; // index changed meanwhile
+            List<DepthWalk.Leg> walkLegs = new ArrayList<>();
+            for (int i = 0; i < legs.size(); i++)
+            {
+                OrderbookVolumeRequest.OutputData d = futures.get(i).join();
+                walkLegs.add(new DepthWalk.Leg(legs.get(i).quantity(), true, d.startPrice(), d.endPrice(), d.volumes()));
+            }
+            DepthWalk.IndexResult buy = DepthWalk.cumulativeByIndexPrice(walkLegs, true, priceMin, priceMax, INDEX_BINS);
+            DepthWalk.IndexResult sell = DepthWalk.cumulativeByIndexPrice(walkLegs, false, priceMin, priceMax, INDEX_BINS);
+            float[] chunks = new float[INDEX_BINS];
+            String[] tips = new String[INDEX_BINS];
+            double binW = (priceMax - priceMin) / INDEX_BINS;
+            for (int i = 0; i < INDEX_BINS; i++)
+            {
+                boolean isBuy = priceMin + binW * (i + 0.5) >= index;
+                DepthWalk.IndexResult r = isBuy ? buy : sell;
+                double units = r.cumulative()[i];
+                chunks[i] = (float) (isBuy ? -units : units);
+                int lim = r.limiting()[i];
+                String limText = lim < 0 ? "" : "\n" + Component.translatable("gui.stockmarket.orderbook_volume_histogram.limited_by",
+                        legs.get(lim).name(), Component.translatable(
+                                "gui.stockmarket.orderbook_volume_histogram." + ((legs.get(lim).quantity() > 0) == isBuy ? "asks" : "bids")).getString()).getString();
+                tips[i] = Component.translatable("gui.stockmarket.orderbook_volume_histogram.index_bar", formatVolume(units)).getString() + limText;
+            }
+            this.startPrice = priceMin;
+            this.endPrice = priceMax;
+            this.volumeChunks = chunks;
+            this.indexBarTips = tips;
+        });
+    }
+
+    /** SM-466: tooltip of the bar under the mouse in index mode: units up to that price and the limiting leg. */
+    private void renderIndexBarTooltip()
+    {
+        if (!isIndex() || volumeChunks == null || indexBarTips.length != volumeChunks.length || !isMouseOver()) return;
+        double price = parentChart.fromCanvasSpaceY(getMouseY());
+        int bin = (int) Math.floor((price - startPrice) / (endPrice - startPrice) * indexBarTips.length);
+        if (bin < 0 || bin >= indexBarTips.length || volumeChunks[bin] == 0) return;
+        drawTooltip(indexBarTips[bin], getMousePos());
     }
 
     /**

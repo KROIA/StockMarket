@@ -65,7 +65,7 @@ public class InvestmentTransferDialog extends StockMarketGuiScreen
         this.mode = mode;
         this.toIsolated = toIsolated;
 
-        String item = view.itemID() == null ? "" : view.itemID().getStack().getHoverName().getString();
+        String item = view.itemID() == null ? "" : InvestmentIndices.name(view.itemID());
         toIsoBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("dialog.to_isolated", item), () -> { this.toIsolated = true; refresh(); }), "add");
         toMainBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("dialog.to_main", item), () -> { this.toIsolated = false; refresh(); }), "rem");
         for (int k = 0; k < 3; k++)
@@ -176,7 +176,7 @@ public class InvestmentTransferDialog extends StockMarketGuiScreen
         long iso = i != null && i.isolated() ? i.isolatedBalance() : 0;
         long isoFree = i != null && i.isolated() ? i.available() : 0;
         long amount = amount();
-        String item = view.itemID() == null ? "" : view.itemID().getStack().getHoverName().getString();
+        String item = view.itemID() == null ? "" : InvestmentIndices.name(view.itemID());
         titleLabel.setText(getTitle().getString());
         InvestmentUi.select(toIsoBtn, toIsolated);
         InvestmentUi.select(toMainBtn, !toIsolated);

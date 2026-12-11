@@ -70,10 +70,20 @@ final class InvestmentTable
         return out;
     }
 
-    /** An icon + name cell. */
+    /** An icon + name cell; the id may be an index key (SM-466: name and icon come from the index list). */
     static GuiElement itemCell(ItemID id)
     {
-        return new ItemCell(id);
+        return new ItemCell(id, null);
+    }
+
+    /**
+     * SM-466: an icon + name cell with a hover text (the legs of an index position).
+     *
+     * @param tip gives the text, or null for none; a null result shows no tooltip
+     */
+    static GuiElement itemCell(ItemID id, java.util.function.Supplier<String> tip)
+    {
+        return new ItemCell(id, tip);
     }
 
     /** A value label with a colour: red for a negative number, green for a positive one when {@code colored}. */
@@ -118,11 +128,16 @@ final class InvestmentTable
         private final ItemView icon = new ItemView();
         private final Label name;
 
-        ItemCell(ItemID id)
+        ItemCell(ItemID id, java.util.function.Supplier<String> tip)
         {
-            icon.setItemStack(id.getStack());
-            icon.setShowTooltip(true);
-            name = InvestmentUi.label(id.getStack().getHoverName().getString());
+            icon.setItemStack(InvestmentIndices.stack(id));
+            icon.setShowTooltip(!InvestmentIndices.isIndex(id));
+            name = InvestmentUi.label(InvestmentIndices.name(id));
+            if (tip != null)
+            {
+                setHoverTooltipSupplier(tip);
+                setHoverTooltipFontScale(net.kroia.stockmarket.util.StockMarketGuiElement.hoverToolTipFontSize);
+            }
             addChild(icon);
             addChild(name);
         }

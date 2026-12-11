@@ -175,7 +175,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
     {
         InvestmentSnapshot s = view.snapshot();
         InvestmentSnapshot.Item i = view.item();
-        String name = view.itemID() == null ? "" : view.itemID().getStack().getHoverName().getString();
+        String name = view.itemID() == null ? "" : InvestmentIndices.name(view.itemID());
         boolean open = i != null && i.size() != 0;
         boolean locked = view.isLocked();
         emptyLabel.setText(InvestmentUi.tr("no_position", name));
@@ -226,10 +226,13 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         pendingTitle.setText(InvestmentUi.tr("tab.pending", pendingRows.size()));
     }
 
-    private static String target(long target, long price, boolean cross)
+    private String target(long target, long price, boolean cross)
     {
-        if (target <= 0) return "--";
-        String pct = price > 0 ? " (" + InvestmentUi.percent((double) (target - price) / price) + ")" : "";
+        // SM-466: an index price may be negative; with a short leg the distance is absolute, not a percentage (I3)
+        boolean index = view.isIndexShown();
+        if (index ? target == 0 : target <= 0) return "--";
+        String pct = index && InvestmentIndices.hasShortLeg(view.itemID()) ? " (" + InvestmentUi.signedMoney(target - price) + ")"
+                : price > 0 ? " (" + InvestmentUi.percent((double) (target - price) / price) + ")" : "";
         return InvestmentUi.money(target) + pct + (cross ? " *" : "");
     }
 

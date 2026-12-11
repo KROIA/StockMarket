@@ -38,7 +38,9 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     record Preview(long liquidation, long marginCall) {}
 
     private static final int ROW = 12, GAP = 2;
-    private static final int[] QUICK = {1, 10, 64, 320};
+    private static final double[] QUICK = {1, 10, 64, 320};
+    /** SM-466: the quick amounts of an index (units, steps of 0.01). */
+    private static final double[] QUICK_INDEX = {0.1, 1, 10, 100};
 
     private final InvestmentTradeView view;
 
@@ -66,8 +68,10 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     private final CheckBox slCheck = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("stop_loss")), "sl");
     private final TextBox slPriceBox = priceBox();
     private final Button slSetBtn;
-    private final Label[] sumKeys = new Label[7];
-    private final Label[] sumValues = new Label[7];
+    /** Rows 7 (margin basis) and 8 (fills per leg) belong to indices only; {@link #SUM_ORDER} places them. */
+    private final Label[] sumKeys = new Label[9];
+    private final Label[] sumValues = new Label[9];
+    private static final int[] SUM_ORDER = {0, 7, 1, 2, 8, 3, 4, 5, 6};
     private final Label footnote = InvestmentUi.label(InvestmentUi.tr("cross_footnote"));
     private final Hint hint = new Hint();
     private final Button submitBtn;
@@ -107,8 +111,15 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         amountBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 2));
         amountBox.setOnTextChanged(t -> changed());
         limitPriceBox.setOnTextChanged(t -> changed()); // SM-440: the order is re-validated on every input change
-        for (int q : QUICK)
-            quickButtons.add(InvestmentUi.button("+" + q, () -> { amountBox.setText(amountBox.getDouble() + q); changed(); }));
+        for (int k = 0; k < QUICK.length; k++)
+        {
+            final int idx = k;
+            quickButtons.add(InvestmentUi.button("+" + quickText(QUICK[k]), () -> {
+                double step = (index() ? QUICK_INDEX : QUICK)[idx];
+                amountBox.setText(Math.round((amountBox.getDouble() + step) * 100) / 100.0); // no float noise beyond 2 decimals
+                changed();
+            }));
+        }
         maxBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("max"), this::fillMax), "max");
         tpAmountBox.setTextFontScale(InvestmentUi.FONT);
         tpAmountBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 2));
@@ -118,13 +129,25 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         slCheck.setTextFontScale(InvestmentUi.FONT);
         slSetBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("set"), this::setStopLoss), "sl_set");
         // the margin call comes first, the liquidation below it
-        String[] keys = {"order_value", "required_margin", "largest_order", "margin_call_at", "liquidation_at", "new_entry", "liquidation_after"};
-        String[] tips = {"order_value", "required", "largest", "mc_at", "liq_at", "new_entry", "liq_after"};
+        String[] keys = {"order_value", "required_margin", "largest_order", "margin_call_at", "liquidation_at", "new_entry", "liquidation_after",
+                "margin_basis", "fills_per_leg"};
+        String[] tips = {"order_value", "required", "largest", "mc_at", "liq_at", "new_entry", "liq_after", "margin_basis", "fills_per_leg"};
         for (int k = 0; k < keys.length; k++)
         {
             sumKeys[k] = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr(keys[k])), tips[k]);
             sumValues[k] = InvestmentUi.value();
         }
+        for (int k = 7; k < 9; k++) // index rows are off while an item is shown
+        {
+            sumKeys[k].setEnabled(false);
+            sumValues[k].setEnabled(false);
+        }
+        // the per-leg text is long: its tooltip lists every leg
+        GuiElement.HoverTooltipData fillTip = new GuiElement.HoverTooltipData();
+        fillTip.textSupplier = () -> fillsText(true);
+        fillTip.fontScale = StockMarketGuiElement.hoverToolTipFontSize;
+        fillTip.autoSide = true;
+        sumValues[8].setHoverTooltipData(fillTip);
         footnote.setTextFontScale(0.6f);
         footnote.setTextColor(InvestmentUi.TEXT_DIM);
         fixedHint.setTextFontScale(0.6f);
@@ -148,6 +171,11 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             addChild(sumKeys[k]);
             addChild(sumValues[k]);
         }
+    }
+
+    private static String quickText(double v)
+    {
+        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
     }
 
     private static TextBox priceBox()
@@ -174,7 +202,15 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         slPriceBox.setText("");
         slCheck.setChecked(false);
         initializedFor = null;
+        // SM-466: an index price can be negative, the boxes then accept a minus sign
+        String priceRegex = TextBox.createRegex_onlyNumerical(true, index(), 12, 2);
+        limitPriceBox.setMatchRegex(priceRegex);
+        tpPriceBox.setMatchRegex(priceRegex);
+        slPriceBox.setMatchRegex(priceRegex);
+        amountLabel.setText(InvestmentUi.tr(index() ? "units" : "amount"));
+        for (int k = 0; k < quickButtons.size(); k++) quickButtons.get(k).setText("+" + quickText((index() ? QUICK_INDEX : QUICK)[k]));
         refresh();
+        layoutChanged();
     }
 
     private void changed()
@@ -190,15 +226,46 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         return Math.max(0, Math.round(amountBox.getDouble() * InvestmentTradeView.scale()));
     }
 
-    private static long priceOf(TextBox box)
+    /** Raw price of a price box; an index price may be negative (SM-466), an item price is never below 0. */
+    private long priceOf(TextBox box)
     {
         long raw = MoneyFormat.parseToRaw(box.getText());
-        return Math.max(0, raw);
+        return view.isIndexShown() ? raw : Math.max(0, raw);
     }
 
     private long orderPrice()
     {
         return limitMode ? priceOf(limitPriceBox) : view.price();
+    }
+
+    /** SM-466: true while the shown product is an index (units, own leverages, gross margin, signed prices). */
+    private boolean index() { return view.isIndexShown(); }
+
+    /** @return the price an order of the panel is valid at: items need a positive price, an index any price but 0 */
+    private boolean priceUsable(long price) { return index() ? price != 0 : price > 0; }
+
+    /**
+     * SM-466: what the entered order does in each leg of the index.
+     *
+     * @param full one line per leg (tooltip) instead of the short text of the summary row
+     */
+    private String fillsText(boolean full)
+    {
+        var info = view.indexInfo();
+        if (info == null) return "";
+        long volume = Math.min(amountRaw(), isReducing() ? Math.abs(size()) : Long.MAX_VALUE);
+        if (volume <= 0) return "--";
+        List<String> parts = new ArrayList<>();
+        for (var leg : info.def().legs())
+        {
+            boolean legBuy = buy == (leg.quantity() > 0);
+            long legAmount = Math.abs(leg.quantity()) * volume;
+            parts.add(InvestmentUi.tr(legBuy ? "index.leg_buy" : "index.leg_sell", InvestmentUi.amount(legAmount),
+                    leg.item().getStack().getHoverName().getString()));
+        }
+        if (full) return String.join("\n", parts);
+        String joined = String.join(" · ", parts);
+        return joined.length() > 30 ? parts.get(0) + " …" : joined;
     }
 
     private long size()
@@ -236,6 +303,14 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     {
         if (isReducing()) return Math.abs(size());
         long price = orderPrice();
+        if (index()) // SM-466: the margin is taken on the gross value of the legs; 0.01 steps
+        {
+            long gross = view.grossPerUnit();
+            if (gross <= 0) return 0;
+            long step = InvestmentTradeView.scale() / 100;
+            long units = InvestmentMath.mulDiv(InvestmentMath.maxOpenValue(available(), leverage), InvestmentTradeView.scale(), gross);
+            return units / step * step;
+        }
         if (price <= 0) return 0;
         return InvestmentMath.mulDiv(InvestmentMath.maxOpenValue(available(), leverage), InvestmentTradeView.scale(), price);
     }
@@ -243,6 +318,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     /** @return the market's max order volume in raw units as pushed by its price stream; 0 = unlimited or not known yet */
     private long maxOrderRaw()
     {
+        if (index()) return view.indexMaxOrderRaw();
         net.kroia.stockmarket.stockmarket.market.ClientMarket m = view.market();
         net.kroia.stockmarket.networking.stream.MarketPriceStream.TradingStatus st = m == null ? null : m.getTradingStatus();
         return st == null ? 0 : st.maxOrderVolume() * InvestmentTradeView.scale();
@@ -313,13 +389,13 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             leverage = i.leverage();
             initializedFor = i.itemID();
         }
-        if (s != null && !s.leverages().equals(levValues)) rebuildLeverages(s.leverages());
+        if (s != null && !view.leverages().equals(levValues)) rebuildLeverages(view.leverages());
         if (!levValues.isEmpty() && !levValues.contains(leverage)) leverage = levValues.get(0);
 
         // close-only: only the reducing side
         if (closeOnly && size != 0) buy = size < 0;
 
-        itemLabel.setText(id == null ? "" : id.getStack().getHoverName().getString() + "  " + InvestmentUi.money(view.price()));
+        itemLabel.setText(id == null ? "" : InvestmentIndices.name(id) + "  " + InvestmentUi.money(view.price()));
         longBtn.setText(InvestmentUi.tr(size > 0 ? "long_add" : size < 0 ? "long_reduce" : "long"));
         shortBtn.setText(InvestmentUi.tr(size < 0 ? "short_add" : size > 0 ? "short_reduce" : "short"));
         longTip = size > 0 ? "long_add" : size < 0 ? "long_reduce" : "long";
@@ -369,10 +445,13 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         long signed = buy ? volume : -volume;
         long scale = InvestmentTradeView.scale();
         long value = InvestmentMath.marketValue(volume, price, scale);
-        long required = reducing ? 0 : InvestmentMath.requiredMargin(value, leverage);
+        // SM-466: an index's margin is taken on the gross value (every leg counts with its absolute value)
+        long gross = index() ? InvestmentMath.mulDiv(view.grossPerUnit(), volume, scale) : value;
+        long required = reducing ? 0 : InvestmentMath.requiredMargin(gross, leverage);
         long available = available();
         long entry = i == null ? 0 : i.entryValue();
-        InvestmentMath.Fill after = InvestmentMath.applyFill(size, entry, signed, value);
+        InvestmentMath.Fill after = index() ? InvestmentIndices.applyIndexFill(size, entry, signed, value)
+                : InvestmentMath.applyFill(size, entry, signed, value);
         long isoBal = i != null && i.isolated() ? i.isolatedBalance() : 0;
         double liqF = s == null ? 0 : s.liquidationFraction(), mcF = s == null ? 0 : s.marginCallFraction();
         long liqAfter = view.thresholdPrice(after.size(), after.entryValue(), isolated, isoBal, liqF);
@@ -380,6 +459,8 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         preview = volume > 0 && s != null && after.size() != 0 ? new Preview(liqAfter, mcAfter) : null;
 
         sumValues[0].setText("≈ " + InvestmentUi.money(value));
+        sumValues[7].setText("≈ " + InvestmentUi.money(gross));
+        sumValues[8].setText(fillsText(false));
         sumValues[1].setText(InvestmentUi.money(required));
         sumValues[2].setText(InvestmentUi.amount(maxVolume()));
         if (size != 0 && i != null)
@@ -399,6 +480,16 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         {
             sumKeys[k].setEnabled(showAfter);
             sumValues[k].setEnabled(showAfter);
+        }
+        boolean idx = index();
+        if (sumKeys[7].isEnabled() != idx)
+        {
+            for (int k = 7; k < 9; k++)
+            {
+                sumKeys[k].setEnabled(idx);
+                sumValues[k].setEnabled(idx);
+            }
+            layoutChanged(); // the rows of an index make room
         }
         footnote.setEnabled(!isolated);
 
@@ -422,11 +513,11 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         hint.setText(hintText);
         if (hint.heightFor(Math.max(0, getWidth() - 6)) != hint.getHeight()) layoutChanged(); // the layout makes room for the lines
 
-        boolean canSend = !locked && volume > 0 && price > 0 && !cannotCover && !overMaxOrder && !overBalance
+        boolean canSend = !locked && volume > 0 && priceUsable(price) && !cannotCover && !overMaxOrder && !overBalance
                 && !(closeOnly && !reducing)
                 && !(i != null && (i.orderPending() || i.liquidating()));
         submitBtn.setInteractive(canSend);
-        String name = id == null ? "" : id.getStack().getHoverName().getString();
+        String name = id == null ? "" : InvestmentIndices.name(id);
         String key = size == 0 ? (buy ? "submit.open_long" : "submit.open_short")
                 : size > 0 ? (buy ? "submit.add_long" : "submit.reduce_long")
                 : (buy ? "submit.reduce_short" : "submit.add_short");
@@ -435,10 +526,12 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     }
 
     /** "≈ price (−x %)" with a star for a cross position; "--" for none. */
-    private static String distance(long target, long price, boolean cross)
+    private String distance(long target, long price, boolean cross)
     {
-        if (target <= 0) return "--";
-        String pct = price > 0 ? " (" + InvestmentUi.percent((double) (target - price) / price) + ")" : "";
+        // SM-466: an index price may be negative; with a short leg the distance is absolute, not a percentage (I3)
+        if (index() ? target == 0 : target <= 0) return "--";
+        String pct = index() && InvestmentIndices.hasShortLeg(view.itemID()) ? " (" + InvestmentUi.signedMoney(target - price) + ")"
+                : price > 0 ? " (" + InvestmentUi.percent((double) (target - price) / price) + ")" : "";
         return "≈ " + InvestmentUi.money(target) + pct + (cross ? " *" : "");
     }
 
@@ -612,11 +705,11 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         slSetBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + 2 * GAP;
         int keyW2 = w / 2;
-        for (int k = 0; k < sumKeys.length; k++)
+        for (int k : SUM_ORDER)
         {
             sumKeys[k].setBounds(p, y, keyW2, ROW - 2);
             sumValues[k].setBounds(p + keyW2, y, w - keyW2, ROW - 2);
-            y += ROW - 2;
+            if (sumKeys[k].isEnabled() || k == 5 || k == 6) y += ROW - 2; // rows 5 and 6 keep their place (after-fill rows of an open position)
         }
         footnote.setBounds(p, y, w, 9);
         int submitH = 18;

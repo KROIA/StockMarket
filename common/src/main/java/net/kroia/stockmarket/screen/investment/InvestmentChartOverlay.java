@@ -39,6 +39,11 @@ class InvestmentChartOverlay implements CandlestickChart.Overlay
 
     private List<Line> lines = new ArrayList<>();
     private List<Tag> tags = new ArrayList<>();
+    /** SM-466: prices may be negative (an index with a short leg); only 0 means "no line". */
+    private boolean signed;
+
+    /** @param signed true to draw lines at negative prices too */
+    void setSigned(boolean signed) { this.signed = signed; }
 
     /** Replaces the lines and tags drawn from the next frame on. */
     void set(List<Line> lines, List<Tag> tags)
@@ -59,7 +64,7 @@ class InvestmentChartOverlay implements CandlestickChart.Overlay
         Rectangle b = chart.getCanvasBounds();
         for (Line l : lines)
         {
-            if (l.price() <= 0) continue;
+            if (l.price() == 0 || (l.price() < 0 && !signed)) continue;
             int y = chart.toCanvasSpaceY(InvestmentUi.real(l.price()));
             if (y < b.y || y > b.y + b.height) continue;
             if (l.dashed())
