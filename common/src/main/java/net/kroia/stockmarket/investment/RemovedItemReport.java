@@ -4,14 +4,11 @@ import net.kroia.banksystem.BankSystemModSettings;
 import net.kroia.banksystem.api.StartupRefusalContributor;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
-import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.modutilities.persistence.DataPersistence;
 import net.kroia.stockmarket.data.DataManager;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -34,6 +31,9 @@ public final class RemovedItemReport
 {
     private RemovedItemReport() {}
 
+    /** Test only: read this folder instead of the world being loaded (a game test must not overwrite the live world's files). */
+    public static volatile Path worldOverride;
+
     /** Registers the contributor with BankSystem; call once at mod init. */
     public static void register()
     {
@@ -48,9 +48,10 @@ public final class RemovedItemReport
      */
     static String contribute(List<String> removedItems)
     {
-        MinecraftServer server = UtilitiesPlatform.getServer();
-        if (server == null) return null;
-        Path data = server.getWorldPath(LevelResource.ROOT).resolve(DataManager.BASE_PATH);
+        // The server object is not reliably set while the world loads (SM-469): BankSystem hands over the folder.
+        Path world = worldOverride != null ? worldOverride : StartupRefusalContributor.worldDir();
+        if (world == null) return null;
+        Path data = world.resolve(DataManager.BASE_PATH);
         DataPersistence io = new DataPersistence(DataPersistence.JsonFormat.COMPACT,
                 DataPersistence.NbtFormat.COMPRESSED, DataManager.BASE_PATH); // reads detect the real format
         Path accounts = data.resolve("Investments").resolve("accounts.nbt");
