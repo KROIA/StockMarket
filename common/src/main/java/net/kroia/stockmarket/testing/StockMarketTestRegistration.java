@@ -90,6 +90,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentMathTestSuite()); // SM-433, offline
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthMathTestSuite()); // SM-437, offline
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.DepthWalkTestSuite()); // SM-460, offline
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexWalkTestSuite()); // SM-462, offline
         TestRegistry.register(new RandomWalkTestSuite());
         TestRegistry.register(new MarketIntegrationTestSuite());
 
@@ -142,6 +143,8 @@ public class StockMarketTestRegistration {
         // New master-only test suites
         TestRegistry.register(new MatchingEngineTestSuite());
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentTestSuite()); // SM-433
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexTestSuite()); // SM-462
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexSlaveTestSuite()); // SM-462
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketSeriesTestSuite()); // SM-450
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthTestSuite()); // SM-437
         TestRegistry.register(new OrderbookTestSuite());

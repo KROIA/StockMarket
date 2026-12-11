@@ -82,7 +82,9 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** SM-435: the database's profit rows are thinned this often. */
     private static final long PROFIT_THIN_INTERVAL_MS = 3_600_000;
 
-    private final StockMarketModBackend.ServerInstances backend;
+    final StockMarketModBackend.ServerInstances backend;
+    /** SM-462: indices (definitions, walk, positions of the accounts). */
+    private final IndexTrading indices;
     private final Map<Integer, InvestmentAccount> accounts = new HashMap<>();
     /** SM-435: history per account number; outlives a paid-out account, dropped with its bank account. */
     private final Map<Integer, InvestmentHistory> histories = new HashMap<>();
@@ -101,19 +103,20 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** SM-450: how often the series are sampled (a candle period is never shorter than a second). */
     private static final long SERIES_SAMPLE_INTERVAL_MS = 1000;
     /** Losses that exceeded a pool's balance, per market: the virtual bank's shortfall (design section 4.4). */
-    private final Map<ItemID, Long> shortfalls = new HashMap<>();
+    final Map<ItemID, Long> shortfalls = new HashMap<>();
     /** SM-436: realized player profit (negative = loss) per market, for the virtual bank result. Saved. */
-    private final Map<ItemID, Long> realizedByMarket = new HashMap<>();
+    final Map<ItemID, Long> realizedByMarket = new HashMap<>();
     /** Last price the engine step saw per market, to detect a price change. Not saved. */
     private final Map<ItemID, Long> lastPrices = new HashMap<>();
     /** Accounts whose cross pool must be checked again in the next step (a cross liquidation finished). */
-    private final Set<Integer> crossRecheck = new HashSet<>();
+    final Set<Integer> crossRecheck = new HashSet<>();
     private boolean dirty;
     private long dirtySinceMs;
 
     public InvestmentManager(StockMarketModBackend.ServerInstances backend)
     {
         this.backend = backend;
+        this.indices = new IndexTrading(this, backend);
         this.store = new InvestmentHistoryStore(backend.DATABASE_MANAGER);
         this.series = new MarketSeriesStore(backend.DATABASE_MANAGER);
         // SM-450: one line per series. A new series is one more line here.
@@ -123,24 +126,27 @@ public final class InvestmentManager implements IInvestmentFillListener
         series.register(SERIES_BANK_RESULT, this::getVirtualBankResult);
     }
 
+    /** @return SM-462: the index part of the investment system */
+    public IndexTrading indices() { return indices; }
+
     // ── Settings and rules ───────────────────────────────────────────────────
 
-    private StockMarketModSettings.Investment settings()
+    StockMarketModSettings.Investment settings()
     {
         return backend.SERVER_SETTINGS.INVESTMENT;
     }
 
-    private ServerMarketManager markets()
+    ServerMarketManager markets()
     {
         return backend.MARKET_MANAGER.getServerMarketManager();
     }
 
-    private ISyncServerBankManager banks()
+    ISyncServerBankManager banks()
     {
         return backend.BANK_SYSTEM_API.getServerBankManager().getSync();
     }
 
-    private long scale()
+    long scale()
     {
         return banks().getItemFractionScaleFactor();
     }
@@ -151,12 +157,12 @@ public final class InvestmentManager implements IInvestmentFillListener
         return Boolean.TRUE.equals(settings().ENABLED.get()) && !markets().isCurrencyChangePendingRestart();
     }
 
-    private double liquidationThreshold()
+    double liquidationThreshold()
     {
         return -settings().LIQUIDATION_LOSS_PERCENT.get() / 100.0;
     }
 
-    private double marginCallThreshold()
+    double marginCallThreshold()
     {
         return -settings().MARGIN_CALL_LOSS_PERCENT.get() / 100.0;
     }
@@ -221,21 +227,24 @@ public final class InvestmentManager implements IInvestmentFillListener
             if (p != null && Long.signum(p.getTargetVolume()) == sign && (s.size == 0 || Long.signum(s.size) == sign))
                 used += Math.abs(p.getRemainingVolume());
         }
-        return used;
+        return used + indices.openInterestUsed(id, longSide); // SM-462: index legs count in their own market (I9)
     }
 
     /** SM-436: how much an opening order on the side may still add (raw units, {@link Long#MAX_VALUE} = unlimited). */
-    private long openInterestRoom(ServerMarket m, boolean longSide, @Nullable InvestmentAccount.RestingOrder except)
+    long openInterestRoom(ServerMarket m, boolean longSide, @Nullable InvestmentAccount.RestingOrder except)
     {
         return InvestmentMath.openInterestRoom(getOpenInterestCap(m), openInterestUsed(m.getItemID(), longSide, except));
     }
 
-    private @Nullable ServerMarket market(ItemID id)
+    @Nullable ServerMarket market(ItemID id)
     {
         return markets().getServerMarket(id);
     }
 
     // ── Access ───────────────────────────────────────────────────────────────
+
+    /** SM-462: every account (read only view; do not add or remove accounts while iterating). */
+    Collection<InvestmentAccount> allAccounts() { return Collections.unmodifiableCollection(accounts.values()); }
 
     /** @return the account, or null before the first transfer into it */
     public @Nullable InvestmentAccount getAccount(int accountNr)
@@ -274,7 +283,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     }
 
     /** @return BANK_LOCKED / ACCOUNT_LOCKED when a lock blocks the player, else SUCCESS */
-    private Result checkLocks(int accountNr, @Nullable InvestmentAccount account)
+    Result checkLocks(int accountNr, @Nullable InvestmentAccount account)
     {
         if (banks().isAccountFrozen(accountNr)) return Result.BANK_LOCKED;
         if (account != null && account.locked) return Result.ACCOUNT_LOCKED;
@@ -284,7 +293,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     // ── Pools ────────────────────────────────────────────────────────────────
 
     /** Valuation of one pool at the last prices. */
-    private record Pool(long balance, long unrealized, long required)
+    record Pool(long balance, long unrealized, long required)
     {
         long available() { return InvestmentMath.available(balance, balance + unrealized, required); }
         double loss() { return InvestmentMath.lossFraction(unrealized, balance); }
@@ -313,7 +322,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 InvestmentMath.requiredMargin(s.entryValue, s.leverage) + reserve(s));
     }
 
-    private Pool crossPool(InvestmentAccount a)
+    Pool crossPool(InvestmentAccount a)
     {
         long unrealized = 0, required = 0;
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
@@ -325,7 +334,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             unrealized += InvestmentMath.unrealized(s.size, s.entryValue, priceOf(e.getKey(), s), scale());
             required += InvestmentMath.requiredMargin(s.entryValue, s.leverage);
         }
-        return new Pool(a.mainBalance, unrealized, required);
+        return new Pool(a.mainBalance, unrealized + indices.crossUnrealized(a), required + indices.crossRequired(a));
     }
 
     /**
@@ -353,7 +362,21 @@ public final class InvestmentManager implements IInvestmentFillListener
      */
     private long addToPool(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, long delta)
     {
-        long balance = poolBalance(a, s) + delta;
+        long[] r = settleDelta(a, id, poolBalance(a, s), delta);
+        if (s.isolated) s.isolatedBalance = r[0];
+        else a.mainBalance = r[0];
+        return r[1];
+    }
+
+    /**
+     * SM-462: the money part of {@link #addToPool}, shared with the index positions: adds a realized profit or loss
+     * to a pool balance; a loss beyond the balance becomes the virtual bank's shortfall of the market.
+     *
+     * @return {@code {new balance, shortfall}}
+     */
+    long[] settleDelta(InvestmentAccount a, ItemID id, long poolBalance, long delta)
+    {
+        long balance = poolBalance + delta;
         long shortfall = 0;
         if (balance < 0)
         {
@@ -370,9 +393,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                     Component.translatable("message.stockmarket.alert.investment_shortfall", a.accountNr, id.getName(), amount));
             balance = 0;
         }
-        if (s.isolated) s.isolatedBalance = balance;
-        else a.mainBalance = balance;
-        return shortfall;
+        return new long[]{balance, shortfall};
     }
 
     /** @return the balance of the pool that covers the item: its isolated balance or the main balance */
@@ -381,7 +402,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         return s.isolated ? s.isolatedBalance : a.mainBalance;
     }
 
-    private void changed(InvestmentAccount a)
+    void changed(InvestmentAccount a)
     {
         a.revision++;
         markDirty();
@@ -589,7 +610,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         return placed;
     }
 
-    private static Result toResult(ServerMarket.InvestmentPlacement placement)
+    static Result toResult(ServerMarket.InvestmentPlacement placement)
     {
         return switch (placement)
         {
@@ -954,6 +975,11 @@ public final class InvestmentManager implements IInvestmentFillListener
     @Override
     public void onInvestmentFill(Order order, long filledVolume, long money)
     {
+        if (order.getInvestmentIndexId() != 0) // SM-462: a leg of an index position
+        {
+            indices.onFill(order, filledVolume, money);
+            return;
+        }
         InvestmentAccount a = accounts.get(order.getInvestmentAccountNr());
         if (a == null)
         {
@@ -1127,7 +1153,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         notify(accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.ADMIN, null, 0, 0, amount, Double.NaN, extra, text));
     }
 
-    private static void removeFromBuffers(ServerMarket m, Order order)
+    static void removeFromBuffers(ServerMarket m, Order order)
     {
         m.getIncomingBuyMarketOrders().remove(order);
         m.getIncomingSellMarketOrders().remove(order);
@@ -1191,6 +1217,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     {
         InvestmentAccount a = accounts.get(accountNr);
         if (a == null) return true;
+        indices.closeAllAtLastPrice(a, cause, reason); // SM-462
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
             closeAtLastPrice(a, e.getKey(), e.getValue(), cause, reason);
         for (InvestmentAccount.ItemState s : a.items.values())
@@ -1227,7 +1254,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         }
         boolean paidOut = a.mainBalance == 0;
         if (paidOut) a.payoutFailed = false;
-        if (paidOut && keepLocked && a.locked)
+        if (paidOut && keepLocked && a.locked) // SM-462: index positions were closed above, the record can go
             a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
         else if (paidOut) accounts.remove(accountNr);
         changed(a);
@@ -1384,7 +1411,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 state = paidOut ? "paid_out" : "payout_failed";
             }
             case CLEAR_ACCOUNT -> {
-                long money = a.mainBalance;
+                long money = a.mainBalance + indices.clear(a); // SM-462
                 for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
                 {
                     InvestmentAccount.ItemState t = e.getValue();
@@ -1415,6 +1442,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** Market deleted: closes its positions at the last price before the market is removed; isolated money returns to the main balance. */
     public void closeMarketPositions(ItemID id, String reason)
     {
+        indices.onMarketRemoved(id, reason + ", index retired"); // SM-462: I13, while the market still exists
         for (InvestmentAccount a : accounts.values())
         {
             InvestmentAccount.ItemState s = a.items.get(id);
@@ -1472,6 +1500,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             if (rz != null) realizedByMarket.merge(canonical, rz, Long::sum);
             lastPrices.remove(alias);
         }
+        indices.onItemIDsMerged(aliasToCanonical); // SM-462: I15
     }
 
     /**
@@ -1500,6 +1529,14 @@ public final class InvestmentManager implements IInvestmentFillListener
                 orders += s.orders.size();
                 balance += s.isolatedBalance;
                 unrealized += InvestmentMath.unrealized(s.size, s.entryValue, priceOf(e.getKey(), s), scale());
+            }
+            for (Map.Entry<Integer, IndexPosition> e : a.indices.entrySet()) // SM-462
+            {
+                IndexPosition ip = e.getValue();
+                IndexDefinition def = indices.get(e.getKey());
+                if (ip.units != 0) positions++;
+                balance += ip.isolatedBalance;
+                if (def != null) unrealized += indices.unrealized(def, ip);
             }
             if (balance != 0 || positions != 0 || orders != 0)
                 list.add(new AffectedAccount(a.accountNr, positions, orders, balance, unrealized));
@@ -1563,26 +1600,33 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (!accounts.isEmpty())
         {
             finishOrders();
+            for (InvestmentAccount a : accounts.values()) indices.finishOrders(a); // SM-462
             Set<ItemID> changedMarkets = new HashSet<>();
+            Set<ItemID> watched = new LinkedHashSet<>();
             for (InvestmentAccount a : accounts.values())
+            {
                 for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+                    if (e.getValue().size != 0) watched.add(e.getKey());
+                indices.legMarkets(a, watched); // SM-462: the legs of the index positions
+            }
+            for (ItemID id : watched)
+            {
+                ServerMarket m = market(id);
+                // SM-436: a closed market keeps its last seen price, so a change while closed is checked once it opens
+                if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
+                long price = m.getCurrentMarketPrice();
+                Long last = lastPrices.get(id);
+                if (last == null || last != price)
                 {
-                    if (e.getValue().size == 0 || changedMarkets.contains(e.getKey())) continue;
-                    ServerMarket m = market(e.getKey());
-                    // SM-436: a closed market keeps its last seen price, so a change while closed is checked once it opens
-                    if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
-                    long price = m.getCurrentMarketPrice();
-                    Long last = lastPrices.get(e.getKey());
-                    if (last == null || last != price)
-                    {
-                        lastPrices.put(e.getKey(), price);
-                        changedMarkets.add(e.getKey());
-                    }
+                    lastPrices.put(id, price);
+                    changedMarkets.add(id);
                 }
+            }
             for (InvestmentAccount a : new ArrayList<>(accounts.values()))
             {
                 evaluate(a, changedMarkets);
                 checkStopLosses(a); // SM-434: after the liquidations
+                indices.checkStopLosses(a); // SM-462
             }
             syncResting(); // SM-434: (re)place the book copies of the resting orders
         }
@@ -1642,6 +1686,9 @@ public final class InvestmentManager implements IInvestmentFillListener
                 crossLiquidating |= s.liquidating;
             }
         }
+        int bits = indices.evaluate(a, changedMarkets); // SM-462
+        crossDue |= (bits & 1) != 0;
+        crossLiquidating |= (bits & 2) != 0;
         if (crossDue) evaluateCross(a, crossLiquidating);
     }
 
@@ -1670,6 +1717,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 if (!s.isolated && s.liquidating && m != null && m.getTradingState() == MarketSettings.TradingState.OPEN)
                     liquidate(a, e.getKey(), s, m);
             }
+            indices.continueCrossLiquidation(a); // SM-462
             return;
         }
         double loss = crossPool(a).loss();
@@ -1689,6 +1737,19 @@ public final class InvestmentManager implements IInvestmentFillListener
                     worstProfit = profit;
                     worst = e.getKey();
                 }
+            }
+            long[] worstIndex = indices.worstCross(a); // SM-462: an index position may be the worst one
+            if (worstIndex != null && (worst == null || worstIndex[1] < worstProfit))
+            {
+                indices.cancelCrossPending(a);
+                for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
+                    if (!e.getValue().isolated)
+                    {
+                        cancelPending(e.getKey(), e.getValue());
+                        cancelResting(e.getKey(), e.getValue());
+                    }
+                indices.liquidateCross(a, (int) worstIndex[0]);
+                return;
             }
             if (worst != null)
             {
@@ -1734,7 +1795,7 @@ public final class InvestmentManager implements IInvestmentFillListener
      * @param called whether the call for this pool is already sent
      * @return the new flag
      */
-    private boolean marginCall(InvestmentAccount a, @Nullable ItemID id, boolean called, double loss)
+    boolean marginCall(InvestmentAccount a, @Nullable ItemID id, boolean called, double loss)
     {
         boolean below = loss <= marginCallThreshold();
         if (below && !called)
@@ -1750,7 +1811,7 @@ public final class InvestmentManager implements IInvestmentFillListener
      * Chat line to every online player who may use the account: on this server directly, on slave servers through
      * {@link InvestmentMessagePacket} (SM-435).
      */
-    private void notifyMembers(int accountNr, Component message)
+    void notifyMembers(int accountNr, Component message)
     {
         ISyncServerBankAccount account = banks().getBankAccount(accountNr);
         if (account == null) return;
@@ -1928,7 +1989,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         return new InvestmentSnapshot(accountNr, a.revision, isEnabled(), a.mainBalance, a.paidIn, a.locked,
                 banks().isAccountFrozen(accountNr), cross.unrealized(), cross.required(), cross.available(),
                 cross.loss(), marginCallThreshold(), liq, leverages, items, h == null ? 0 : h.unreadCount(),
-                marketRules(), a.payoutFailed);
+                marketRules(), a.payoutFailed, indices.snapshot(a));
     }
 
     /** SM-436: the investment rules of every market, for the snapshot. */
@@ -1988,6 +2049,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         ListTag hl = new ListTag(); // SM-435: statistics, event numbering and read marks; the rows are in the database
         for (InvestmentHistory h : histories.values()) hl.add(h.save());
         tag.put("histories", hl);
+        indices.save(tag); // SM-462: the index definitions
         store.flush();
         boolean ok = dm.saveDataCompound(folder.resolve(FILE), tag);
         if (ok) dirty = false;
@@ -2003,6 +2065,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         shortfalls.clear();
         realizedByMarket.clear();
         histories.clear();
+        indices.load(new CompoundTag()); // SM-462: no definitions until the file says otherwise
         Path file = dm.getAbsoluteSavePath(FOLDER).resolve(FILE);
         if (!dm.fileExists(file)) return true;
         CompoundTag tag = dm.readDataCompound(file);
@@ -2031,6 +2094,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             InvestmentHistory h = InvestmentHistory.load(NbtCompat.getCompound(hl, i));
             histories.put(h.accountNr, h);
         }
+        indices.load(tag);
         return true;
     }
 
@@ -2067,6 +2131,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 cancelPending(e.getKey(), e.getValue());
                 cancelResting(e.getKey(), e.getValue());
             }
+        if (a != null) indices.clear(a); // SM-462
         accounts.remove(accountNr);
         crossRecheck.remove(accountNr);
         histories.remove(accountNr);
@@ -2102,6 +2167,10 @@ public final class InvestmentManager implements IInvestmentFillListener
             if (s.size > 0) lng += s.size;
             else sht -= s.size;
         }
+        Map<ItemID, long[]> viaIndices = new HashMap<>(); // SM-462: the legs of index positions (I9)
+        indices.addOpenInterest(viaIndices);
+        long[] extra = viaIndices.get(market);
+        if (extra != null) { lng += extra[0]; sht += extra[1]; }
         return new long[]{lng, sht};
     }
 
@@ -2145,6 +2214,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 if (size > 0) v[0] += size;
                 else v[1] -= size;
             }
+        indices.addOpenInterest(oi); // SM-462
         sampledOpenInterest = oi;
         series.sample(ids, now, seriesPeriodMs());
     }

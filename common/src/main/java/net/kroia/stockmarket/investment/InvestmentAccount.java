@@ -174,6 +174,8 @@ public final class InvestmentAccount
      */
     public boolean payoutFailed;
     public final Map<ItemID, ItemState> items = new LinkedHashMap<>();
+    /** SM-462: the positions in indices, by index number (design I8). Separate from {@link #items}. */
+    public final Map<Integer, IndexPosition> indices = new LinkedHashMap<>();
 
     public InvestmentAccount(int accountNr)
     {
@@ -195,6 +197,8 @@ public final class InvestmentAccount
     {
         for (ItemState s : items.values())
             if (s.size != 0 || s.isolatedBalance != 0 || s.pendingOrder != null || !s.orders.isEmpty()) return true;
+        for (IndexPosition p : indices.values())
+            if (p.units != 0 || p.isolatedBalance != 0 || p.pending != null) return true;
         return false;
     }
 
@@ -217,6 +221,14 @@ public final class InvestmentAccount
             list.add(item);
         }
         tag.put("items", list);
+        ListTag idx = new ListTag();
+        for (Map.Entry<Integer, IndexPosition> e : indices.entrySet())
+        {
+            CompoundTag p = e.getValue().save();
+            p.putInt("indexId", e.getKey());
+            idx.add(p);
+        }
+        tag.put("indices", idx);
         return tag;
     }
 
@@ -235,6 +247,12 @@ public final class InvestmentAccount
         {
             CompoundTag item = NbtCompat.getCompound(list, i);
             a.items.put(new ItemID(NbtCompat.getShort(item, "ItemID")), ItemState.load(item));
+        }
+        ListTag idx = NbtCompat.getList(tag, "indices", Tag.TAG_COMPOUND);
+        for (int i = 0; i < idx.size(); i++)
+        {
+            CompoundTag p = NbtCompat.getCompound(idx, i);
+            a.indices.put(NbtCompat.getInt(p, "indexId"), IndexPosition.load(p));
         }
         return a;
     }

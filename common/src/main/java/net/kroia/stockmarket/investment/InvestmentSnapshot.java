@@ -29,12 +29,13 @@ import java.util.List;
  * @param unreadEvents       SM-435: unread entries of the account's event list (the Events tab counter)
  * @param markets            SM-436: the investment rules of every market (tradable or close-only, its leverages)
  * @param payoutFailed       SM-436: a settlement payout failed; the money waits in the main balance for the admin
+ * @param indexPositions     SM-462: the account's positions in indices (separate from the item positions)
  */
 public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, long mainBalance, long paidIn,
                                  boolean locked, boolean bankLocked, long crossUnrealized, long crossRequired,
                                  long crossAvailable, double crossLossFraction, double marginCallFraction,
                                  double liquidationFraction, List<Integer> leverages, List<Item> items, int unreadEvents,
-                                 List<MarketRule> markets, boolean payoutFailed)
+                                 List<MarketRule> markets, boolean payoutFailed, List<IndexTrading.Position> indexPositions)
 {
     /**
      * SM-436: the investment rules of one market, as the server applies them.
@@ -174,6 +175,8 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                 buf.writeVarInt(s.markets.size());
                 for (MarketRule r : s.markets) MarketRule.STREAM_CODEC.encode(buf, r);
                 buf.writeBoolean(s.payoutFailed);
+                buf.writeVarInt(s.indexPositions.size());
+                for (IndexTrading.Position p : s.indexPositions) IndexTrading.Position.STREAM_CODEC.encode(buf, p);
             },
             buf -> {
                 int accountNr = buf.readVarInt();
@@ -193,7 +196,11 @@ public record InvestmentSnapshot(int accountNr, long revision, boolean enabled, 
                 int r = buf.readVarInt();
                 List<MarketRule> markets = new ArrayList<>(r);
                 for (int k = 0; k < r; k++) markets.add(MarketRule.STREAM_CODEC.decode(buf));
+                boolean payoutFailed = buf.readBoolean();
+                int ip = buf.readVarInt();
+                List<IndexTrading.Position> positions = new ArrayList<>(ip);
+                for (int k = 0; k < ip; k++) positions.add(IndexTrading.Position.STREAM_CODEC.decode(buf));
                 return new InvestmentSnapshot(accountNr, revision, enabled, main, paidIn, locked, bankLocked, cu, cr, ca,
-                        cl, mc, lq, leverages, items, unread, markets, buf.readBoolean());
+                        cl, mc, lq, leverages, items, unread, markets, payoutFailed, positions);
             });
 }

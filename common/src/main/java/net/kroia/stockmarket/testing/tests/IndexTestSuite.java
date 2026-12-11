@@ -1,0 +1,525 @@
+package net.kroia.stockmarket.testing.tests;
+
+import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.investment.IndexDefinition;
+import net.kroia.stockmarket.investment.IndexDefinition.Leg;
+import net.kroia.stockmarket.investment.IndexPosition;
+import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.investment.InvestmentAccount;
+import net.kroia.stockmarket.investment.InvestmentManager;
+import net.kroia.stockmarket.investment.InvestmentManager.Result;
+import net.kroia.stockmarket.networking.request.IndexAdminRequest;
+import net.kroia.stockmarket.networking.request.IndexListRequest;
+import net.kroia.stockmarket.stockmarket.market.ServerMarket;
+import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.stockmarket.testing.TestFixture;
+import net.kroia.testkit.TestCategory;
+import net.kroia.testkit.TestResult;
+import net.kroia.testkit.TestSuite;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * SM-462: indices on three fixture markets A, B and C (price 100.00, symmetric virtual depth): creation rules and
+ * persistence, market orders that keep the leg proportions exact, the safety rule when a leg fills less, margin on the
+ * gross value, open interest per leg, isolated liquidation of all legs together, index state, retire, market removal,
+ * ItemID merge, the virtual bank split and the list and admin requests. The engine is stepped by hand
+ * ({@code market.update()} for every market, then {@link InvestmentManager#tick()}).
+ */
+public class IndexTestSuite extends TestSuite
+{
+    private static StockMarketModBackend.ServerInstances backend;
+
+    /** Called by DevBootstrap on the master. */
+    public static void setBackend(StockMarketModBackend.ServerInstances b) { backend = b; }
+
+    private static final long PRICE = 10000; // raw, 100.00 per item
+    private static final long BANK_MONEY = 10_000_000;
+
+    private final TestFixture fixture = new TestFixture("index");
+    private ServerMarket mA, mB, mC;
+    private ItemID A, B, C;
+    private InvestmentManager manager;
+    private IndexTrading indices;
+    private int scale;
+    private Boolean enabledBefore;
+    private String leveragesBefore;
+    private Long oiFactorBefore;
+    private final List<Integer> createdIndices = new ArrayList<>();
+
+    @Override
+    public TestCategory getCategory() { return StockMarketTestCategories.INDEX; }
+
+    @Override
+    public void registerTests()
+    {
+        addTest("create_validation_andPersistence", () -> scratch(this::test_create));
+        addTest("marketOrder_legsKeepExactProportions_oiPerLeg", () -> scratch(this::test_proportions));
+        addTest("marketOrder_negativeLeg_shortsTheLeg", () -> scratch(this::test_negativeLeg));
+        addTest("safetyRule_missingLeg_excessClosed", () -> scratch(this::test_safetyRule));
+        addTest("margin_onGrossValue_capsTheOrder", () -> scratch(this::test_grossMargin));
+        addTest("openInterest_capOfOneLeg_cutsTheUnits", () -> scratch(this::test_oiCap));
+        addTest("liquidation_isolated_allLegsTogether", () -> scratch(this::test_liquidation));
+        addTest("close_and_virtualBankSplit", () -> scratch(this::test_closeAndSplit));
+        addTest("state_legMaintenanceAndCloseOnly", () -> scratch(this::test_state));
+        addTest("retire_closesPositions_returnsIsolated", () -> scratch(this::test_retire));
+        addTest("marketRemoved_retiresIndices", () -> scratch(this::test_marketRemoved));
+        addTest("itemIdMerge_legsAddQuantities_netToZero_retire", () -> scratch(this::test_merge));
+        addTest("stopLoss_closesAllLegs", () -> scratch(this::test_stopLoss));
+        addTest("request_listAndAdminRights", () -> scratch(this::test_requests));
+    }
+
+    @Override
+    public void setup()
+    {
+        if (backend == null || backend.INVESTMENT_MANAGER == null)
+            throw new RuntimeException("IndexTestSuite requires the master backend");
+        fixture.setBackend(backend);
+        manager = backend.INVESTMENT_MANAGER;
+        indices = manager.indices();
+        scale = backend.BANK_SYSTEM_API.getServerBankManager().getSync().getItemFractionScaleFactor();
+        enabledBefore = backend.SERVER_SETTINGS.INVESTMENT.ENABLED.get();
+        leveragesBefore = backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.get();
+        oiFactorBefore = backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.get();
+        backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(true);
+        backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set("1,2,3,5,10");
+        backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(1000L);
+        mA = (ServerMarket) fixture.createMarket("a", new ItemStack(Items.STICK));
+        mB = (ServerMarket) fixture.createMarket("b", new ItemStack(Items.PAPER));
+        mC = (ServerMarket) fixture.createMarket("c", new ItemStack(Items.COAL));
+        A = mA.getItemID();
+        B = mB.getItemID();
+        C = mC.getItemID();
+    }
+
+    @Override
+    public void teardown()
+    {
+        for (ServerMarket m : new ServerMarket[]{mA, mB, mC})
+            if (m != null)
+            {
+                m.test_clearOrderbook();
+                m.test_clearIncomingOrderBuffers();
+            }
+        for (int id : createdIndices) indices.retire(id, "test cleanup");
+        createdIndices.clear();
+        fixture.cleanup();
+        backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(enabledBefore);
+        backend.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set(leveragesBefore);
+        backend.SERVER_SETTINGS.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(oiFactorBefore);
+        mA = mB = mC = null;
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+
+    private interface Scratch { TestResult run(List<Integer> accounts) throws Exception; }
+
+    private TestResult scratch(Scratch body)
+    {
+        List<Integer> accounts = new ArrayList<>();
+        try {
+            return body.run(accounts);
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            for (int nr : accounts) manager.test_removeAccount(nr);
+            for (int id : new ArrayList<>(createdIndices)) indices.retire(id, "test cleanup");
+            createdIndices.clear();
+            for (ServerMarket m : new ServerMarket[]{mA, mB, mC})
+            {
+                manager.setMarketSettings(m.getItemID(), null, null, -1);
+                m.setMaintenance(false);
+                m.setTradingHours(0, 1440);
+            }
+        }
+    }
+
+    private void resetMarkets(boolean depth)
+    {
+        for (ServerMarket m : new ServerMarket[]{mA, mB, mC})
+        {
+            m.test_setDefaultVolumeProviderFunction(depth ? p -> 50f / scale : p -> 0f);
+            m.test_setCurrentMarketPrice(PRICE);
+            m.test_clearOrderbook();
+            m.test_clearIncomingOrderBuffers();
+            m.test_resetVirtualOrderBookVolume();
+        }
+    }
+
+    private void step(int times)
+    {
+        for (int i = 0; i < times; i++)
+        {
+            mA.update();
+            mB.update();
+            mC.update();
+            manager.tick();
+        }
+    }
+
+    private int account(List<Integer> accounts, long main)
+    {
+        IServerBankAccount account = fixture.createBankAccount("trader");
+        account.createBank(backend.MARKET_MANAGER.getServerMarketManager().getTradingCurrencyID(), BANK_MONEY);
+        int nr = account.getAccountNumber();
+        accounts.add(nr);
+        if (main > 0 && manager.transfer(nr, InvestmentManager.TransferKind.BANK_TO_MAIN, null, main, null) != Result.SUCCESS)
+            throw new IllegalStateException("deposit failed");
+        return nr;
+    }
+
+    private IndexDefinition create(String name, int[] leverages, Leg... legs)
+    {
+        IndexTrading.CreateResult r = indices.create(name, "", leverages, List.of(legs));
+        if (r.def() == null) throw new IllegalStateException("create " + name + ": " + r.problem());
+        createdIndices.add(r.def().id);
+        return r.def();
+    }
+
+    private IndexPosition pos(int nr, IndexDefinition d)
+    {
+        InvestmentAccount a = manager.getAccount(nr);
+        return a == null ? null : a.indices.get(d.id);
+    }
+
+    private static final int[] LEV = {1, 2, 3, 5, 10};
+
+    // ── tests ────────────────────────────────────────────────────────────────
+
+    private TestResult test_create(List<Integer> accounts) throws Exception
+    {
+        resetMarkets(true);
+        ItemID noMarket = fixture.scratchItemID("nomarket");
+        if (indices.create("x", "", LEV, List.of(new Leg(noMarket, 1))).problem() != IndexDefinition.Problem.LEG_NOT_TRADABLE)
+            return fail("a leg without market was accepted");
+        if (indices.create("x", "", LEV, List.of(new Leg(A, -1))).problem() != IndexDefinition.Problem.NO_POSITIVE_LEG)
+            return fail("no positive leg was accepted");
+        IndexDefinition d = create("Metals", LEV, new Leg(A, 1), new Leg(B, 2));
+        if (indices.create(" metals ", "", LEV, List.of(new Leg(C, 1))).problem() != IndexDefinition.Problem.NAME_TAKEN)
+            return fail("a name used twice (ignoring case) was accepted");
+        manager.setMarketSettings(C, false, null, -1); // close-only market: not tradable
+        if (indices.create("c", "", LEV, List.of(new Leg(C, 1))).problem() != IndexDefinition.Problem.LEG_NOT_TRADABLE)
+            return fail("a close-only market was accepted as a leg");
+        manager.setMarketSettings(C, null, null, -1);
+        mA.setTradingHours(480, 720);
+        mB.setTradingHours(780, 1020);
+        boolean noHours = indices.create("h", "", LEV, List.of(new Leg(A, 1), new Leg(B, 1))).problem() == IndexDefinition.Problem.NO_COMMON_HOURS;
+        mA.setTradingHours(0, 1440);
+        mB.setTradingHours(0, 1440);
+        if (!noHours) return fail("legs without common trading hours were accepted");
+        // rename and icon are editable, legs and leverages are not
+        if (indices.edit(d.id, "Metals 2", "icon-data") != IndexDefinition.Problem.OK) return fail("edit refused");
+        // persistence: save, reload, same definition
+        if (!manager.save()) return fail("save failed");
+        if (!manager.test_reload()) return fail("reload failed");
+        IndexDefinition back = indices.get(d.id);
+        if (back == null || !back.name.equals("Metals 2") || !back.icon.equals("icon-data") || back.legs().size() != 2
+                || back.legs().get(1).quantity() != 2 || back.leverages.length != 5)
+            return fail("the definition did not survive save and load");
+        return pass("shape, markets, unique name and trading hours are checked; name and icon edit; the file keeps the definition");
+    }
+
+    private TestResult test_proportions(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Props", LEV, new Leg(A, 1), new Leg(B, 2));
+        int nr = account(accounts, 1_000_000);
+        long units = 3L * scale;
+        if (indices.placeMarketOrder(nr, d.id, units, false, 1, null) != Result.SUCCESS) return fail("order refused");
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        if (p.hasPending()) return fail("order still pending");
+        if (p.legSize[0] != p.units || p.legSize[1] != 2 * p.units)
+            return fail("legs " + p.legSize[0] + "/" + p.legSize[1] + " for " + p.units + " units: not 1:2");
+        if (manager.getOpenInterest(A)[0] != p.legSize[0] || manager.getOpenInterest(B)[0] != p.legSize[1])
+            return fail("the legs do not count in their own market's open interest");
+        if (p.grossEntry() <= 0) return fail("no entry value");
+        return pass("a market order fills every leg in the exact quantity proportion and each leg counts in its own market's open interest");
+    }
+
+    private TestResult test_negativeLeg(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Spread", LEV, new Leg(A, 1), new Leg(B, -1));
+        int nr = account(accounts, 1_000_000);
+        if (indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null) != Result.SUCCESS) return fail("order refused");
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        if (p.legSize[0] <= 0 || p.legSize[1] >= 0 || p.legSize[0] != -p.legSize[1]) return fail("legs " + p.legSize[0] + "/" + p.legSize[1]);
+        if (manager.getOpenInterest(B)[1] != -p.legSize[1]) return fail("the short leg is not in the short open interest of B");
+        Long price = indices.price(d);
+        if (price == null || price != 0) return fail("index price " + price + " expected 0 (equal leg prices)");
+        return pass("buying an index with a negative leg shorts that leg; the index price can be zero");
+    }
+
+    private TestResult test_safetyRule(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Safe", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        if (indices.placeMarketOrder(nr, d.id, 3L * scale, false, 1, null) != Result.SUCCESS) return fail("order refused");
+        // the depth of B vanishes after the walk: A fills, B does not
+        mB.test_setDefaultVolumeProviderFunction(p -> 0f);
+        mB.test_clearOrderbook();
+        mB.test_resetVirtualOrderBookVolume();
+        step(8);
+        IndexPosition p = pos(nr, d);
+        long units = p == null ? 0 : p.units;
+        long a = p == null ? 0 : p.legSize[0], b = p == null ? 0 : p.legSize[1];
+        if (a != b) return fail("proportions broken: " + a + "/" + b);
+        if (p != null && p.hasPending()) return fail("excess order still pending");
+        if (manager.getOpenInterest(A)[0] != a) return fail("excess volume stayed in A's open interest: " + manager.getOpenInterest(A)[0] + " vs " + a);
+        return pass("when a leg fills less the position keeps exact proportions (units " + units + ") and the excess is closed again");
+    }
+
+    private TestResult test_grossMargin(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Gross", LEV, new Leg(A, 1), new Leg(B, -1));
+        int nr = account(accounts, 100_000);
+        if (indices.transferIsolated(nr, d.id, true, 10_000) != Result.SUCCESS) return fail("isolated move refused");
+        if (indices.placeMarketOrder(nr, d.id, 1000L * scale, true, 2, null) != Result.SUCCESS) return fail("order refused");
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        // the index price is 0, but the margin base is the gross value: at most balance x leverage
+        if (p.grossEntry() > 20_000) return fail("gross entry " + p.grossEntry() + " > 10000 x 2");
+        if (p.grossEntry() < 15_000) return fail("cap too strict: " + p.grossEntry());
+        var snap = manager.snapshot(nr).indexPositions();
+        if (snap.size() != 1 || snap.get(0).requiredMargin() != (p.grossEntry() + 1) / 2)
+            return fail("snapshot margin " + (snap.isEmpty() ? -1 : snap.get(0).requiredMargin()) + " expected gross / leverage");
+        return pass("the buying cap and the margin use the gross value of the legs, not the (zero) index price");
+    }
+
+    private TestResult test_oiCap(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Cap", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        manager.setMarketSettings(B, null, null, 2); // B: at most 2 items per side
+        if (indices.placeMarketOrder(nr, d.id, 10L * scale, false, 1, null) != Result.SUCCESS) return fail("order refused");
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        if (p.legSize[1] > 2L * scale) return fail("B leg " + p.legSize[1] + " passed the cap of 2 items");
+        if (p.legSize[0] != p.legSize[1]) return fail("proportions broken");
+        manager.setMarketSettings(B, null, null, 1); // full now
+        if (indices.placeMarketOrder(nr, d.id, scale, false, 1, null) != Result.OPEN_INTEREST_LIMIT) return fail("a full side accepted more");
+        return pass("the open-interest room of one leg cuts the units of an opening order");
+    }
+
+    private TestResult test_liquidation(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Liq", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 100_000);
+        indices.transferIsolated(nr, d.id, true, 10_000);
+        if (indices.placeMarketOrder(nr, d.id, 1000L * scale, true, 10, null) != Result.SUCCESS) return fail("order refused");
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        long shortfallBefore = manager.getShortfall(A) + manager.getShortfall(B);
+        mA.test_setCurrentMarketPrice(PRICE / 2);
+        mB.test_setCurrentMarketPrice(PRICE / 2);
+        manager.tick();
+        if (!p.liquidating) return fail("not liquidating at a loss of ~5x the balance");
+        step(12);
+        p = pos(nr, d);
+        if (p != null && p.units != 0) return fail("position not closed, units " + p.units);
+        if (p != null && (p.isolatedBalance != 0 || p.liquidating)) return fail("balance " + p.isolatedBalance + " liquidating " + p.liquidating);
+        if (manager.getShortfall(A) + manager.getShortfall(B) <= shortfallBefore) return fail("no shortfall recorded");
+        if (manager.getAccount(nr).mainBalance != 90_000) return fail("the isolated liquidation touched the main balance");
+        if (manager.getOpenInterest(A)[0] != 0 || manager.getOpenInterest(B)[0] != 0) return fail("open interest left behind");
+        return pass("an isolated index position is liquidated in all legs together; the loss beyond the pool is a shortfall");
+    }
+
+    private TestResult test_closeAndSplit(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Split", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        long beforeA = manager.getRealizedProfit(A), beforeB = manager.getRealizedProfit(B);
+        indices.placeMarketOrder(nr, d.id, 3L * scale, false, 1, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        mA.test_setCurrentMarketPrice(PRICE * 11 / 10); // A +10 %
+        step(1);
+        if (indices.closePosition(nr, d.id, null) != Result.SUCCESS) return fail("close refused");
+        step(6);
+        p = pos(nr, d);
+        if (p == null) return fail("the position record is gone before the check");
+        if (p.units != 0 || p.legSize[0] != 0 || p.legSize[1] != 0) return fail("not flat: " + p.units);
+        long dA = manager.getRealizedProfit(A) - beforeA, dB = manager.getRealizedProfit(B) - beforeB;
+        if (dA + dB != p.realizedProfit) return fail("the leg markets' results " + dA + " + " + dB + " do not add up to " + p.realizedProfit);
+        if (dA <= dB) return fail("the gain belongs to leg A: " + dA + " vs " + dB);
+        return pass("closing realizes the result across the leg markets so the per-market numbers add up");
+    }
+
+    private TestResult test_state(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("State", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        if (indices.stateOf(d) != IndexTrading.State.OPEN || !indices.openAllowed(d)) return fail("not open at the start");
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        mB.setMaintenance(true);
+        if (indices.stateOf(d) != IndexTrading.State.MAINTENANCE) return fail("a leg in maintenance must put the index in maintenance");
+        if (indices.placeMarketOrder(nr, d.id, scale, false, 1, null) != Result.MARKET_CLOSED) return fail("order accepted in maintenance");
+        mB.setMaintenance(false);
+        manager.setMarketSettings(B, false, null, -1); // leg close-only
+        if (indices.openAllowed(d)) return fail("a close-only leg must make the index close-only");
+        if (indices.placeMarketOrder(nr, d.id, scale, false, 1, null) != Result.NOT_ALLOWED) return fail("opening accepted on a close-only index");
+        if (indices.placeMarketOrder(nr, d.id, -scale, false, 1, null) != Result.SUCCESS) return fail("reducing refused on a close-only index");
+        manager.setMarketSettings(B, null, null, -1);
+        indices.setAllowed(d.id, false); // the index's own switch
+        if (indices.openAllowed(d)) return fail("the own switch did not close the index");
+        indices.setAllowed(d.id, true);
+        indices.setMaintenance(d.id, true);
+        if (indices.stateOf(d) != IndexTrading.State.MAINTENANCE) return fail("the own maintenance has no effect");
+        indices.setMaintenance(d.id, false);
+        return pass("any leg in maintenance or close-only puts the index there too; the index has its own switches");
+    }
+
+    private TestResult test_retire(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Gone", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 100_000);
+        indices.transferIsolated(nr, d.id, true, 20_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, true, 2, null);
+        step(4);
+        if (pos(nr, d) == null || pos(nr, d).units <= 0) return fail("no position opened");
+        if (!indices.retire(d.id, "test")) return fail("retire refused");
+        createdIndices.remove((Integer) d.id);
+        if (indices.get(d.id) != null) return fail("the definition is still there");
+        InvestmentAccount a = manager.getAccount(nr);
+        if (!a.indices.isEmpty()) return fail("the position is still there");
+        if (a.mainBalance < 80_000 - 2000 || a.mainBalance > 100_000 + 2000) return fail("the isolated money did not return: main " + a.mainBalance);
+        if (manager.getOpenInterest(A)[0] != 0) return fail("open interest left behind");
+        return pass("retiring closes the positions at the last prices and returns the isolated money");
+    }
+
+    private TestResult test_marketRemoved(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d1 = create("R1", LEV, new Leg(A, 1), new Leg(B, 1));
+        IndexDefinition d2 = create("R2", LEV, new Leg(B, 1), new Leg(C, 1));
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d1.id, 2L * scale, false, 1, null);
+        step(4);
+        if (indices.containing(A).size() != 1 || indices.containing(B).size() != 2) return fail("the warning list is wrong");
+        manager.closeMarketPositions(A, "market deleted"); // the hook of ServerMarketManager.deleteMarket
+        if (indices.get(d1.id) != null) return fail("the index with the removed leg was not retired");
+        if (indices.get(d2.id) == null) return fail("an unrelated index was retired");
+        if (!manager.getAccount(nr).indices.isEmpty()) return fail("position left");
+        return pass("removing a market closes the positions of the indices that contain it and retires them");
+    }
+
+    private TestResult test_merge(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Merge", LEV, new Leg(A, 1), new Leg(B, 1), new Leg(C, 1));
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        long units = p.units;
+        manager.onItemIDsMerged(Map.of(B, A)); // B merges into A: legs [2 A, 1 C]
+        IndexDefinition now = indices.get(d.id);
+        if (now == null || now.legs().size() != 2 || now.legOf(A) < 0 || now.legs().get(now.legOf(A)).quantity() != 2)
+            return fail("quantities of merged legs must add up");
+        p = pos(nr, d);
+        if (p.units != units || p.legSize[now.legOf(A)] != 2 * units) return fail("the position does not follow: " + p.legSize[now.legOf(A)] + " for " + units);
+
+        // quantities that sum to 0 remove the leg; opposite leg positions net each other
+        IndexDefinition z = create("Zero", LEV, new Leg(A, 1), new Leg(B, -1), new Leg(C, 1));
+        int nr2 = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr2, z.id, 2L * scale, false, 1, null);
+        step(4);
+        manager.onItemIDsMerged(Map.of(B, A));
+        IndexDefinition zn = indices.get(z.id);
+        if (zn == null || zn.legs().size() != 1 || zn.legOf(C) < 0) return fail("a leg whose quantity sums to 0 must go");
+        IndexPosition zp = pos(nr2, z);
+        if (zp.legSize.length != 1 || zp.legSize[0] != zp.units) return fail("the remaining leg does not match the position");
+
+        // no positive leg left: retired
+        IndexDefinition r = create("Retire", LEV, new Leg(A, 1), new Leg(B, -1));
+        manager.onItemIDsMerged(Map.of(B, A));
+        if (indices.get(r.id) != null) return fail("an index without a positive leg must be retired");
+        return pass("legs follow the merge: quantities add up, a sum of 0 removes the leg, no positive leg retires the index");
+    }
+
+    private TestResult test_stopLoss(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Stop", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        long price = indices.price(d);
+        if (indices.setStopLoss(nr, d.id, price + 100, false) != Result.INVALID_PRICE) return fail("a stop above the price of a long was accepted");
+        if (indices.setStopLoss(nr, d.id, price - 1000, false) != Result.SUCCESS) return fail("a valid stop was refused");
+        mA.test_setCurrentMarketPrice(PRICE * 9 / 10);
+        mB.test_setCurrentMarketPrice(PRICE * 9 / 10);
+        step(8);
+        p = pos(nr, d);
+        if (p != null && p.units != 0) return fail("the stop loss did not close the position, units " + p.units);
+        return pass("a stop loss on the index price closes all legs together");
+    }
+
+    private TestResult test_requests(List<Integer> accounts) throws Exception
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Req", LEV, new Leg(A, 1), new Leg(B, 1));
+        var list = new IndexListRequest();
+        var all = list.handleOnMasterServer(ItemID.INVALID_ID, "", null).get(30, TimeUnit.SECONDS);
+        if (all.stream().noneMatch(i -> i.def().id == d.id && i.priceKnown() && i.price() == 2 * PRICE)) return fail("the list lacks the index or its price");
+        var withC = list.handleOnMasterServer(C, "", null).get(30, TimeUnit.SECONDS);
+        if (withC.stream().anyMatch(i -> i.def().id == d.id)) return fail("the containing filter returned an index without that item");
+        var withA = list.handleOnMasterServer(A, "", null).get(30, TimeUnit.SECONDS);
+        if (withA.stream().noneMatch(i -> i.def().id == d.id)) return fail("the containing filter lost the index");
+
+        UUID player = fixture.createUser("idx462");
+        var markets = backend.MARKET_MANAGER.getSync();
+        var serverMarkets = backend.MARKET_MANAGER.getServerMarketManager();
+        serverMarkets.onPlayerJoin(player, "idx462");
+        var admin = new IndexAdminRequest();
+        var create = new IndexAdminRequest.InputData(IndexAdminRequest.Kind.CREATE, 0, "ReqNew", "", List.of(1, 2),
+                List.of(new Leg(A, 1), new Leg(C, 1)), false);
+        try {
+            markets.setStockmarketAdminMode(player, false);
+            if (admin.handleOnMasterServer(create, "", player).get(30, TimeUnit.SECONDS).success()) return fail("a non-admin created an index");
+            if (admin.handleOnMasterServer(create, "", null).get(30, TimeUnit.SECONDS).success()) return fail("no sender created an index");
+            markets.setStockmarketAdminMode(player, true);
+            var out = admin.handleOnMasterServer(create, "", player).get(30, TimeUnit.SECONDS);
+            if (!out.success()) return fail("the admin was refused: " + out.problem());
+            createdIndices.add(out.indexId());
+            var edit = new IndexAdminRequest.InputData(IndexAdminRequest.Kind.EDIT, out.indexId(), "ReqNew2", "i", List.of(), List.of(), false);
+            if (!admin.handleOnMasterServer(edit, "", player).get(30, TimeUnit.SECONDS).success()) return fail("edit refused");
+            if (!"ReqNew2".equals(indices.get(out.indexId()).name)) return fail("the edit did not apply");
+            var retire = new IndexAdminRequest.InputData(IndexAdminRequest.Kind.RETIRE, out.indexId(), "", "", List.of(), List.of(), false);
+            if (!admin.handleOnMasterServer(retire, "", player).get(30, TimeUnit.SECONDS).success()) return fail("retire refused");
+            createdIndices.remove((Integer) out.indexId());
+            if (indices.get(out.indexId()) != null) return fail("retire did not apply");
+        } finally {
+            markets.setStockmarketAdminMode(player, false);
+            serverMarkets.removeUser(player);
+        }
+        return pass("every player reads the list; only a StockMarket admin creates, edits and retires");
+    }
+}

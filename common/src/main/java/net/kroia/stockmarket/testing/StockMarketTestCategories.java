@@ -147,6 +147,18 @@ public class StockMarketTestCategories {
     public static final TestCategory INVESTMENT_MATH = new TestCategory(
             "stockmarket", "sm_investment_math", "Investment margin math tests", BOTH, false);
 
+    /** SM-462: pure index walk and index definition rules; offline-capable. */
+    public static final TestCategory INDEX_WALK = new TestCategory(
+            "stockmarket", "sm_index_walk", "Index walk and definition tests", BOTH, false);
+
+    /** SM-462: indices on fixture markets: definitions, market orders, safety rule, positions, liquidation, retire, merge. */
+    public static final TestCategory INDEX = new TestCategory(
+            "stockmarket", "sm_index", "Index core tests", MASTER_ONLY, true);
+
+    /** SM-462: the index requests as a slave (and a trusted slave) sees them. */
+    public static final TestCategory INDEX_SLAVE = new TestCategory(
+            "stockmarket", "sm_index_slave", "Index requests on a slave", SLAVE_ONLY, true);
+
     /** SM-437: cascade depth from the open interest on fixture markets (plugin values, layer shape, book measure). */
     public static final TestCategory CASCADE_DEPTH = new TestCategory(
             "stockmarket", "sm_cascade_depth", "Cascade depth from open interest tests", MASTER_ONLY, true);

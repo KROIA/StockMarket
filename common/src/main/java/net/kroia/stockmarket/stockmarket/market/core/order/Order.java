@@ -80,6 +80,8 @@ public class Order implements ServerSaveable
     // account, and the matching engine reports every fill to the IInvestmentFillListener. Never persisted:
     // the investment manager places its resting orders again after a restart.
     transient int investmentAccountNr = 0;
+    // SM-462: leg of an index position: the index's number, 0 = a direct position. Never persisted.
+    transient int investmentIndexId = 0;
 
 
     /**
@@ -157,6 +159,19 @@ public class Order implements ServerSaveable
     {
         Order order = new Order(itemID, type, volume, price, time);
         order.investmentAccountNr = investmentAccountNr;
+        return order;
+    }
+
+    /**
+     * SM-462: investment order that is one leg of an index position. Its fills go to the index position instead of
+     * the account's direct position of the item.
+     *
+     * @param indexId the index's number, &gt; 0
+     */
+    public static Order createInvestmentOrder(@NotNull ItemID itemID, @NotNull Type type, long volume, long price, long time, int investmentAccountNr, int indexId)
+    {
+        Order order = createInvestmentOrder(itemID, type, volume, price, time, investmentAccountNr);
+        order.investmentIndexId = indexId;
         return order;
     }
 
@@ -314,6 +329,11 @@ public class Order implements ServerSaveable
     public boolean isInvestmentOrder()
     {
         return investmentAccountNr > 0;
+    }
+    /** @return SM-462: the index number when the order is a leg of an index position, 0 otherwise */
+    public int getInvestmentIndexId()
+    {
+        return investmentIndexId;
     }
     /** @return the investment account number of an investment order, 0 otherwise */
     public int getInvestmentAccountNr()
