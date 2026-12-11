@@ -178,7 +178,11 @@ public final class InvestmentHistory
         /** @return the event as one translated line (key {@code message.stockmarket.investment.event.<kind>}) */
         public Component describe()
         {
-            Component name = item.isValid() ? item.getStackTemplate().getHoverName()
+            // SM-467: an index position has a negative key and its name in the text ("name" or "name|admin")
+            boolean index = IndexTrading.isIndexKey(item);
+            String[] parts = index ? text.split("\\|", 2) : new String[]{text};
+            String adminText = index && parts.length > 1 ? parts[1] : text;
+            Component name = index ? Component.literal(parts[0]) : item.isValid() ? item.getStackTemplate().getHoverName()
                     : Component.translatable("message.stockmarket.investment.cross_pool");
             Component side = Component.translatable(volume >= 0 ? "message.stockmarket.investment.side.long"
                     : "message.stockmarket.investment.side.short");
@@ -195,7 +199,7 @@ public final class InvestmentHistory
                 case LIQUIDATED -> Component.translatable(key, name, side, plain(Math.abs(volume)), plain(price),
                         signedMoney(amount), percent(fraction), MoneyFormat.formatMoney(extra));
                 case ADMIN_CLOSE -> Component.translatable(key, name, side, plain(Math.abs(volume)), plain(price),
-                        signedMoney(amount), percent(fraction), text);
+                        signedMoney(amount), percent(fraction), adminText);
                 // existing key of SM-433: "%s %%" takes the number only
                 case MARGIN_CALL -> Component.translatable("message.stockmarket.investment.margin_call", name,
                         String.format(Locale.ROOT, "%.1f", fraction * 100));

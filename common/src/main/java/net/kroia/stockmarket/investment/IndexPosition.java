@@ -111,6 +111,13 @@ public final class IndexPosition
     /** Stop loss on the index price (signed: an index price can be negative), only valid while {@link #stopLossSet}. */
     public long stopLoss;
     public boolean stopLossSet;
+    /**
+     * SM-467: the open trade (position from opening to flat) for the closed-position row: start time, largest signed
+     * units, units and index-price value (units × price ÷ scale, signed) of the opening and closing fills, profit
+     * realized so far, shortfall.
+     */
+    public long tradeOpenedMs, tradeLargestUnits, tradeEntryUnits, tradeEntryValue, tradeExitUnits, tradeExitValue,
+            tradeProfit, tradeShortfall;
     /** SM-463: queued limit entries and take profits, in placing order. */
     public final List<Resting> orders = new ArrayList<>();
     /** The market order that is under way, not saved. */
@@ -161,6 +168,8 @@ public final class IndexPosition
         tag.putBoolean("locked", locked);
         tag.putLong("stopLoss", stopLoss);
         tag.putBoolean("stopLossSet", stopLossSet);
+        tag.putLongArray("trade", new long[]{tradeOpenedMs, tradeLargestUnits, tradeEntryUnits, tradeEntryValue,
+                tradeExitUnits, tradeExitValue, tradeProfit, tradeShortfall});
         net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
         for (Resting r : orders)
         {
@@ -192,12 +201,18 @@ public final class IndexPosition
         p.locked = NbtCompat.getBoolean(tag, "locked");
         p.stopLoss = NbtCompat.getLong(tag, "stopLoss");
         p.stopLossSet = NbtCompat.getBoolean(tag, "stopLossSet");
+        long[] t = NbtCompat.getLongArray(tag, "trade");
+        if (t.length == 8)
+        {
+            p.tradeOpenedMs = t[0]; p.tradeLargestUnits = t[1]; p.tradeEntryUnits = t[2]; p.tradeEntryValue = t[3];
+            p.tradeExitUnits = t[4]; p.tradeExitValue = t[5]; p.tradeProfit = t[6]; p.tradeShortfall = t[7];
+        }
         net.minecraft.nbt.ListTag list = NbtCompat.getList(tag, "orders", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++)
         {
-            CompoundTag t = NbtCompat.getCompound(list, i);
-            p.orders.add(new Resting(NbtCompat.getLong(t, "id"), NbtCompat.getBoolean(t, "takeProfit"),
-                    NbtCompat.getLong(t, "price"), NbtCompat.getLong(t, "units"), NbtCompat.getLong(t, "reserve")));
+            CompoundTag o = NbtCompat.getCompound(list, i);
+            p.orders.add(new Resting(NbtCompat.getLong(o, "id"), NbtCompat.getBoolean(o, "takeProfit"),
+                    NbtCompat.getLong(o, "price"), NbtCompat.getLong(o, "units"), NbtCompat.getLong(o, "reserve")));
         }
         return p;
     }

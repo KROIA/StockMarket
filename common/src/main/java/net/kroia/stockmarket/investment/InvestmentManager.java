@@ -89,7 +89,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** SM-435: history per account number; outlives a paid-out account, dropped with its bank account. */
     private final Map<Integer, InvestmentHistory> histories = new HashMap<>();
     /** SM-435: the history rows in stockdata.db. */
-    private final InvestmentHistoryStore store;
+    final InvestmentHistoryStore store;
     private long lastProfitSnapshotMs, lastProfitThinMs;
     /** SM-450: values per market over time (open interest, net flow, bank result), in stockdata.db. */
     private final MarketSeriesStore series;
@@ -1114,13 +1114,13 @@ public final class InvestmentManager implements IInvestmentFillListener
      * SM-435: writes an event to the account's list and, for the kinds a player did not cause himself, sends it as a
      * chat line to every online member who may use the account (also on slave servers).
      */
-    private void notify(int accountNr, InvestmentHistory.Event event)
+    void notify(int accountNr, InvestmentHistory.Event event)
     {
         notify(accountNr, event, currentActor());
     }
 
     /** @param actor SM-454: the player or admin whose request caused the event; null = the engine */
-    private void notify(int accountNr, InvestmentHistory.Event event, @Nullable UUID actor)
+    void notify(int accountNr, InvestmentHistory.Event event, @Nullable UUID actor)
     {
         InvestmentHistory.Event e = history(accountNr).number(event, System.currentTimeMillis());
         store.insertEvent(accountNr, e, actor);
@@ -1314,6 +1314,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             applyAdminAction(a, act, adminName, actor);
             a = accounts.get(accountNr);
             if (a != null) a.items.values().removeIf(InvestmentAccount.ItemState::isEmpty);
+            if (a != null) a.indices.values().removeIf(IndexPosition::isEmpty); // SM-467
         }
         } finally { adminActor = null; }
         save();
@@ -1323,6 +1324,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** Whether the action refers to something that exists now, with a valid value. */
     private boolean adminActionFits(@Nullable InvestmentAccount a, InvestmentAdminAction act)
     {
+        if (IndexTrading.isIndexKey(act.item())) return a != null && indices.adminFits(a, act); // SM-467
         InvestmentAccount.ItemState s = a == null || !act.item().isValid() ? null : a.items.get(act.item());
         return switch (act.kind())
         {
@@ -1347,7 +1349,15 @@ public final class InvestmentManager implements IInvestmentFillListener
         String state;
         String event = null; // null = the action writes its own event
         long eventAmount = 0, eventExtra = 0; // SM-456: balance edits: signed change and new value
-        switch (act.kind())
+        if (IndexTrading.isIndexKey(id)) // SM-467: an index position; same tail (event, audit) below
+        {
+            String[] r = indices.applyAdmin(a, act, adminName);
+            if (r == null) return;
+            state = r[0];
+            event = r[1];
+            item = r[2];
+        }
+        else switch (act.kind())
         {
             case CLOSE_POSITION -> {
                 if (s == null || s.size == 0) return;
@@ -1827,7 +1837,7 @@ public final class InvestmentManager implements IInvestmentFillListener
 
     // ── History (SM-435) ─────────────────────────────────────────────────────
 
-    private InvestmentHistory history(int accountNr)
+    InvestmentHistory history(int accountNr)
     {
         return histories.computeIfAbsent(accountNr, InvestmentHistory::new);
     }
@@ -1839,10 +1849,10 @@ public final class InvestmentManager implements IInvestmentFillListener
     }
 
     /** Profit point of one item: realized so far and the open position at the current price (skipped if unchanged). */
-    private void recordProfitPoint(InvestmentAccount a, InvestmentHistory h, ItemID id, long now)
+    void recordProfitPoint(InvestmentAccount a, InvestmentHistory h, ItemID id, long now)
     {
         InvestmentAccount.ItemState s = a.items.get(id);
-        long unrealized = s == null ? 0 : InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
+        long unrealized = IndexTrading.isIndexKey(id) ? indices.unrealizedByKey(a, id) : s == null ? 0 : InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
         InvestmentMath.ProfitPoint p = new InvestmentMath.ProfitPoint(now, h.totals(id).realized, unrealized);
         if (h.takeProfitPoint(id, p))
         {
@@ -1880,6 +1890,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         Set<ItemID> items = new LinkedHashSet<>();
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
             if (e.getValue().size != 0) items.add(e.getKey());
+        items.addAll(indices.openKeys(a)); // SM-467
         if (h == null && items.isEmpty()) return;
         if (h == null) h = history(a.accountNr);
         items.addAll(h.totals.keySet());
@@ -1949,12 +1960,14 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (a != null)
             for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
                 if (e.getValue().size != 0) items.add(e.getKey());
+        if (a != null) items.addAll(indices.openKeys(a)); // SM-467
         List<InvestmentStatistics.ItemRow> rows = new ArrayList<>();
         for (ItemID id : items)
         {
             InvestmentHistory.ItemTotals t = h.totals.getOrDefault(id, new InvestmentHistory.ItemTotals());
             InvestmentAccount.ItemState s = a == null ? null : a.items.get(id);
-            long open = s == null ? 0 : InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
+            long open = IndexTrading.isIndexKey(id) ? (a == null ? 0 : indices.unrealizedByKey(a, id))
+                    : s == null ? 0 : InvestmentMath.unrealized(s.size, s.entryValue, priceOf(id, s), scale());
             rows.add(new InvestmentStatistics.ItemRow(id, t.trades, t.won, t.lost, t.liquidations, t.realized, open, t.fractionSum));
         }
         long paidIn = a == null ? 0 : a.paidIn;

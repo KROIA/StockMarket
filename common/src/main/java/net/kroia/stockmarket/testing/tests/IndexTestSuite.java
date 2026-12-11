@@ -8,6 +8,8 @@ import net.kroia.stockmarket.investment.IndexDefinition.Leg;
 import net.kroia.stockmarket.investment.IndexPosition;
 import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.investment.InvestmentAccount;
+import net.kroia.stockmarket.investment.InvestmentAdminAction;
+import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.networking.request.IndexAdminRequest;
@@ -78,6 +80,9 @@ public class IndexTestSuite extends TestSuite
         addTest("limitEntry_moneyShortAtFill_restCancelled", () -> scratch(this::test_limitShort));
         addTest("takeProfit_fillsAtLimit_trimmedAfterClose", () -> scratch(this::test_takeProfit));
         addTest("queuedOrders_cancelledOnRetire_andPersist", () -> scratch(this::test_queuedLifecycle));
+        addTest("history_closedRow_fills_events_profitSeries", () -> scratch(this::test_history));
+        addTest("history_liquidation_eventNamesTheIndex", () -> scratch(this::test_historyLiquidation));
+        addTest("admin_closeLockCancel_onIndexPosition", () -> scratch(this::test_adminActions));
         addTest("request_listAndAdminRights", () -> scratch(this::test_requests));
     }
 
@@ -579,6 +584,91 @@ public class IndexTestSuite extends TestSuite
         createdIndices.remove((Integer) d.id);
         if (!manager.getAccount(nr).indices.isEmpty()) return fail("retire left the queued order");
         return pass("queued orders persist, follow the account lock and go with a retired index");
+    }
+
+    private InvestmentHistory.Page page(int nr, InvestmentHistory.PageKind kind) throws Exception
+    {
+        return manager.historyPage(nr, kind, 0, 100, false).get(30, TimeUnit.SECONDS);
+    }
+
+    private TestResult test_history(List<Integer> accounts) throws Exception
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Hist", LEV, new Leg(A, 1), new Leg(B, 1));
+        net.kroia.banksystem.util.ItemID key = IndexTrading.key(d.id);
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        if (pos(nr, d) == null || pos(nr, d).units <= 0) return fail("no position opened");
+        mA.test_setCurrentMarketPrice(PRICE * 11 / 10);
+        step(1);
+        indices.closePosition(nr, d.id, null);
+        step(6);
+        manager.test_recordProfits(nr, System.currentTimeMillis() + 1000);
+        var closed = page(nr, InvestmentHistory.PageKind.CLOSED).closed();
+        if (closed.size() != 1 || !closed.get(0).item().equals(key)) return fail("closed rows: " + closed.size());
+        if (closed.get(0).profit() != pos(nr, d).realizedProfit) return fail("closed profit " + closed.get(0).profit() + " vs " + pos(nr, d).realizedProfit);
+        if (closed.get(0).largestSize() <= 0 || closed.get(0).endedBy() != InvestmentHistory.Cause.PLAYER) return fail("closed row content");
+        var fills = page(nr, InvestmentHistory.PageKind.FILLS).fills();
+        if (fills.size() < 2 || fills.stream().anyMatch(f -> !f.item().equals(key))) return fail("fill rows: " + fills.size());
+        var events = page(nr, InvestmentHistory.PageKind.EVENTS).events();
+        if (events.stream().noneMatch(e -> e.item().equals(key) && e.text().equals("Hist"))) return fail("no event names the index");
+        events.forEach(e -> e.describe()); // every event must be describable (no crash on the index key)
+        var stats = manager.statistics(nr, 0, Long.MAX_VALUE).get(30, TimeUnit.SECONDS);
+        var row = stats.items().stream().filter(r -> r.item().equals(key)).findFirst().orElse(null);
+        if (row == null || row.trades() != 1 || row.realized() != closed.get(0).profit()) return fail("statistics row of the index missing or wrong");
+        if (!stats.series().containsKey(key) || stats.series().get(key).isEmpty()) return fail("no profit series for the index");
+        return pass("an index trade writes fill rows, one closed row, events with the index name, statistics and a profit series under its key");
+    }
+
+    private TestResult test_historyLiquidation(List<Integer> accounts) throws Exception
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("HLiq", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 100_000);
+        indices.transferIsolated(nr, d.id, true, 10_000);
+        indices.placeMarketOrder(nr, d.id, 1000L * scale, true, 10, null);
+        step(4);
+        mA.test_setCurrentMarketPrice(PRICE / 2);
+        mB.test_setCurrentMarketPrice(PRICE / 2);
+        step(14);
+        var closed = page(nr, InvestmentHistory.PageKind.CLOSED).closed();
+        if (closed.isEmpty() || closed.get(0).endedBy() != InvestmentHistory.Cause.LIQUIDATION) return fail("no liquidation row");
+        var events = page(nr, InvestmentHistory.PageKind.EVENTS).events();
+        if (events.stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.LIQUIDATED && e.text().equals("HLiq"))) return fail("no LIQUIDATED event of the index");
+        return pass("a liquidated index writes the liquidation row and the translated event with its name");
+    }
+
+    private TestResult test_adminActions(List<Integer> accounts) throws Exception
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Adm", LEV, new Leg(A, 1), new Leg(B, 1));
+        net.kroia.banksystem.util.ItemID key = IndexTrading.key(d.id);
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        indices.placeTakeProfit(nr, d.id, scale, 3 * PRICE);
+        long orderId = p.orders.get(0).id;
+        java.util.UUID admin = java.util.UUID.randomUUID();
+        long rev = manager.getAccount(nr).revision;
+        var lock = InvestmentAdminAction.of(InvestmentAdminAction.Kind.LOCK_ITEM, key, 0, 0, true);
+        var cancel = InvestmentAdminAction.of(InvestmentAdminAction.Kind.CANCEL_ORDER, key, orderId, 0, false);
+        if (manager.applyAdminActions(nr, rev, List.of(lock, cancel), admin, "adm467") != InvestmentManager.AdminResult.OK) return fail("lock and cancel refused");
+        if (!p.locked || !p.orders.isEmpty()) return fail("lock or cancel did not apply");
+        if (indices.placeMarketOrder(nr, d.id, scale, false, 1, null) != Result.ITEM_LOCKED) return fail("a locked index position accepted an order");
+        var bad = InvestmentAdminAction.of(InvestmentAdminAction.Kind.CANCEL_ORDER, key, 999, 0, false);
+        if (manager.applyAdminActions(nr, manager.getAccount(nr).revision, List.of(bad), admin, "adm467") != InvestmentManager.AdminResult.INVALID) return fail("an unknown order was accepted");
+        var close = InvestmentAdminAction.of(InvestmentAdminAction.Kind.CLOSE_POSITION, key, 0, 0, false);
+        if (manager.applyAdminActions(nr, manager.getAccount(nr).revision, List.of(close), admin, "adm467") != InvestmentManager.AdminResult.OK) return fail("close refused");
+        if (pos(nr, d) != null && pos(nr, d).units != 0) return fail("the admin close left a position");
+        var closed = page(nr, InvestmentHistory.PageKind.CLOSED).closed();
+        if (closed.isEmpty() || closed.get(0).endedBy() != InvestmentHistory.Cause.ADMIN) return fail("no admin close row");
+        var ev = page(nr, InvestmentHistory.PageKind.EVENTS).events();
+        if (ev.stream().noneMatch(e -> e.kind() == InvestmentHistory.EventKind.ADMIN_CLOSE && e.text().equals("Adm|adm467"))) return fail("no ADMIN_CLOSE event naming index and admin");
+        ev.forEach(e -> e.describe());
+        return pass("admin lock, cancel and close work on an index position, ledgered like the item actions");
     }
 
     private TestResult test_requests(List<Integer> accounts) throws Exception

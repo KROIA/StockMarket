@@ -661,6 +661,8 @@ public final class IndexTrading
         long[] realized = new long[n];
         long now = System.currentTimeMillis();
         long unitsBefore = pos.units;
+        long balanceBefore = poolBalance(a, pos);
+        double netMoney = 0; // Σ sign(quantity) × |money| of the booked part: what the index fill paid (buy) or brought (sell)
         for (int i = 0; i < n; i++)
         {
             long absFilled = Math.abs(pend.filled[i]);
@@ -669,6 +671,7 @@ public final class IndexTrading
             long usedMoney = absFilled == used ? pend.money[i] : InvestmentMath.mulDiv(pend.money[i], used, absFilled);
             if (used > 0)
             {
+                netMoney += Integer.signum(q[i]) * (double) Math.abs(usedMoney);
                 InvestmentMath.Fill f = InvestmentMath.applyFill(pos.legSize[i], pos.legEntry[i],
                         Long.signum(pend.filled[i]) * used, usedMoney);
                 pos.legSize[i] = f.size();
@@ -694,7 +697,10 @@ public final class IndexTrading
         }
         pos.units += (long) dir * units;
         if (pos.units == 0) Arrays.fill(pos.legSize, 0);
-        book(a, d, pos, realized);
+        long shortfall = book(a, d, pos, realized);
+        if (units > 0) // SM-467: fill row, trade, events
+            recordFill(a, d, pos, unitsBefore, (long) dir * units, Math.round(netMoney * scale() / units),
+                    Arrays.stream(realized).sum(), pend.cause, pend.actor, null, balanceBefore);
         if (pend.restingId != 0) applyResting(pos, pend, units);
         if (Math.abs(pos.units) < Math.abs(unitsBefore)) trimTakeProfits(pos); // reduce-only (design 4.3)
         if (pend.excess.isEmpty())
@@ -735,7 +741,7 @@ public final class IndexTrading
     }
 
     /** Books realized profit per leg: into the pool, the virtual bank figures of the leg markets and the position. */
-    private void book(InvestmentAccount a, IndexDefinition d, IndexPosition pos, long[] perLeg)
+    private long book(InvestmentAccount a, IndexDefinition d, IndexPosition pos, long[] perLeg)
     {
         long total = 0;
         int worst = 0;
@@ -743,14 +749,143 @@ public final class IndexTrading
         {
             total += perLeg[i];
             if (perLeg[i] < perLeg[worst]) worst = i;
-            if (perLeg[i] != 0) im.realizedByMarket.merge(d.legs().get(i).item(), perLeg[i], Long::sum);
+            if (perLeg[i] != 0)
+            {
+                im.realizedByMarket.merge(d.legs().get(i).item(), perLeg[i], Long::sum);
+                Float threshold = backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.get(); // SM-467
+                Long window = backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_WINDOW_MINUTES.get();
+                if (threshold != null && window != null)
+                    net.kroia.stockmarket.util.ProfitAlerts.onInvestmentProfit(a.accountNr, d.legs().get(i).item(),
+                            (double) perLeg[i] / scale(), threshold, window);
+            }
         }
-        if (total == 0) return;
+        if (total == 0) return 0;
         long[] r = im.settleDelta(a, d.legs().get(worst).item(), poolBalance(a, pos), total);
         if (pos.isolated) pos.isolatedBalance = r[0];
         else a.mainBalance = r[0];
         pos.realizedProfit += total;
+        pos.tradeProfit += total;
+        pos.tradeShortfall += r[1];
+        im.history(a.accountNr).totals(key(d.id)).realized += total;
         im.markDirty();
+        return r[1];
+    }
+
+    // ── History: fill rows, closed positions, events, profit points (SM-467) ─
+
+    /**
+     * History key of an index: a negative {@link ItemID} number ({@code -indexId}), so the history tables, the totals
+     * and the profit series (all keyed by ItemID) hold index rows next to item rows without a schema change. It is no
+     * valid item: screens must resolve it through {@link IndexTrading#get} (SM-466). Index events carry the index name
+     * in their text ({@code name} or {@code name|admin}).
+     */
+    public static ItemID key(int indexId) { return new ItemID((short) -indexId, null); }
+
+    /** @return true for a history key made by {@link #key} */
+    public static boolean isIndexKey(ItemID id) { return id.getShort() < 0; }
+
+    /** @return the index number of a history key */
+    public static int indexIdOf(ItemID key) { return -key.getShort(); }
+
+    /** @return unrealized profit of the index position behind a history key; 0 without one */
+    long unrealizedByKey(InvestmentAccount a, ItemID key)
+    {
+        IndexPosition p = a.indices.get(indexIdOf(key));
+        IndexDefinition d = defs.get(indexIdOf(key));
+        return p == null || d == null || p.units == 0 ? 0 : unrealized(d, p);
+    }
+
+    /** @return the history keys of the account's open index positions */
+    List<ItemID> openKeys(InvestmentAccount a)
+    {
+        List<ItemID> list = new ArrayList<>();
+        for (Map.Entry<Integer, IndexPosition> e : a.indices.entrySet())
+            if (e.getValue().units != 0) list.add(key(e.getKey()));
+        return list;
+    }
+
+    /**
+     * Writes one fill of an index (volume in index units, price = index price) into the history, runs the trade
+     * bookkeeping and, when the position became flat, writes the closed-position row, a profit point and the close
+     * event. The kinds a player did not cause himself reach the members as chat lines (translated event texts).
+     *
+     * @param unitsBefore the position's units before the fill
+     * @param fillUnits   signed units of the fill
+     * @param text        reason for a close (admin: the admin's name), may be null
+     */
+    private void recordFill(InvestmentAccount a, IndexDefinition d, IndexPosition pos, long unitsBefore, long fillUnits,
+                            long avgPrice, long realized, InvestmentHistory.Cause cause, @Nullable UUID actor,
+                            @Nullable String text, long balanceBefore)
+    {
+        long now = System.currentTimeMillis();
+        ItemID key = key(d.id);
+        InvestmentHistory h = im.history(a.accountNr);
+        if (unitsBefore == 0) startTrade(pos, now);
+        long value = InvestmentMath.mulDiv(avgPrice, Math.abs(fillUnits), scale());
+        if (unitsBefore == 0 || Long.signum(unitsBefore) == Long.signum(fillUnits))
+        {
+            pos.tradeEntryUnits += Math.abs(fillUnits);
+            pos.tradeEntryValue += value;
+        }
+        else
+        {
+            pos.tradeExitUnits += Math.min(Math.abs(fillUnits), Math.abs(unitsBefore));
+            pos.tradeExitValue += value;
+        }
+        if (Math.abs(pos.units) > Math.abs(pos.tradeLargestUnits)) pos.tradeLargestUnits = pos.units;
+        im.store.insertFill(a.accountNr, new InvestmentHistory.Fill(now, key, fillUnits, avgPrice, realized, cause), actor);
+        boolean flat = unitsBefore != 0 && pos.units == 0;
+        if (!flat)
+        {
+            InvestmentHistory.EventKind kind = switch (cause)
+            {
+                case LIMIT -> InvestmentHistory.EventKind.LIMIT_FILLED;
+                case TAKE_PROFIT -> InvestmentHistory.EventKind.TAKE_PROFIT_FILLED;
+                case PLAYER -> InvestmentHistory.EventKind.ORDER_FILLED;
+                default -> null;
+            };
+            if (kind != null)
+                im.notify(a.accountNr, InvestmentHistory.Event.of(kind, key, fillUnits, avgPrice, realized,
+                        InvestmentMath.fractionOf(realized, balanceBefore), 0, d.name), actor);
+            return;
+        }
+        long entry = pos.tradeEntryUnits == 0 ? 0 : InvestmentMath.mulDiv(pos.tradeEntryValue, scale(), pos.tradeEntryUnits);
+        long exit = pos.tradeExitUnits == 0 ? 0 : InvestmentMath.mulDiv(pos.tradeExitValue, scale(), pos.tradeExitUnits);
+        InvestmentHistory.ClosedPosition c = new InvestmentHistory.ClosedPosition(pos.tradeOpenedMs, now, key,
+                pos.tradeLargestUnits, entry, exit, pos.tradeProfit, InvestmentMath.fractionOf(pos.tradeProfit, balanceBefore),
+                cause, pos.tradeShortfall);
+        h.addClosed(c);
+        im.store.insertClosed(a.accountNr, c, pos.leverage, pos.isolated);
+        im.recordProfitPoint(a, h, key, now);
+        InvestmentHistory.EventKind kind = switch (cause)
+        {
+            case STOP_LOSS -> InvestmentHistory.EventKind.STOP_LOSS;
+            case LIQUIDATION -> InvestmentHistory.EventKind.LIQUIDATED;
+            case ADMIN -> InvestmentHistory.EventKind.ADMIN_CLOSE;
+            case SETTLEMENT -> InvestmentHistory.EventKind.SETTLEMENT;
+            case TAKE_PROFIT -> InvestmentHistory.EventKind.TAKE_PROFIT_FILLED;
+            case LIMIT -> InvestmentHistory.EventKind.LIMIT_FILLED;
+            default -> null; // a player's close: the fill is the event
+        };
+        if (kind == null && cause == InvestmentHistory.Cause.PLAYER) kind = InvestmentHistory.EventKind.ORDER_FILLED;
+        if (kind != null)
+        {
+            String eventText = d.name + (cause == InvestmentHistory.Cause.ADMIN && text != null ? "|" + text : "");
+            boolean closing = kind != InvestmentHistory.EventKind.ORDER_FILLED && kind != InvestmentHistory.EventKind.LIMIT_FILLED
+                    && kind != InvestmentHistory.EventKind.TAKE_PROFIT_FILLED;
+            im.notify(a.accountNr, InvestmentHistory.Event.of(kind, key, closing ? Long.signum(pos.tradeLargestUnits) * pos.tradeExitUnits : fillUnits,
+                    closing ? exit : avgPrice, closing ? pos.tradeProfit : realized,
+                    InvestmentMath.fractionOf(closing ? pos.tradeProfit : realized, balanceBefore), closing ? poolBalance(a, pos) : 0, eventText),
+                    cause == InvestmentHistory.Cause.PLAYER ? actor : null);
+        }
+        startTrade(pos, 0);
+    }
+
+    private static void startTrade(IndexPosition p, long now)
+    {
+        p.tradeOpenedMs = now;
+        p.tradeLargestUnits = p.tradeEntryUnits = p.tradeEntryValue = p.tradeExitUnits = p.tradeExitValue = 0;
+        p.tradeProfit = p.tradeShortfall = 0;
     }
 
     private void afterSettle(InvestmentAccount a, IndexDefinition d, IndexPosition pos, IndexPosition.PendingOrder pend, long unitsDone)
@@ -765,10 +900,6 @@ public final class IndexTrading
             pos.liquidating = false;
             pos.marginCalled = false;
             if (wasLiquidating && !pos.isolated) im.crossRecheck.add(a.accountNr);
-            if (pend.cause == InvestmentHistory.Cause.LIQUIDATION || wasLiquidating)
-                im.notifyMembers(a.accountNr, Component.literal("Index " + d.name + " was liquidated."));
-            else if (pend.cause == InvestmentHistory.Cause.STOP_LOSS)
-                im.notifyMembers(a.accountNr, Component.literal("Stop loss of index " + d.name + " closed the position."));
         }
         else if (pos.liquidating && unitsDone == 0)
             closeAtLastPrice(a, d, pos, InvestmentHistory.Cause.LIQUIDATION, "liquidation, empty book");
@@ -813,9 +944,15 @@ public final class IndexTrading
                 long value = InvestmentMath.marketValue(p.legSize[i], legPrice(d, i, p), scale());
                 realized[i] = InvestmentMath.applyFill(p.legSize[i], p.legEntry[i], -p.legSize[i], value).realized();
             }
+            long balanceBefore = poolBalance(a, p);
+            long unitsBefore = p.units;
             book(a, d, p, realized);
             backend.LOGGER.info("[Index] account " + a.accountNr + ": " + d.name + " closed at the last prices (" + reason
                     + "), units " + p.units + ", profit " + Arrays.stream(realized).sum());
+            Long exitPrice = price(d);
+            p.units = 0;
+            recordFill(a, d, p, unitsBefore, -unitsBefore, exitPrice == null ? 0 : exitPrice, Arrays.stream(realized).sum(),
+                    cause, null, reason, balanceBefore);
         }
         p.units = 0;
         p.orders.clear(); // SM-463
@@ -926,9 +1063,9 @@ public final class IndexTrading
             return;
         }
         boolean below = loss <= im.marginCallThreshold();
-        if (below && !p.marginCalled)
-            im.notifyMembers(a.accountNr, Component.literal(String.format(Locale.ROOT,
-                    "Margin call on index %s: the loss reached %.1f %% of the margin.", d.name, loss * 100)));
+        if (below && !p.marginCalled) // SM-467: a translated MARGIN_CALL event (history and chat)
+            im.notify(a.accountNr, InvestmentHistory.Event.of(InvestmentHistory.EventKind.MARGIN_CALL, key(d.id), 0, 0, 0,
+                    loss, 0, d.name), null);
         if (below != p.marginCalled) im.markDirty();
         p.marginCalled = below;
     }
@@ -1261,6 +1398,64 @@ public final class IndexTrading
         }
     }
 
+    // ── Admin actions on index positions (SM-443 paths, SM-467) ──────────────
+
+    /**
+     * Whether an admin action on an index position fits the current state (all or nothing, like the item actions).
+     * The action's item is the index's history key ({@link #key}). Supported: CLOSE_POSITION, CANCEL_ORDER (orderId -1
+     * = the stop loss), LOCK_ITEM (locks the index position); the account-wide actions have no item and use the
+     * normal path.
+     */
+    boolean adminFits(InvestmentAccount a, InvestmentAdminAction act)
+    {
+        IndexPosition p = a.indices.get(indexIdOf(act.item()));
+        return switch (act.kind())
+        {
+            case CLOSE_POSITION -> p != null && p.units != 0 && defs.containsKey(indexIdOf(act.item()));
+            case CANCEL_ORDER -> p != null && (act.orderId() < 0 ? p.stopLossSet : p.orders.stream().anyMatch(r -> r.id == act.orderId()));
+            case LOCK_ITEM -> defs.containsKey(indexIdOf(act.item()));
+            default -> false;
+        };
+    }
+
+    /**
+     * Applies an admin action on an index position (the caller writes the event and the audit row).
+     *
+     * @return {@code {state, event text, item label}} for the audit and the event list; null when nothing was done
+     */
+    @Nullable String[] applyAdmin(InvestmentAccount a, InvestmentAdminAction act, String adminName)
+    {
+        int id = indexIdOf(act.item());
+        IndexDefinition d = defs.get(id);
+        IndexPosition p = a.indices.get(id);
+        if (d == null) return null;
+        String label = "index " + d.name;
+        switch (act.kind())
+        {
+            case CLOSE_POSITION -> {
+                if (p == null || p.units == 0) return null;
+                closeAtLastPrice(a, d, p, InvestmentHistory.Cause.ADMIN, adminName); // writes the ADMIN_CLOSE event
+                return new String[]{"closed_at_last_price", null, label};
+            }
+            case CANCEL_ORDER -> {
+                if (p == null) return null;
+                if (act.orderId() < 0) p.stopLossSet = false;
+                else if (!p.orders.removeIf(r -> r.id == act.orderId())) return null;
+                else if (p.pending != null && p.pending.restingId == act.orderId()) p.pending.restingId = 0;
+                im.changed(a);
+                return new String[]{"cancelled_" + (act.orderId() < 0 ? "stop_loss" : "order_" + act.orderId()),
+                        adminName + ": cancelled " + (act.orderId() < 0 ? "the stop loss" : "an order") + " of " + label, label};
+            }
+            case LOCK_ITEM -> {
+                if (p == null) p = getOrCreate(a, d);
+                p.locked = act.flag();
+                im.changed(a);
+                return new String[]{act.flag() ? "locked" : "unlocked", adminName + ": " + (act.flag() ? "locked " : "unlocked ") + label, label};
+            }
+            default -> { return null; }
+        }
+    }
+
     // ── Money (isolated pool of an index) ────────────────────────────────────
 
     /**
@@ -1415,6 +1610,9 @@ public final class IndexTrading
                 mergeLegs(a, d, p, newLegs, aliasToCanonical);
                 im.changed(a);
             }
+            for (InvestmentAccount acc : im.allAccounts()) // SM-467: the netting is in the event list
+                if (acc.indices.containsKey(d.id))
+                    im.addAdminEvent(acc.accountNr, "Index " + d.name + ": the legs follow the item merge");
             d.legs = List.copyOf(newLegs);
             im.markDirty();
             backend.LOGGER.info("[Index] " + d.name + ": legs follow the ItemID merge");
