@@ -165,7 +165,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         ordersHeader.setSort(0, true);
         ordersHeader.setOnSortChanged(this::refillOrders);
         historyHeader.setColumns(List.of(
-                col("col.item", 1.4f, GuiElement.Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> c.item().getStack().getHoverName().getString()), null),
+                col("col.item", 1.4f, GuiElement.Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> InvestmentIndices.name(c.item())), null),
                 col("col.side", 0.6f, GuiElement.Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> c.largestSize() > 0), "tip.side"),
                 col("size", 0.6f, GuiElement.Alignment.RIGHT, Comparator.comparingLong((ClosedPosition c) -> Math.abs(c.largestSize())), "tip.size"),
                 col("col.entry", 0.8f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::entryPrice), "tip.entry"),
@@ -239,6 +239,12 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     public void tick()
     {
         super.tick();
+        InvestmentIndices.refreshIfStale(); // SM-468: names of the index rows
+        if (InvestmentIndices.version() != seenIndexVersion)
+        {
+            seenIndexVersion = InvestmentIndices.version();
+            refreshAll();
+        }
         if (++pollTicks >= POLL_TICKS) poll();
     }
 
@@ -337,7 +343,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private String describe(InvestmentAdminAction a, boolean withEffect)
     {
         InvestmentSnapshot s = snapshot();
-        String item = a.item().isValid() ? a.item().getStack().getHoverName().getString() : "";
+        String item = a.item().isValid() ? InvestmentIndices.name(a.item()) : "";
         InvestmentSnapshot.Item i = s == null || !a.item().isValid() ? null : find(s, a.item());
         String text;
         String effect = InvestmentUi.tr("admin.eff_none");
@@ -391,7 +397,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     private static @Nullable InvestmentSnapshot.Item find(InvestmentSnapshot s, ItemID id)
     {
-        for (InvestmentSnapshot.Item i : s.items())
+        for (InvestmentSnapshot.Item i : InvestmentIndices.allItems(s)) // SM-468: index positions too
             if (i.itemID().equals(id)) return i;
         return null;
     }
@@ -440,6 +446,8 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         return data == null ? null : data.snapshot();
     }
 
+    private int seenIndexVersion = 0;
+
     private void refreshAll()
     {
         refreshHeader();
@@ -484,9 +492,9 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         if (s != null)
         {
             rows.add(new MoneyRow(null, InvestmentUi.tr("admin.main_balance"), s.mainBalance()));
-            for (InvestmentSnapshot.Item i : s.items())
+            for (InvestmentSnapshot.Item i : InvestmentIndices.allItems(s))
                 if (i.isolated() && (i.isolatedBalance() != 0 || i.size() != 0))
-                    rows.add(new MoneyRow(i.itemID(), InvestmentUi.tr("admin.isolated_of", i.itemID().getStack().getHoverName().getString()),
+                    rows.add(new MoneyRow(i.itemID(), InvestmentUi.tr("admin.isolated_of", InvestmentIndices.name(i.itemID())),
                             i.isolatedBalance()));
             long unreal = InvestmentTradeView.unrealized(s);
             unrealValue.setText(InvestmentUi.profit(unreal, s.paidIn()));
@@ -510,9 +518,9 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         List<OrderRow> orders = new ArrayList<>();
         long scale = InvestmentTradeView.scale();
         if (s != null)
-            for (InvestmentSnapshot.Item i : s.items())
+            for (InvestmentSnapshot.Item i : InvestmentIndices.allItems(s))
             {
-                String name = i.itemID().getStack().getHoverName().getString();
+                String name = InvestmentIndices.name(i.itemID());
                 boolean locked = effectiveLock(Kind.LOCK_ITEM, i.itemID(), i.locked());
                 for (InvestmentSnapshot.Resting r : i.orders())
                     orders.add(new OrderRow(i.itemID(), name, r.id(), InvestmentUi.tr(r.takeProfit() ? "kind.take_profit" : "kind.limit_entry"),
@@ -600,8 +608,16 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         InvestmentTable.refill(moneyHeader, moneyList, moneyRows, r -> List.of(
                 InvestmentUi.label(r.name()),
                 InvestmentTable.num(InvestmentUi.money(r.balance()), 0, false),
-                InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.edit"), () -> editBalance(r)),
-                        r.item() == null ? "admin_edit_main" : "admin_edit_isolated")));
+                editButton(r)));
+    }
+
+    /** The edit button of a balance row; off for an index's pool (the server refuses SET_ISOLATED_BALANCE on indices, SM-467). */
+    private Button editButton(MoneyRow r)
+    {
+        Button b = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.edit"), () -> editBalance(r)),
+                r.item() == null ? "admin_edit_main" : "admin_edit_isolated");
+        if (InvestmentIndices.isIndex(r.item())) b.setInteractive(false);
+        return b;
     }
 
     private void editBalance(MoneyRow r)
@@ -627,14 +643,16 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                     () -> queue(InvestmentAdminAction.of(Kind.CLOSE_POSITION, r.item(), 0, 0, false))), "admin_close");
             close.setInteractive(!r.closeQueued());
             return List.of(
-                    InvestmentTable.itemCell(r.item()),
+                    InvestmentIndices.isIndex(r.item())
+                            ? InvestmentTable.itemCell(r.item(), () -> InvestmentIndices.positionTooltip(r.item(), snapshot())) // legs
+                            : InvestmentTable.itemCell(r.item()),
                     InvestmentUi.label(InvestmentUi.tr(r.isolated() ? "isolated" : "cross")),
                     InvestmentTable.num(r.leverage() + "x", 0, false),
                     InvestmentTable.num((r.size() > 0 ? "+" : "") + InvestmentUi.amount(r.size()), 0, false),
                     InvestmentTable.num(InvestmentUi.money(r.entry()), 0, false),
                     InvestmentTable.num(InvestmentUi.money(r.price()), 0, false),
                     InvestmentTable.num(InvestmentUi.profit(r.pl(), r.base()), r.pl(), true),
-                    InvestmentTable.num(r.liquidation() <= 0 ? "--" : InvestmentUi.money(r.liquidation()) + (r.isolated() ? "" : " *"), 0, false),
+                    InvestmentTable.num(r.liquidation() == 0 || (r.liquidation() < 0 && !InvestmentIndices.isIndex(r.item())) ? "--" : InvestmentUi.money(r.liquidation()) + (r.isolated() ? "" : " *"), 0, false),
                     new Pair(lock, close));
         });
     }
