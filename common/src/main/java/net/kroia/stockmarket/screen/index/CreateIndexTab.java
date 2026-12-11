@@ -195,8 +195,19 @@ public class CreateIndexTab extends StockMarketGuiElement {
         String filter = templateSearch.getText().trim().toLowerCase(Locale.ROOT);
         templateList.addChild(templateButton(null));
         for (IndexPreset p : templates)
-            if (filter.isEmpty() || p.name.toLowerCase(Locale.ROOT).contains(filter)) templateList.addChild(templateButton(p));
+            if (filter.isEmpty() || matches(p, filter)) templateList.addChild(templateButton(p));
         markSelectedTemplate();
+    }
+
+    /** SM-479: the filter matches the template name or the display name of any of its items (case-insensitive). */
+    private static boolean matches(IndexPreset p, String filter) {
+        if (p.name.toLowerCase(Locale.ROOT).contains(filter)) return true;
+        for (IndexPreset.Leg l : p.legs) {
+            if (l.item.toLowerCase(Locale.ROOT).contains(filter)) return true;
+            ItemStack st = IndexClient.stackOf(l.item);
+            if (!st.isEmpty() && st.getHoverName().getString().toLowerCase(Locale.ROOT).contains(filter)) return true;
+        }
+        return false;
     }
 
     private Button templateButton(@Nullable IndexPreset p) {
@@ -456,7 +467,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         nameState.setBounds(nameBox.getRight() + s, p, ew / 6, eh);
         int y = p + eh + s;
         iconLabel.setBounds(x, y, lw, eh);
-        iconView.setBounds(x + lw + s, y, ItemView.DEFAULT_WIDTH, ItemView.DEFAULT_WIDTH);
+        iconView.setBounds(x + lw + s, y, eh, eh); // SM-479: square, as tall as the button
         changeIcon.setBounds(iconView.getRight() + s, y, 120, eh);
         y += eh + s;
         levLabel.setBounds(x, y, lw, eh);
