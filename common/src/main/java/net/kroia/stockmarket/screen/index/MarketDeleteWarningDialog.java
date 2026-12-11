@@ -73,6 +73,9 @@ public class MarketDeleteWarningDialog extends IndexDialog {
     }
 
     @Override
+    protected String helpAnchor() { return "market-delete-warning"; }
+
+    @Override
     protected void layoutContent(int w, int h) {
         int y = contentTop();
         lines[0].setBounds(P, y, w - 2 * P, EH);

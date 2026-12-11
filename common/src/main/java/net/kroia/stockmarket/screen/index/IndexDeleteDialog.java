@@ -55,6 +55,9 @@ public class IndexDeleteDialog extends IndexDialog {
     }
 
     @Override
+    protected String helpAnchor() { return "retire-index"; }
+
+    @Override
     protected void layoutContent(int w, int h) {
         int y = contentTop();
         icon.setBounds(P, y, ItemView.DEFAULT_WIDTH, ItemView.DEFAULT_WIDTH);

@@ -98,7 +98,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Label banner = new Label("");
     private final Button saveTemplate = IndexClient.tip(new Button(IndexClient.tr("create.save_template"), this::onSaveTemplate), "create.save_template.tooltip");
     private final Button createIndex = IndexClient.tip(new Button(IndexClient.tr("create.create"), this::onCreate), "create.create.tooltip");
-    private final Button help = IndexClient.tip(new Button("?", IndexClient::openWiki), "help.tooltip");
+    private final Button help = IndexClient.tip(new Button("?", () -> IndexClient.openWiki("create-index")), "help.tooltip");
 
     /**
      * @param screen the management screen this tab lives in (the dialogs return to it)

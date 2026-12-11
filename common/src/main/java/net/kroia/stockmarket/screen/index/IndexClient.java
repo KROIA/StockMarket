@@ -27,9 +27,11 @@ public abstract class IndexClient extends StockMarketGuiElement {
     /** Prefix of the lang keys of the index admin screens. */
     public static final String LANG = "gui.stockmarket.index_admin.";
     /**
-     * Wiki page of the index screens; the "?" buttons open it. TODO SM-461: the final page names of the wiki.
+     * Docs page of the index screens (English); the "?" buttons open it at the anchor of their own screen.
      */
-    public static final String WIKI_URL = "https://kroia.github.io/BanksystemStockmarketDoku/";
+    public static final String WIKI_URL = "https://kroia.github.io/BanksystemStockmarketDoku/admin/stockmarket/indices/";
+    /** The same page in German (MkDocs i18n puts the German site under /de/). */
+    public static final String WIKI_URL_DE = "https://kroia.github.io/BanksystemStockmarketDoku/de/admin/stockmarket/indices/";
 
     /** @return the text of {@code gui.stockmarket.index_admin.<key>} */
     public static String tr(String key, Object... args) { return Component.translatable(LANG + key, args).getString(); }
@@ -124,6 +126,14 @@ public abstract class IndexClient extends StockMarketGuiElement {
     /** @return the market preset catalog (master side files, via requests) */
     public static net.kroia.stockmarket.api.preset.IAsyncPresetManager presetManager() { return BACKEND_INSTANCES.PRESET_MANAGER; }
 
-    /** @return the wiki link as a click action target: opens the page in the browser */
-    public static void openWiki() { net.minecraft.Util.getPlatform().openUri(WIKI_URL); }
+    /**
+     * Opens the docs page of the index screens in the browser, German when the client language is German.
+     *
+     * @param anchor the section of the screen the "?" button sits on, e.g. {@code create-index}
+     */
+    public static void openWiki(String anchor) {
+        String lang = net.minecraft.client.Minecraft.getInstance().options.languageCode;
+        String base = lang != null && lang.startsWith("de") ? WIKI_URL_DE : WIKI_URL;
+        net.minecraft.Util.getPlatform().openUri(base + "#" + anchor);
+    }
 }

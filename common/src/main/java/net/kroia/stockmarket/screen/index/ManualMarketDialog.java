@@ -74,6 +74,9 @@ public class ManualMarketDialog extends IndexDialog {
     }
 
     @Override
+    protected String helpAnchor() { return "manual-market"; }
+
+    @Override
     protected void layoutContent(int w, int h) {
         int y = contentTop();
         int lw = w / 3, fx = P + lw + S, fw = w - fx - P;

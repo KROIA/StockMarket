@@ -45,7 +45,7 @@ public abstract class IndexDialog extends StockMarketGuiScreen {
         panel.setEnableOutline(true);
         titleLabel = new Label(title);
         titleLabel.setAlignment(Label.Alignment.CENTER);
-        helpButton = IndexClient.tip(new Button("?", IndexClient::openWiki), "help.tooltip");
+        helpButton = IndexClient.tip(new Button("?", () -> IndexClient.openWiki(helpAnchor())), "help.tooltip");
         panel.addChild(titleLabel);
         panel.addChild(helpButton);
         addElement(panel);
@@ -58,6 +58,9 @@ public abstract class IndexDialog extends StockMarketGuiScreen {
      * @param h panel height
      */
     protected abstract void layoutContent(int w, int h);
+
+    /** @return the anchor on the docs page of the index screens that explains this dialog */
+    protected abstract String helpAnchor();
 
     /** @return the y where the content starts (below the title row) */
     protected int contentTop() { return P + EH + S; }

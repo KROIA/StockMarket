@@ -38,6 +38,9 @@ public class ItemPickerDialog extends IndexDialog {
     }
 
     @Override
+    protected String helpAnchor() { return "add-item"; }
+
+    @Override
     protected void layoutContent(int w, int h) {
         int y = contentTop();
         picker.setBounds(P, y, w - 2 * P, h - y - 2 * EH - 3 * S);

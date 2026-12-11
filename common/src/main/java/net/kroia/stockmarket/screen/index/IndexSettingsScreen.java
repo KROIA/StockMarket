@@ -70,7 +70,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     private final Label legNote = new Label("");
     private final Label banner = new Label("");
     private final Button apply = IndexClient.tip(new Button(IndexClient.tr("settings.apply"), this::onApply), "settings.apply.tooltip");
-    private final Button help = IndexClient.tip(new Button("?", IndexClient::openWiki), "help.tooltip");
+    private final Button help = IndexClient.tip(new Button("?", () -> IndexClient.openWiki("index-settings")), "help.tooltip");
     private final Ticker ticker = new Ticker();
     private final List<ClientMarket> subscribed = new ArrayList<>();
 
