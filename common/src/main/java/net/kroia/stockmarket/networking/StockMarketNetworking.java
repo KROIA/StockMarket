@@ -85,6 +85,8 @@ public class StockMarketNetworking extends NetworkPacketManager {
     public final OrderHistoryRequest ORDER_HISTORY_REQUEST = (OrderHistoryRequest) AsynchronousRequestResponseSystem.register(new OrderHistoryRequest());
     public final TransactionHistoryRequest TRANSACTION_HISTORY_REQUEST = (TransactionHistoryRequest) AsynchronousRequestResponseSystem.register(new TransactionHistoryRequest());
     public final PresetUpdateRequest PRESET_UPDATE_REQUEST = (PresetUpdateRequest) AsynchronousRequestResponseSystem.register(new PresetUpdateRequest());
+    /** SM-465: preset indices (templates of the Create Index tab). */
+    public final net.kroia.stockmarket.networking.request.IndexPresetRequest INDEX_PRESET_REQUEST = (net.kroia.stockmarket.networking.request.IndexPresetRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexPresetRequest());
     public final PluginCreateRequest PLUGIN_CREATE_REQUEST = (PluginCreateRequest) AsynchronousRequestResponseSystem.register(new PluginCreateRequest());
     public final PluginDeleteRequest PLUGIN_DELETE_REQUEST = (PluginDeleteRequest) AsynchronousRequestResponseSystem.register(new PluginDeleteRequest());
     /** SM-329: reads/sets the master's plugin manager logger switch (checkbox on the Plugin management screen). */

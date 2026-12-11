@@ -11,6 +11,15 @@ import net.kroia.modutilities.gui.elements.base.ListView;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.client.company.ShareVisualHelpers;
+import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.networking.request.IndexAdminRequest;
+import net.kroia.stockmarket.screen.index.CreateIndexTab;
+import net.kroia.stockmarket.screen.index.IndexClient;
+import net.kroia.stockmarket.screen.index.IndexDeleteDialog;
+import net.kroia.stockmarket.screen.index.IndexIcons;
+import net.kroia.stockmarket.screen.index.IndexSettingsScreen;
+import net.kroia.stockmarket.screen.index.MarketDeleteWarningDialog;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
 import net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
@@ -101,6 +110,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
     // Tab names
     private static final String TAB_OVERVIEW = Component.translatable("gui.stockmarket.management_screen.tab_overview").getString();
     private static final String TAB_CREATE_MARKETS = Component.translatable("gui.stockmarket.create_market_tab.title").getString();
+    private static final String TAB_CREATE_INDEX = Component.translatable("gui.stockmarket.index_admin.tab_create_index").getString();
     private static final String TAB_PRESETS = Component.translatable("gui.stockmarket.management_screen.tab_presets").getString();
 
     // ---- Inner widget classes (used inside OverviewTab) ----
@@ -124,6 +134,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
         // maintenanceCheckBox and marketSettingsButton — both are meaningless without
         // a target market, and now hide instead of showing a dead-looking control.
         private boolean hasSelection = false;
+        /** SM-465: the selected index, when an index (not a market) is selected; the widget then acts on it. */
+        private @Nullable IndexTrading.Info currentIndex = null;
 
         public CurrentMarketManagerWidget(ManagementScreen parent)
         {
@@ -224,7 +236,25 @@ public class ManagementScreen extends StockMarketGuiScreen {
             endMaintenanceAllMarketsButton.setBounds(padding, btnY, btnW, elementHeight);
             maintenanceAllMarketsButton.setBounds(endMaintenanceAllMarketsButton.getRight() + spacing, btnY, btnW, elementHeight);
         }
+        /**
+         * SM-465: shows an index as the selection. Delete retires it, the checkbox is its own maintenance switch and
+         * Market Settings opens its settings screen.
+         *
+         * @param info the index, or null for no selection
+         */
+        public void setCurrentIndex(@Nullable IndexTrading.Info info) {
+            if (info == null) { setCurrentMarket(null); return; }
+            currentIndex = info;
+            selectedMarketLabel.setText(IndexClient.tr("overview.selected_index", info.def().name));
+            currentItemView.setItemStack(IndexIcons.namedStackFor(info.def()));
+            setMaintenanceCheckBoxChecked(info.def().maintenance);
+            hasSelection = true;
+            setBounds(getLeft(), getTop(), getWidth(), getHeight());
+        }
+
         public void setCurrentMarket(ItemID marketID) {
+            currentIndex = null;
+            selectedMarketLabel.setText(Texts.SELECTED_MARKET_TITLE.getString());
             if(marketID == null) {
                 currentItemView.setItemStack(ItemStack.EMPTY);
                 hasSelection = false;
@@ -251,15 +281,28 @@ public class ManagementScreen extends StockMarketGuiScreen {
 
         private void onRemoveTradingPairButtonClicked()
         {
+            if (currentIndex != null) {
+                setScreen(new IndexDeleteDialog(parentScreen, currentIndex, parentScreen::onIndexRetired));
+                return;
+            }
             // Delete by the screen's selected ItemID instead of the selected ClientMarket:
             // broken markets (unresolvable item stack) never get a ClientMarket instance
             // on the client, but the server can still delete them by their ItemID.
             ItemID marketID = parentScreen.getSelectedMarketID();
             if (marketID == null) return;
-            setScreen(new ConfirmDeletePopup(parentScreen, marketID));
+            // SM-465 (I13): a market that is a leg of indices gets the warning that lists them
+            IndexClient.onMain(IndexClient.list(marketID), contained -> {
+                if (contained != null && !contained.isEmpty())
+                    setScreen(new MarketDeleteWarningDialog(parentScreen, marketID, contained, () -> setScreen(new ManagementScreen())));
+                else setScreen(new ConfirmDeletePopup(parentScreen, marketID));
+            });
         }
         private void onMarketSettingsButtonClicked()
         {
+            if (currentIndex != null) {
+                setScreen(new IndexSettingsScreen(parentScreen, currentIndex.def().id));
+                return;
+            }
             ClientMarket currentMarket = getSelectedMarket();
             if(currentMarket == null)
                 return;
@@ -270,6 +313,11 @@ public class ManagementScreen extends StockMarketGuiScreen {
         private void onMaintenanceCheckBoxChanged(Boolean maintenance)
         {
             if (loadingCheckBox) return;
+            if (currentIndex != null) {
+                IndexClient.onMain(IndexClient.admin(IndexClient.flag(IndexAdminRequest.Kind.SET_MAINTENANCE, currentIndex.def().id, maintenance)),
+                        out -> overviewTab.refreshIndexList());
+                return;
+            }
             ClientMarket currentMarket = getSelectedMarket();
             if (currentMarket == null) return;
             // whenComplete: also after a failed request (no answer; it may have been applied) the tiles
@@ -282,6 +330,10 @@ public class ManagementScreen extends StockMarketGuiScreen {
         }
         /** Enables or disables maintenance mode on every market, then refreshes the checkbox and tile overlays. */
         private void setAllMarketsMaintenance(boolean maintenance) {
+            // SM-465 (I11): the indices have their own maintenance switch; "all" covers them too
+            for (IndexTrading.Info i : overviewTab.indices())
+                IndexClient.admin(IndexClient.flag(IndexAdminRequest.Kind.SET_MAINTENANCE, i.def().id, maintenance))
+                        .whenComplete((o, e) -> Minecraft.getInstance().execute(overviewTab::refreshIndexList));
             List<ItemID> markets = getAvailableMarkets();
             int total = markets.size();
             final int[] completed = {0};
@@ -374,8 +426,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
 
     /**
      * Container element for the "Overview" tab content.
-     * Holds the candlestick chart, market selector, and the settings/widget list view
-     * (current market manager + plugin overview).
+     * Holds the candlestick chart, the search field, three icon lists (items over the full width, company shares and
+     * indices side by side below, SM-465) and the settings/widget list view (current market manager + plugin overview).
      */
     public final class OverviewTab extends StockMarketGuiElement {
         private final CandlestickChart candlestickChart;
@@ -383,7 +435,16 @@ public class ManagementScreen extends StockMarketGuiScreen {
         private final TextBox searchField;
         private final ListView marketGridView;
         private final LayoutGrid marketGridLayout;
+        private final ListView shareGridView;
+        private final LayoutGrid shareGridLayout;
+        private final ListView indexGridView;
+        private final LayoutGrid indexGridLayout;
+        private final Label itemsTitle = new Label("");
+        private final Label sharesTitle = new Label("");
+        private final Label indicesTitle = new Label("");
         private final List<MarketItemView> allMarketItems = new ArrayList<>();
+        private final List<IndexItemView> allIndexItems = new ArrayList<>();
+        private List<IndexTrading.Info> indexInfos = List.of();
         private final ListView listView;
         private final CurrentMarketManagerWidget currentMarketManagerWidget;
         private final PluginOverviewWidget pluginOverviewWidget;
@@ -399,10 +460,17 @@ public class ManagementScreen extends StockMarketGuiScreen {
 
             searchField = new TextBox();
             searchField.setOnTextChanged(text -> applySearchFilter());
+            IndexClient.tip(searchField, "overview.search.tooltip");
 
-            marketGridView = new VerticalListView();
-            marketGridLayout = new LayoutGrid(0, 0, false, false, 0, 1, Alignment.TOP);
-            marketGridView.setLayout(marketGridLayout);
+            marketGridView = newGridView();
+            marketGridLayout = gridLayout(marketGridView);
+            shareGridView = newGridView();
+            shareGridLayout = gridLayout(shareGridView);
+            indexGridView = newGridView();
+            indexGridLayout = gridLayout(indexGridView);
+            IndexClient.tip(itemsTitle, "overview.items.tooltip");
+            IndexClient.tip(sharesTitle, "overview.shares.tooltip");
+            IndexClient.tip(indicesTitle, "overview.indices.tooltip");
 
             listView = new VerticalListView();
             LayoutVertical layout = new LayoutVertical();
@@ -457,11 +525,28 @@ public class ManagementScreen extends StockMarketGuiScreen {
             addChild(candlestickChart);
             addChild(searchLabel);
             addChild(searchField);
+            addChild(itemsTitle);
+            addChild(sharesTitle);
+            addChild(indicesTitle);
             addChild(marketGridView);
+            addChild(shareGridView);
+            addChild(indexGridView);
             addChild(listView);
 
             loadMarketGrid();
+            loadIndexList();
             getPluginManager().requestPluginList();
+        }
+
+        private ListView newGridView() {
+            return new VerticalListView();
+        }
+
+        /** Gives a list the icon grid layout of the market list and returns it (the column count is set on layout). */
+        private LayoutGrid gridLayout(ListView view) {
+            LayoutGrid grid = new LayoutGrid(0, 0, false, false, 0, 1, Alignment.TOP);
+            view.setLayout(grid);
+            return grid;
         }
 
         private void loadMarketGrid() {
@@ -488,31 +573,68 @@ public class ManagementScreen extends StockMarketGuiScreen {
                         }
                         allMarketItems.add(new MarketItemView(stack, id));
                     }
-                    applySearchFilter(); // rebuilds the grid from allMarketItems
+                    applySearchFilter(); // rebuilds the grids from allMarketItems
                     refreshMarketStates();
                 });
             });
         }
 
         /**
-         * Filters the market grid based on the search field text.
+         * SM-465: loads the indices and rebuilds the index list; keeps the selection when the index still exists.
+         */
+        private void loadIndexList() {
+            IndexClient.onMain(IndexClient.list(ItemID.INVALID_ID), list -> {
+                if (list == null) return;
+                indexInfos = list;
+                allIndexItems.clear();
+                for (IndexTrading.Info info : list) allIndexItems.add(new IndexItemView(info));
+                applySearchFilter();
+                if (selectedIndexId >= 0) {
+                    IndexTrading.Info selected = null;
+                    for (IndexTrading.Info i : list) if (i.def().id == selectedIndexId) selected = i;
+                    if (selected == null) onIndexSelected(null);
+                    else currentMarketManagerWidget.setCurrentIndex(selected);
+                }
+            });
+        }
+
+        /** @return the indices as last loaded */
+        List<IndexTrading.Info> indices() { return indexInfos; }
+
+        /** SM-465: reloads the index list (after a switch, creation or retire). */
+        public void refreshIndexList() { loadIndexList(); }
+
+        /**
+         * Filters the three lists based on the search field text (one search for all three).
          * Matches against the item display name first, then falls back to the full
-         * tooltip text (includes enchantment names, potion effects, etc.).
+         * tooltip text (includes enchantment names, potion effects, etc.); an index matches by its name.
          */
         private void applySearchFilter() {
             String filter = searchField.getText().toLowerCase();
             marketGridView.removeChilds();
+            shareGridView.removeChilds();
+            indexGridView.removeChilds();
+            int items = 0, shares = 0;
             for (MarketItemView view : allMarketItems) {
                 if (filter.isEmpty()
                         || view.itemName.toLowerCase().contains(filter)
                         || ClientPlayerUtilities.getItemDisplayText(view.getItemStack()).toLowerCase().contains(filter)) {
-                    marketGridView.addChild(view);
+                    if (view.share) { shareGridView.addChild(view); shares++; }
+                    else { marketGridView.addChild(view); items++; }
                 }
             }
+            int indexCount = 0;
+            for (IndexItemView view : allIndexItems) {
+                if (filter.isEmpty() || view.info.def().name.toLowerCase().contains(filter)) { indexGridView.addChild(view); indexCount++; }
+            }
+            itemsTitle.setText(IndexClient.tr("overview.items", items));
+            sharesTitle.setText(IndexClient.tr("overview.shares", shares));
+            indicesTitle.setText(IndexClient.tr("overview.indices", indexCount));
         }
 
         public void refreshMarketList() {
             loadMarketGrid();
+            loadIndexList(); // a removed market retires its indices
         }
 
         /**
@@ -525,6 +647,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
             for (MarketItemView view : allMarketItems)
                 if (view.marketID.equals(marketID))
                     view.setMaintenance(maintenance);
+            loadIndexList(); // an index closes with any leg
         }
 
         public void refreshMarketStates() {
@@ -546,27 +669,35 @@ public class ManagementScreen extends StockMarketGuiScreen {
             int w = getWidth() - 2 * padding;
             int h = getHeight() - 2 * padding;
 
-            // Task 2: right-panel width halved (was ~w/2, now ~w/4). The chart and
-            // market grid expand into the freed space on the left (~3w/4 minus
-            // spacing) so they're easier to scan.
-            // Right panel widened by a fifth (w/4 -> 1.2 * w/4 = 3w/10) so the side-by-side
-            // "Maintenance all" / "End maintenance all" buttons fit their labels; the chart,
-            // search row and market grid on the left shrink by the same amount via leftWidth.
+            // Right panel width: 3/10 of the width so the side-by-side "Maintenance all" buttons fit their labels.
             int rightWidth = w * 3 / 10;
             int leftWidth = w - rightWidth - spacing;
 
-            candlestickChart.setBounds(padding, padding, leftWidth, h / 2);
+            // SM-465 (frame 1): chart on top, one search row, the items list over the full width, then company
+            // shares and indices side by side. Each list has a one-line title.
+            int rest = h - h * 40 / 100 - elementHeight - 4 * spacing;
+            int listH = rest / 2;
+            candlestickChart.setBounds(padding, padding, leftWidth, h * 40 / 100);
 
             int searchY = candlestickChart.getBottom() + spacing;
             int searchLabelW = w / 8;
             searchLabel.setBounds(padding, searchY, searchLabelW, elementHeight);
             searchField.setBounds(searchLabel.getRight() + spacing, searchY, leftWidth - searchLabelW - spacing, elementHeight);
 
-            int gridY = searchField.getBottom() + spacing;
-            marketGridView.setBounds(padding, gridY, leftWidth, h - (gridY - padding));
+            int titleH = elementHeight - 4;
+            int itemsY = searchField.getBottom() + spacing;
+            itemsTitle.setBounds(padding, itemsY, leftWidth, titleH);
+            marketGridView.setBounds(padding, itemsTitle.getBottom(), leftWidth, listH - titleH);
+            int lowY = marketGridView.getBottom() + spacing;
+            int halfW = (leftWidth - spacing) / 2;
+            sharesTitle.setBounds(padding, lowY, halfW, titleH);
+            shareGridView.setBounds(padding, sharesTitle.getBottom(), halfW, h - (lowY - padding) - titleH);
+            indicesTitle.setBounds(padding + halfW + spacing, lowY, halfW, titleH);
+            indexGridView.setBounds(padding + halfW + spacing, indicesTitle.getBottom(), halfW, h - (lowY - padding) - titleH);
 
-            int containerWidth = marketGridView.getContainerWidth();
-            marketGridLayout.columns = Math.max(1, containerWidth / ItemView.DEFAULT_WIDTH);
+            marketGridLayout.columns = Math.max(1, marketGridView.getContainerWidth() / ItemView.DEFAULT_WIDTH);
+            shareGridLayout.columns = Math.max(1, shareGridView.getContainerWidth() / ItemView.DEFAULT_WIDTH);
+            indexGridLayout.columns = Math.max(1, indexGridView.getContainerWidth() / ItemView.DEFAULT_WIDTH);
 
             listView.setBounds(candlestickChart.getRight() + spacing, padding, rightWidth, h);
         }
@@ -585,12 +716,15 @@ public class ManagementScreen extends StockMarketGuiScreen {
         private class MarketItemView extends ItemView {
             private final ItemID marketID;
             private final String itemName;
+            /** SM-465: a company share (shown in the shares list, not in the items list). */
+            private final boolean share;
             private boolean maintenance = false;
 
             MarketItemView(ItemStack stack, ItemID marketID) {
                 super(stack);
                 this.marketID = marketID;
                 this.itemName = stack.getHoverName().getString();
+                this.share = ShareVisualHelpers.isCompanyShare(marketID);
             }
 
             void setMaintenance(boolean maintenance) {
@@ -602,6 +736,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
                 super.renderBackground();
                 int overlayColor = maintenance ? 0x40FF0000 : 0x3000FF00;
                 drawRect(0, 0, getWidth(), getHeight(), overlayColor);
+                if (selectedIndexId < 0 && marketID.equals(selectedMarketID))
+                    drawFrame(0, 0, getWidth(), getHeight(), 0xFFFFFFFF, 1);
                 if (isMouseOver()) {
                     drawRect(0, 0, getWidth(), getHeight(), 0x40FFFFFF);
                 }
@@ -619,6 +755,44 @@ public class ManagementScreen extends StockMarketGuiScreen {
                 return false;
             }
         }
+
+        /**
+         * SM-465: an index icon in the index list. Green tint = open, red = in maintenance (own or a leg's), grey =
+         * closed (a leg is outside its trading hours). The tooltip is the index name and its legs.
+         */
+        private class IndexItemView extends ItemView {
+            private final IndexTrading.Info info;
+
+            IndexItemView(IndexTrading.Info info) {
+                super(IndexIcons.namedStackFor(info.def()));
+                this.info = info;
+            }
+
+            @Override
+            public void renderBackground() {
+                super.renderBackground();
+                int overlayColor = switch (info.state()) {
+                    case MAINTENANCE -> 0x40FF0000;
+                    case CLOSED -> 0x40808080;
+                    default -> 0x3000FF00;
+                };
+                drawRect(0, 0, getWidth(), getHeight(), overlayColor);
+                if (info.def().id == selectedIndexId)
+                    drawFrame(0, 0, getWidth(), getHeight(), 0xFFFFFFFF, 1);
+                if (isMouseOver()) {
+                    drawRect(0, 0, getWidth(), getHeight(), 0x40FFFFFF);
+                }
+            }
+
+            @Override
+            protected boolean mouseClickedOverElement(int button) {
+                if (button == net.kroia.modutilities.gui.InputConstants.MOUSE_BUTTON_LEFT) {
+                    onIndexSelected(info);
+                    return true;
+                }
+                return false;
+            }
+        }
     }
 
     // ---- ManagementScreen fields ----
@@ -626,6 +800,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
     private final TabElement tabElement;
     private final OverviewTab overviewTab;
     private final CreateMarketTab createMarketTab;
+    private final CreateIndexTab createIndexTab;
     private final PresetEditorTab presetEditorTab;
     // T-125: the T-123 in-screen banner label has been removed. Untrusted
     // slaves never reach this screen (openScreen()/openGUI() send a chat
@@ -638,6 +813,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
      * instance, yet must still be selectable so they can be removed.
      */
     private @Nullable ItemID selectedMarketID = null;
+    /** SM-465: the index selected in the overview tab, or -1 (a market and an index are never selected together). */
+    private int selectedIndexId = -1;
 
     /**
      * @return the ItemID of the market currently selected in the overview tab,
@@ -660,6 +837,11 @@ public class ManagementScreen extends StockMarketGuiScreen {
         createMarketTab = new CreateMarketTab();
         createMarketTab.setOnMarketsChanged(overviewTab::refreshMarketList);
         tabElement.addTab(TAB_CREATE_MARKETS, createMarketTab);
+
+        // Create Index tab (SM-465) -- templates, leg editor and live composition
+        createIndexTab = new CreateIndexTab(this);
+        createIndexTab.setOnIndicesChanged(overviewTab::refreshIndexList);
+        tabElement.addTab(TAB_CREATE_INDEX, createIndexTab);
 
         // Presets tab -- edit preset prices and abundance values
         presetEditorTab = new PresetEditorTab();
@@ -710,6 +892,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
             StockMarketGuiElement.selectMarket(null);
         }
         selectedMarketID = null;
+        selectedIndexId = -1;
+        createIndexTab.release();
         super.onClose();
     }
 
@@ -738,6 +922,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
      */
     private void onMarketSelected(ItemID itemID)
     {
+        selectedIndexId = -1;
         ClientMarket currentMarket = StockMarketGuiElement.getSelectedMarket();
         if(currentMarket != null)
         {
@@ -763,6 +948,33 @@ public class ManagementScreen extends StockMarketGuiScreen {
             // Still display it as the selected market so the Remove button can delete it.
             overviewTab.getCurrentMarketManagerWidget().setCurrentMarket(itemID);
         }
+    }
+
+    /**
+     * SM-465: an index was clicked in the index list (or the selection ends with null). Deselects the market (and its
+     * price stream), shows the index in the management widget and clears the chart (the index chart is built by the
+     * investment trade view, not here).
+     *
+     * @param info the index, or null for no selection
+     */
+    private void onIndexSelected(@Nullable IndexTrading.Info info)
+    {
+        ClientMarket currentMarket = StockMarketGuiElement.getSelectedMarket();
+        if (currentMarket != null) {
+            currentMarket.unsubscribeFromMarketPriceUpdate();
+            StockMarketGuiElement.selectMarket(null);
+        }
+        selectedMarketID = null;
+        overviewTab.getCandlestickChart().setMarket(null);
+        selectedIndexId = info == null ? -1 : info.def().id;
+        overviewTab.getCurrentMarketManagerWidget().setCurrentIndex(info);
+    }
+
+    /** SM-465: an index was retired (by this admin); clears the selection and reloads the lists. */
+    void onIndexRetired()
+    {
+        onIndexSelected(null);
+        overviewTab.refreshIndexList();
     }
 
     /**
