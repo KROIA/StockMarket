@@ -85,7 +85,7 @@ public class CompositionView extends StockMarketGuiElement {
     public void setPieHeight(int height) { this.pieHeight = height; layoutChanged(); }
 
     /** @param height SM-481: minimum height of the view, so a panel is filled (table list full height, pie centered) */
-    public void setMinHeight(int height) { this.minHeight = height; setHeight(getPreferredHeight()); layoutChanged(); }
+    public void setMinHeight(int height) { if (height == minHeight) return; this.minHeight = height; setHeight(getPreferredHeight()); layoutChanged(); }
 
     /** SM-481: highlights the slice of a part (index in the list given to setParts), -1 for none; parts without a slice clear it. */
     public void highlightPart(int partIndex) { pie.setHighlightedSlice(partIndex < 0 ? -1 : sliceParts.indexOf(partIndex)); }
@@ -140,12 +140,13 @@ public class CompositionView extends StockMarketGuiElement {
             pie.setBounds((getWidth() - size) / 2, padding, size, size);
             return;
         }
+        if (getWidth() <= 0 || getHeight() <= 0) return; // SM-481: not sized yet
         // SM-476: table left, pie right
-        int size = Math.min(Math.min(pieHeight, getWidth() / 3), getHeight() - 2 * padding);
+        int size = Math.max(0, Math.min(Math.min(pieHeight, getWidth() / 3), getHeight() - 2 * padding));
         pie.setBounds(getWidth() - size - padding, (getHeight() - size) / 2, size, size);
         int tw = pie.getLeft() - padding;
         header.setBounds(0, padding, tw, SortableListHeader.DEFAULT_HEIGHT);
-        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, Math.max(parts.size() * ROW_H, getHeight() - 2 * padding - SortableListHeader.DEFAULT_HEIGHT));
+        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, Math.max(0, Math.max(parts.size() * ROW_H, getHeight() - 2 * padding - SortableListHeader.DEFAULT_HEIGHT)));
     }
 
     @Override
