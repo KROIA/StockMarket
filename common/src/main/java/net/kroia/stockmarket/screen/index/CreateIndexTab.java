@@ -196,7 +196,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     }
 
     private Button templateButton(@Nullable IndexPreset p) {
-        Button b = new Button(p == null ? IndexClient.tr("create.template_empty") : p.name, () -> loadTemplate(p));
+        Button b = new Button(p == null ? IndexClient.tr("create.template_empty") : p.name, () -> Minecraft.getInstance().tell(() -> loadTemplate(p))); // SM-471: deferred, loadTemplate rebuilds templateList while the click still iterates its children
         b.setHeight(defaultElementHeight);
         if (p == selectedTemplate) b.setBackgroundColor(0xFF4E79C4);
         return b;
