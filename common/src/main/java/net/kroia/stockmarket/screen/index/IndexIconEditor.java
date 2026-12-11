@@ -54,8 +54,8 @@ public final class IndexIconEditor {
             protected void layoutChanged() {
                 int w = getWidth(), h = getHeight();
                 label.setBounds(2, 2, 100, 14);
-                shown.setBounds(w - 60 - 18, 2, 16, 16);
-                use.setBounds(w - 58, 2, 56, 16);
+                shown.setBounds(w - 90 - 18, 2, 16, 16);
+                use.setBounds(w - 88, 2, 86, 16);
                 picker.setBounds(2, 20, w - 4, h - 22);
             }
         };
