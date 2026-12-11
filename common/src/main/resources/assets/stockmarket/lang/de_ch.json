@@ -1380,5 +1380,11 @@
   "gui.stockmarket.index_admin.create.save_template": "Als Vorlage speichern",
   "gui.stockmarket.index_admin.create.save_template.tooltip": "Schreibt den Inhalt des Editors (auch abgewählte Items) als Preset-Index-Datei neben die Markt-Presets.",
   "gui.stockmarket.index_admin.create.create": "Index erstellen",
-  "gui.stockmarket.index_admin.create.create.tooltip": "Erstellt den Index. Gesperrt, solange das Banner ein Problem nennt: fehlender Markt, leerer oder vergebener Name oder eine verletzte Grenze."
+  "gui.stockmarket.index_admin.create.create.tooltip": "Erstellt den Index. Gesperrt, solange das Banner ein Problem nennt: fehlender Markt, leerer oder vergebener Name oder eine verletzte Grenze.",
+  "gui.stockmarket.index_admin.delete.counts": "%s offene Positionen werden geschlossen, %s offene Orders storniert.",
+  "gui.stockmarket.index_admin.market_delete.positions": "Positionen",
+  "gui.stockmarket.index_admin.market_delete.orders": "Orders",
+  "gui.stockmarket.index_admin.settings.oi": "Open Interest",
+  "gui.stockmarket.index_admin.settings.oi.tooltip": "Index-Einheiten, die alle Investment-Konten long / short halten.",
+  "gui.stockmarket.index_admin.settings.oi_units": "Einheiten"
 }

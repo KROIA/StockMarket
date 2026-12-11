@@ -85,6 +85,8 @@ public class StockMarketNetworking extends NetworkPacketManager {
     public final OrderHistoryRequest ORDER_HISTORY_REQUEST = (OrderHistoryRequest) AsynchronousRequestResponseSystem.register(new OrderHistoryRequest());
     public final TransactionHistoryRequest TRANSACTION_HISTORY_REQUEST = (TransactionHistoryRequest) AsynchronousRequestResponseSystem.register(new TransactionHistoryRequest());
     public final PresetUpdateRequest PRESET_UPDATE_REQUEST = (PresetUpdateRequest) AsynchronousRequestResponseSystem.register(new PresetUpdateRequest());
+    /** SM-470: counts and open interest of the indices (admin screens). */
+    public final net.kroia.stockmarket.networking.request.IndexStatsRequest INDEX_STATS_REQUEST = (net.kroia.stockmarket.networking.request.IndexStatsRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexStatsRequest());
     /** SM-465: preset indices (templates of the Create Index tab). */
     public final net.kroia.stockmarket.networking.request.IndexPresetRequest INDEX_PRESET_REQUEST = (net.kroia.stockmarket.networking.request.IndexPresetRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexPresetRequest());
     public final PluginCreateRequest PLUGIN_CREATE_REQUEST = (PluginCreateRequest) AsynchronousRequestResponseSystem.register(new PluginCreateRequest());

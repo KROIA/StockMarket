@@ -1378,5 +1378,11 @@
   "gui.stockmarket.index_admin.create.save_template": "保存为模板",
   "gui.stockmarket.index_admin.create.save_template.tooltip": "将编辑器内容（包括未勾选的物品）写成预设指数文件，存放在市场预设旁边。",
   "gui.stockmarket.index_admin.create.create": "创建指数",
-  "gui.stockmarket.index_admin.create.create.tooltip": "创建指数。横幅提示有问题时不可用：缺少市场、名称为空或已占用，或超出限制。"
+  "gui.stockmarket.index_admin.create.create.tooltip": "创建指数。横幅提示有问题时不可用：缺少市场、名称为空或已占用，或超出限制。",
+  "gui.stockmarket.index_admin.delete.counts": "将平仓 %s 个持仓，取消 %s 个待处理订单。",
+  "gui.stockmarket.index_admin.market_delete.positions": "持仓",
+  "gui.stockmarket.index_admin.market_delete.orders": "订单",
+  "gui.stockmarket.index_admin.settings.oi": "未平仓量",
+  "gui.stockmarket.index_admin.settings.oi.tooltip": "所有投资账户持有的指数多头 / 空头单位数。",
+  "gui.stockmarket.index_admin.settings.oi_units": "单位"
 }

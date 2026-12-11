@@ -2,6 +2,7 @@ package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.investment.IndexDefinition;
+import net.kroia.stockmarket.screen.index.IndexIcons;
 import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.investment.InvestmentMath;
 import net.kroia.stockmarket.investment.InvestmentSnapshot;
@@ -22,7 +23,7 @@ import java.util.List;
  * <p>
  * Only static helpers; the class extends {@link StockMarketGuiElement} just to reach its backend instances.
  */
-abstract class InvestmentIndices extends StockMarketGuiElement
+public abstract class InvestmentIndices extends StockMarketGuiElement
 {
     /** The list is reloaded at most this often. */
     private static final long RELOAD_MS = 4000;
@@ -100,18 +101,15 @@ abstract class InvestmentIndices extends StockMarketGuiElement
     }
 
     /**
-     * The one place that decides how an index looks as an item icon. For now the layered icon of the index (SM-465)
-     * is not wired, so this is the item of the first leg with a positive quantity, or a barrier block when there is
-     * none. SM-465 switches the look here.
+     * The one place that decides how an index looks as an item icon: the layered icon or game item of the index
+     * (SM-465, {@link IndexIcons}), with the index name and legs as tooltip.
      *
      * @param def the index
      * @return the stack to draw in an {@code ItemView}
      */
-    static ItemStack iconStack(IndexDefinition def)
+    public static ItemStack iconStack(IndexDefinition def)
     {
-        for (IndexDefinition.Leg l : def.legs())
-            if (l.quantity() > 0) return l.item().getStack();
-        return new ItemStack(Items.BARRIER);
+        return IndexIcons.namedStackFor(def);
     }
 
     /** @return true if a leg of the index has a negative quantity (its price can be negative, I3) */

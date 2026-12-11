@@ -28,7 +28,7 @@ import java.util.concurrent.CompletableFuture;
  * Nothing is stored: the data is recomputed when a leg's candle list changed, and the live price is written into the
  * newest candle on every call (the chart asks every frame).
  */
-final class IndexPriceProvider implements IPriceDataProvider
+public final class IndexPriceProvider implements IPriceDataProvider
 {
     private final IndexDefinition def;
     private final List<ClientMarket> legs;
@@ -45,14 +45,14 @@ final class IndexPriceProvider implements IPriceDataProvider
      * @param def  the index
      * @param legs the markets of the legs, in leg order
      */
-    IndexPriceProvider(IndexDefinition def, List<ClientMarket> legs)
+    public IndexPriceProvider(IndexDefinition def, List<ClientMarket> legs)
     {
         this.def = def;
         this.legs = legs;
     }
 
     /** @return the markets of the legs, in leg order */
-    List<ClientMarket> legs() { return legs; }
+    public List<ClientMarket> legs() { return legs; }
 
     /** @return the index price at the legs' current prices, raw (same scale as the legs' prices) */
     long currentRaw()

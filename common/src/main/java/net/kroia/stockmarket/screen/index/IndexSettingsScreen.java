@@ -14,6 +14,9 @@ import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.networking.request.IndexAdminRequest;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
+import net.kroia.stockmarket.screen.investment.IndexPriceProvider;
+import net.kroia.stockmarket.screen.widgets.CandlestickChart;
+import net.kroia.stockmarket.screen.widgets.OrderbookVolumeHistogram;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
@@ -31,8 +34,8 @@ import java.util.List;
  * leverage list, trading hours and creation data are read only. The legs and leverage list are fixed once created, to
  * change them an admin creates a new index and deletes this one.
  * <p>
- * The chart and depth of the index are not part of this screen yet (they come with the index price provider of the
- * investment trade view, SM-466).
+ * Layout as the market settings of an item (SM-470): chart and depth on the left, the settings column on the right,
+ * the composition across the full width below.
  */
 public class IndexSettingsScreen extends StockMarketGuiScreen {
     private static final int P = StockMarketGuiElement.padding, S = StockMarketGuiElement.spacing, EH = StockMarketGuiElement.defaultElementHeight;
@@ -57,6 +60,11 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     private final Label leverageValue = new Label("");
     private final Label hoursLabel = IndexClient.tip(new Label(IndexClient.tr("settings.hours")), "settings.hours.tooltip");
     private final Label hoursValue = new Label("");
+    private final Label oiLabel = IndexClient.tip(new Label(IndexClient.tr("settings.oi")), "settings.oi.tooltip");
+    private final Label oiValue = new Label("");
+    private final CandlestickChart chart = new CandlestickChart();
+    private final OrderbookVolumeHistogram depth = new OrderbookVolumeHistogram(chart);
+    private @org.jetbrains.annotations.Nullable IndexPriceProvider chartProvider;
     private final Label createdLabel = IndexClient.tip(new Label(IndexClient.tr("settings.created")), "settings.created.tooltip");
     private final Label createdValue = new Label("");
     private final Label legNote = new Label("");
@@ -87,10 +95,10 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         lv.stretchY = false;
         compositionScroll.setLayout(lv);
         compositionScroll.addChild(composition);
-        for (var e : List.of(title, compositionScroll, maintenance, allowed, nameLabel, nameBox, iconLabel, iconView, changeIcon,
+        for (var e : List.of(title, chart, depth, oiLabel, oiValue, compositionScroll, maintenance, allowed, nameLabel, nameBox, iconLabel, iconView, changeIcon,
                 leverageLabel, leverageValue, hoursLabel, hoursValue, createdLabel, createdValue, legNote, banner, apply, help, ticker))
             addElement(e);
-        for (Label l : List.of(nameLabel, iconLabel, leverageLabel, hoursLabel, createdLabel)) l.setAlignment(Label.Alignment.RIGHT);
+        for (Label l : List.of(oiLabel, nameLabel, iconLabel, leverageLabel, hoursLabel, createdLabel)) l.setAlignment(Label.Alignment.RIGHT);
         reload();
     }
 
@@ -128,6 +136,12 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
             ClientMarket m = getMarket(leg.item());
             if (m != null && m.subscribeToMarketPriceUpdate()) subscribed.add(m);
         }
+        if (chartProvider == null) chartProvider = IndexChart.show(chart, depth, d);
+        IndexClient.onMain(IndexClient.stats(indexId), list -> {
+            if (list == null || list.isEmpty()) return;
+            var st = list.get(0);
+            oiValue.setText(getBankManager().convertToRealAmount(st.longUnits()) + " / " + getBankManager().convertToRealAmount(st.shortUnits()) + " " + IndexClient.tr("settings.oi_units"));
+        });
         refreshComposition();
         loadHours();
         refreshButtons();
@@ -205,6 +219,8 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
 
     @Override
     public void onClose() {
+        IndexChart.hide(chart, depth, chartProvider);
+        chartProvider = null;
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
         subscribed.clear();
         super.onClose();
@@ -213,11 +229,15 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     @Override
     protected void updateLayout(Gui gui) {
         int w = getWidth() - 2 * P, h = getHeight() - 2 * P;
-        int left = w * 55 / 100, rx = P + left + S, rw = w - left - S;
+        int right = w * 3 / 8, depthW = w / 10, chartW = w - right - depthW - S;
         title.setBounds(P, P, w - EH - S, EH);
         help.setBounds(P + w - EH, P, EH, EH);
-        compositionScroll.setBounds(P, title.getBottom() + S, left, h - EH - S);
-        int y = title.getBottom() + S, lw = rw / 3, fx = rx + lw + S, fw = rw - lw - S;
+        int top = title.getBottom() + S;
+        int upperH = Math.max(200, (h - EH - S) * 55 / 100);
+        chart.setBounds(P, top, chartW, upperH);
+        depth.setBounds(chart.getRight(), top, depthW, upperH);
+        int rx = depth.getRight() + S, rw = right;
+        int y = top, lw = rw / 3, fx = rx + lw + S, fw = rw - lw - S;
         maintenance.setBounds(rx, y, rw, EH);
         allowed.setBounds(rx, y += EH + S, rw, EH);
         nameLabel.setBounds(rx, y += EH + S, lw, EH);
@@ -229,11 +249,15 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         leverageValue.setBounds(fx, y, fw, EH);
         hoursLabel.setBounds(rx, y += EH + S, lw, EH);
         hoursValue.setBounds(fx, y, fw, EH);
+        oiLabel.setBounds(rx, y += EH + S, lw, EH);
+        oiValue.setBounds(fx, y, fw, EH);
         createdLabel.setBounds(rx, y += EH + S, lw, EH);
         createdValue.setBounds(fx, y, fw, EH);
         legNote.setBounds(rx, y += EH + S, rw, EH);
         banner.setBounds(rx, y += EH, rw, EH);
-        apply.setBounds(rx, P + h - EH, rw, EH);
+        apply.setBounds(rx, top + upperH - EH, rw, EH);
+        int lowTop = top + upperH + S;
+        compositionScroll.setBounds(P, lowTop, w, P + h - lowTop);
         composition.setWidth(compositionScroll.getContainerWidth());
         ticker.setBounds(0, 0, 1, 1);
     }

@@ -71,6 +71,16 @@ public abstract class IndexClient extends StockMarketGuiElement {
         return BACKEND_INSTANCES.NETWORKING.INDEX_ADMIN_REQUEST.sendRequestToServer(in);
     }
 
+    /** @return the client market of an item, or null */
+    public static @org.jetbrains.annotations.Nullable net.kroia.stockmarket.stockmarket.market.ClientMarket market(ItemID id) {
+        return BACKEND_INSTANCES.MARKET_MANAGER.getMarket(id);
+    }
+
+    /** @return position and order counts and open interest of one index ({@code -1}: all indices), StockMarket admins only */
+    public static CompletableFuture<List<IndexTrading.Stats>> stats(int indexId) {
+        return BACKEND_INSTANCES.NETWORKING.INDEX_STATS_REQUEST.sendRequestToServer(indexId);
+    }
+
     /** @return an admin action that sets a switch of an index ({@code SET_ALLOWED} or {@code SET_MAINTENANCE}) */
     public static IndexAdminRequest.InputData flag(IndexAdminRequest.Kind kind, int indexId, boolean value) {
         return new IndexAdminRequest.InputData(kind, indexId, "", "", List.of(), List.of(), value);

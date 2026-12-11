@@ -1380,5 +1380,11 @@
   "gui.stockmarket.index_admin.create.save_template": "Save as template",
   "gui.stockmarket.index_admin.create.save_template.tooltip": "Writes the content of the editor (including unticked items) as a preset index file next to the market presets.",
   "gui.stockmarket.index_admin.create.create": "Create index",
-  "gui.stockmarket.index_admin.create.create.tooltip": "Creates the index. Disabled while the banner names a problem: a missing market, an empty or taken name, or a broken limit."
+  "gui.stockmarket.index_admin.create.create.tooltip": "Creates the index. Disabled while the banner names a problem: a missing market, an empty or taken name, or a broken limit.",
+  "gui.stockmarket.index_admin.delete.counts": "%s open positions will be closed, %s pending orders cancelled.",
+  "gui.stockmarket.index_admin.market_delete.positions": "Positions",
+  "gui.stockmarket.index_admin.market_delete.orders": "Orders",
+  "gui.stockmarket.index_admin.settings.oi": "Open interest",
+  "gui.stockmarket.index_admin.settings.oi.tooltip": "Index units held long / short by all investment accounts.",
+  "gui.stockmarket.index_admin.settings.oi_units": "units"
 }

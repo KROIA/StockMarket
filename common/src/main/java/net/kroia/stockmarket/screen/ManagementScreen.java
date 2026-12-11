@@ -815,6 +815,14 @@ public class ManagementScreen extends StockMarketGuiScreen {
     private @Nullable ItemID selectedMarketID = null;
     /** SM-465: the index selected in the overview tab, or -1 (a market and an index are never selected together). */
     private int selectedIndexId = -1;
+    /** SM-470: the chart's data source while an index is selected (its leg subscriptions end with it). */
+    private @Nullable net.kroia.stockmarket.screen.investment.IndexPriceProvider indexChart;
+
+    private void hideIndexChart()
+    {
+        net.kroia.stockmarket.screen.index.IndexChart.hide(overviewTab.getCandlestickChart(), null, indexChart);
+        indexChart = null;
+    }
 
     /**
      * @return the ItemID of the market currently selected in the overview tab,
@@ -892,6 +900,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
             StockMarketGuiElement.selectMarket(null);
         }
         selectedMarketID = null;
+        hideIndexChart();
         selectedIndexId = -1;
         createIndexTab.release();
         super.onClose();
@@ -922,6 +931,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
      */
     private void onMarketSelected(ItemID itemID)
     {
+        hideIndexChart();
         selectedIndexId = -1;
         ClientMarket currentMarket = StockMarketGuiElement.getSelectedMarket();
         if(currentMarket != null)
@@ -965,8 +975,11 @@ public class ManagementScreen extends StockMarketGuiScreen {
             StockMarketGuiElement.selectMarket(null);
         }
         selectedMarketID = null;
+        hideIndexChart();
         overviewTab.getCandlestickChart().setMarket(null);
         selectedIndexId = info == null ? -1 : info.def().id;
+        if (info != null)
+            indexChart = net.kroia.stockmarket.screen.index.IndexChart.show(overviewTab.getCandlestickChart(), null, info.def());
         overviewTab.getCurrentMarketManagerWidget().setCurrentIndex(info);
     }
 

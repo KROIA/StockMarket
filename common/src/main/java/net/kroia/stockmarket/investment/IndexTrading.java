@@ -1534,6 +1534,42 @@ public final class IndexTrading
         return used;
     }
 
+    /**
+     * SM-470: what an index holds, for the admin screens (delete warnings, open interest row).
+     *
+     * @param indexId    the index
+     * @param positions  accounts with an open position (or a pending opening order) in it
+     * @param orders     queued limit entries and take profits of all accounts
+     * @param longUnits  raw index units held long
+     * @param shortUnits raw index units held short (positive number)
+     */
+    public record Stats(int indexId, int positions, int orders, long longUnits, long shortUnits)
+    {
+        public static final StreamCodec<RegistryFriendlyByteBuf, Stats> STREAM_CODEC = StreamCodec.of(
+                (buf, s) -> { buf.writeVarInt(s.indexId); buf.writeVarInt(s.positions); buf.writeVarInt(s.orders); buf.writeLong(s.longUnits); buf.writeLong(s.shortUnits); },
+                buf -> new Stats(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readLong(), buf.readLong()));
+    }
+
+    /**
+     * @param d the index
+     * @return its position and order counts and open interest over all investment accounts
+     */
+    public Stats stats(IndexDefinition d)
+    {
+        int positions = 0, orders = 0;
+        long lng = 0, sht = 0;
+        for (InvestmentAccount a : im.allAccounts())
+        {
+            IndexPosition p = a.indices.get(d.id);
+            if (p == null) continue;
+            if (p.units != 0 || p.hasPending()) positions++;
+            orders += p.orders.size();
+            if (p.units > 0) lng += p.units;
+            else sht -= p.units;
+        }
+        return new Stats(d.id, positions, orders, lng, sht);
+    }
+
     /** Adds the open index positions' legs to a per-market open-interest map ({@code {long, short}}). */
     void addOpenInterest(Map<ItemID, long[]> oi)
     {

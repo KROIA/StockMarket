@@ -7,6 +7,7 @@ import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.VerticalListView;
+import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.investment.IndexDefinition;
 import net.kroia.stockmarket.investment.IndexTrading;
@@ -126,23 +127,14 @@ public class CreateIndexTab extends StockMarketGuiElement {
             addChild(summaryValues[i]);
         }
         summaryValues[3].setText(IndexClient.tr("create.summary.history_value"));
-        for (GuiElementAlias e : GuiElementAlias.of(templatesTitle, templateSearch, templateList, deleteTemplate, nameLabel, nameBox, nameState,
-                iconLabel, iconView, changeIcon, levLabel, levBox, levHint, legList, addItem, legCount, pie, banner, saveTemplate, createIndex, help))
-            addChild(e.element);
+        for (GuiElement e : new GuiElement[]{templatesTitle, templateSearch, templateList, deleteTemplate, nameLabel, nameBox, nameState,
+                iconLabel, iconView, changeIcon, levLabel, levBox, levHint, legList, addItem, legCount, pie, banner, saveTemplate, createIndex, help})
+            addChild(e);
         nameBox.setOnTextChanged(t -> refreshLive());
         levBox.setOnTextChanged(t -> refreshLive());
         addChild(new Ticker());
         loadAll();
         loadTemplate(null);
-    }
-
-    /** Tiny holder so the long addChild list above stays one expression. */
-    private record GuiElementAlias(net.kroia.modutilities.gui.elements.base.GuiElement element) {
-        static List<GuiElementAlias> of(net.kroia.modutilities.gui.elements.base.GuiElement... e) {
-            List<GuiElementAlias> l = new ArrayList<>();
-            for (var x : e) l.add(new GuiElementAlias(x));
-            return l;
-        }
     }
 
     private static LayoutVertical stretchLayout(int padding, int spacing) {
@@ -536,7 +528,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
                 refreshLive();
             });
             shortTag.setTextColor(0xFFFF6060);
-            for (var e : GuiElementAlias.of(include, icon, name, minus, qty, plus, shortTag, market, price, fromPreset, manual)) addChild(e.element());
+            for (GuiElement e : new GuiElement[]{include, icon, name, minus, qty, plus, shortTag, market, price, fromPreset, manual}) addChild(e);
         }
 
         private Leg leg() { return leg; }

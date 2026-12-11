@@ -18,6 +18,7 @@ public class IndexDeleteDialog extends IndexDialog {
     private final Runnable onDeleted;
     private final ItemView icon;
     private final Label[] lines = new Label[3];
+    private final Label counts = new Label("");
     private final Label status = new Label("");
     private final Button yes, no;
 
@@ -27,7 +28,7 @@ public class IndexDeleteDialog extends IndexDialog {
      * @param onDeleted called on the render thread after the server retired the index
      */
     public IndexDeleteDialog(StockMarketGuiScreen parent, IndexTrading.Info info, Runnable onDeleted) {
-        super(IndexClient.tr("delete.title", info.def().name), parent, 460, 170);
+        super(IndexClient.tr("delete.title", info.def().name), parent, 460, 195);
         this.info = info;
         this.onDeleted = onDeleted;
         icon = new ItemView(IndexIcons.stackFor(info.def()));
@@ -36,6 +37,12 @@ public class IndexDeleteDialog extends IndexDialog {
             lines[i] = new Label(IndexClient.tr("delete.line" + (i + 1)));
             panel.addChild(lines[i]);
         }
+        counts.setTextColor(0xFFE8901C);
+        panel.addChild(counts);
+        IndexClient.onMain(IndexClient.stats(info.def().id), list -> {
+            if (list != null && !list.isEmpty())
+                counts.setText(IndexClient.tr("delete.counts", list.get(0).positions(), list.get(0).orders()));
+        });
         status.setTextColor(0xFFFF6060);
         panel.addChild(status);
         yes = IndexClient.tip(new Button(IndexClient.tr("yes"), this::onYes), "delete.yes.tooltip");
@@ -52,7 +59,8 @@ public class IndexDeleteDialog extends IndexDialog {
         int y = contentTop();
         icon.setBounds(P, y, ItemView.DEFAULT_WIDTH, ItemView.DEFAULT_WIDTH);
         for (Label l : lines) { l.setBounds(P + ItemView.DEFAULT_WIDTH + S, y, w - 2 * P - ItemView.DEFAULT_WIDTH - S, EH - 4); y += EH - 4; }
-        status.setBounds(P, y + S, w - 2 * P, EH);
+        counts.setBounds(P, y + S, w - 2 * P, EH);
+        status.setBounds(P, counts.getBottom(), w - 2 * P, EH);
         int bw = (w - 2 * P - S) / 2;
         yes.setBounds(P, h - P - EH, bw, EH);
         no.setBounds(P + bw + S, h - P - EH, bw, EH);
