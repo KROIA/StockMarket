@@ -89,6 +89,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new PIDTestSuite());
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentMathTestSuite()); // SM-433, offline
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthMathTestSuite()); // SM-437, offline
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.DepthWalkTestSuite()); // SM-460, offline
         TestRegistry.register(new RandomWalkTestSuite());
         TestRegistry.register(new MarketIntegrationTestSuite());
 

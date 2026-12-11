@@ -151,6 +151,10 @@ public class StockMarketTestCategories {
     public static final TestCategory CASCADE_DEPTH = new TestCategory(
             "stockmarket", "sm_cascade_depth", "Cascade depth from open interest tests", MASTER_ONLY, true);
 
+    /** SM-460: pure pair depth walk; offline-capable. */
+    public static final TestCategory DEPTH_WALK = new TestCategory(
+            "stockmarket", "sm_depth_walk", "Pair depth walk tests", BOTH, false);
+
     /** SM-437: pure shape math of the cascade depth; offline-capable. */
     public static final TestCategory CASCADE_DEPTH_MATH = new TestCategory(
             "stockmarket", "sm_cascade_depth_math", "Cascade depth shape math tests", BOTH, false);

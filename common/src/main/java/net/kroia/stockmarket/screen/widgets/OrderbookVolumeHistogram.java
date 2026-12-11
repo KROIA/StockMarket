@@ -2,10 +2,12 @@ package net.kroia.stockmarket.screen.widgets;
 
 import com.mojang.math.Axis;
 import net.kroia.modutilities.gui.geometry.Rectangle;
+import net.kroia.stockmarket.networking.request.OrderbookVolumeRequest;
 import net.kroia.stockmarket.screen.UI_Colors;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.kroia.stockmarket.stockmarket.market.core.DepthMemory;
 import net.kroia.stockmarket.stockmarket.market.core.VirtualOrderbook;
+import net.kroia.stockmarket.util.DepthWalk;
 import net.kroia.stockmarket.util.PriceHistoryData;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.network.chat.Component;
@@ -16,6 +18,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 public class OrderbookVolumeHistogram extends StockMarketGuiElement {
@@ -28,6 +31,11 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
     private final List<Overlay> overlays = new ArrayList<>();
 
     private final CandlestickChart parentChart;
+
+    /** SM-460: legs of the pair depth estimate, both null outside pair mode. */
+    private @Nullable ClientMarket pairHave, pairWant;
+    /** SM-460: number of rate bins (and chunks requested per leg) of the pair estimate. */
+    private static final int PAIR_BINS = 50;
 
     private int updateRequestTickCounter = 0;
     private int updateRequestTickCounts = 20;
@@ -85,6 +93,23 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
         if (!show) arrayBorders = List.of();
     }
 
+    /**
+     * SM-460: switches the histogram to pair mode. The depth is then estimated on the client from the order books
+     * of both markets (see {@link DepthWalk}) over the chart's visible cross-rate range. Display only.
+     *
+     * @param have market of the item that is paid (A), or null to leave pair mode
+     * @param want market of the item that is bought (B), or null to leave pair mode
+     */
+    public void setPair(@Nullable ClientMarket have, @Nullable ClientMarket want)
+    {
+        if (have == pairHave && want == pairWant) return;
+        pairHave = have;
+        pairWant = want;
+        volumeChunks = null; // drop the depth of the previous market or pair
+    }
+
+    private boolean isPair() { return pairHave != null && pairWant != null; }
+
     public void addOverlay(Overlay overlay) { overlays.add(overlay); }
     public void removeOverlay(Overlay overlay) { overlays.remove(overlay); }
 
@@ -117,12 +142,12 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
     {
         super.renderBackground();
         @Nullable ClientMarket market = parentChart.getMarket();
-        if (market == null)
+        if (market == null && !isPair())
             return;
         renderHistogram();
 
         // Render overlays on top of histogram
-        if (market != null) {
+        {
             enableScissor(scissorRect);
             for (Overlay overlay : overlays) {
                 overlay.render(this);
@@ -135,7 +160,7 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
     @Override
     protected void render() {
         @Nullable ClientMarket market = parentChart.getMarket();
-        if (market == null)
+        if (market == null && !isPair())
             return;
 
         updateRequestTickCounter++;
@@ -144,6 +169,7 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
             updateRequestTickCounter = 0;
             double startPrice = parentChart.getMinVisiblePrice();
             double endPrice = parentChart.getMaxVisiblePrice();
+            if (isPair()) { requestPairDepth(startPrice, endPrice); return; }
             market.requestOrderbookVolume(startPrice, endPrice, 50, showArrayBorders).thenAccept(response -> {
                 this.startPrice = response.startPrice();
                 this.endPrice = response.endPrice();
@@ -154,6 +180,40 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
             });
         }
         renderArrayBorderTooltip();
+    }
+
+    /**
+     * SM-460: loads the depth of both pair markets over the visible rate range and walks it into rate bins.
+     * Buy side (rates above the current one): B asks paid by A bids, shown red (negative). Sell side (rates below):
+     * B bids against A asks, shown green (positive). Each bar is the cumulative B volume up to that rate.
+     * Request ranges: price of B scaled with the rate range, price of A with its inverse, so the walk can reach
+     * every visible rate while A and B hold their current price (estimate).
+     */
+    private void requestPairDepth(double rateMin, double rateMax)
+    {
+        final ClientMarket have = pairHave, want = pairWant;
+        double pA = have.getCurrentMarketRealPrice(), pB = want.getCurrentMarketRealPrice();
+        if (!(pA > 0) || !(pB > 0) || !(rateMax > rateMin) || !(rateMin > 0)) return;
+        double r0 = pB / pA;
+        CompletableFuture<OrderbookVolumeRequest.OutputData> bf = want.requestOrderbookVolume(pB * rateMin / r0, pB * rateMax / r0, PAIR_BINS * 2);
+        CompletableFuture<OrderbookVolumeRequest.OutputData> af = have.requestOrderbookVolume(pA * r0 / rateMax, pA * r0 / rateMin, PAIR_BINS * 2);
+        bf.thenCombine(af, (b, a) -> {
+            if (have != pairHave || want != pairWant) return null; // pair changed meanwhile
+            DepthWalk.Leg bAsks = new DepthWalk.Leg(1, true, b.startPrice(), b.endPrice(), b.volumes());
+            DepthWalk.Leg aBids = new DepthWalk.Leg(1, false, a.startPrice(), a.endPrice(), a.volumes());
+            DepthWalk.Leg bBids = new DepthWalk.Leg(1, false, b.startPrice(), b.endPrice(), b.volumes());
+            DepthWalk.Leg aAsks = new DepthWalk.Leg(1, true, a.startPrice(), a.endPrice(), a.volumes());
+            double[] buy = DepthWalk.cumulativeByRate(List.of(bAsks, aBids), rateMin, rateMax, PAIR_BINS);
+            double[] sell = DepthWalk.cumulativeByRate(List.of(bBids, aAsks), rateMin, rateMax, PAIR_BINS);
+            float[] chunks = new float[PAIR_BINS];
+            double binW = (rateMax - rateMin) / PAIR_BINS;
+            for (int i = 0; i < PAIR_BINS; i++)
+                chunks[i] = rateMin + binW * (i + 0.5) >= r0 ? (float) -buy[i] : (float) sell[i];
+            this.startPrice = rateMin;
+            this.endPrice = rateMax;
+            this.volumeChunks = chunks;
+            return null;
+        });
     }
 
     /** T-209: @return the canvas Y of border {@code i}, or {@code Integer.MIN_VALUE} if unused or off screen */
