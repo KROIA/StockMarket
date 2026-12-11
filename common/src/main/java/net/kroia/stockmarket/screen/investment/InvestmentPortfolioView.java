@@ -182,7 +182,6 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
         // pie
         pieBox = new Box(this::layoutPie);
-        pie.setSliceGap(0); // slices edge to edge
         pie.setHoverTooltipSupplier(this::pieTooltip);
         pieTotal.setTextColor(InvestmentUi.TEXT_DIM);
         pieNote.setTextColor(InvestmentUi.TEXT_DIM);
@@ -520,10 +519,12 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         legendEntries = sorted;
         List<PieChart.Slice> slices = new ArrayList<>();
         legend.removeChilds();
-        for (LegendEntry e : sorted)
+        for (int i = 0; i < sorted.size(); i++)
         {
-            slices.add(new PieChart.Slice(e.value(), e.color()));
-            legend.addChild(new LegendRow(e));
+            LegendEntry e = sorted.get(i);
+            // the icon is drawn by PieChart only on slices wide enough (SM-477)
+            slices.add(new PieChart.Slice(e.value(), e.color(), InvestmentIndices.stack(e.item()), false));
+            legend.addChild(new LegendRow(e, i, pie::setHighlightedSlice));
         }
         pie.setSlices(slices);
     }
@@ -962,8 +963,15 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         private final ItemView icon = new ItemView();
         private final Label name, side, share;
 
-        LegendRow(LegendEntry e)
+        private final int index;
+        private final java.util.function.IntConsumer onHover;
+        private boolean wasHover;
+
+        /** @param index slice index of this row, @param onHover called with the index while hovered, -1 when the mouse leaves */
+        LegendRow(LegendEntry e, int index, java.util.function.IntConsumer onHover)
         {
+            this.index = index;
+            this.onHover = onHover;
             setHeight(InvestmentTable.ROW);
             icon.setItemStack(InvestmentIndices.stack(e.item()));
             icon.setShowTooltip(!InvestmentIndices.isIndex(e.item()));
@@ -977,7 +985,13 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         }
 
         @Override
-        protected void render() {}
+        protected void render()
+        {
+            boolean over = isMouseOver();
+            if (over) onHover.accept(index);
+            else if (wasHover) onHover.accept(-1);
+            wasHover = over;
+        }
 
         @Override
         protected void layoutChanged()

@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * SM-465 (design I28): the composition of an index: a pie chart of the share of each item in the gross value
- * ({@code |quantity| x price}), above a full-width table (sortable by click on a column title, MU {@code SortableListHeader}) with the columns Item, Qty, Price, Value and Share. The item icon sits on its slice and short items are hatched. Hovering a
+ * SM-465 (design I28): the composition of an index: a pie chart (right) of the share of each item in the gross value
+ * ({@code |quantity| x price}), with a table on its left (sortable by click on a column title, MU {@code SortableListHeader}) with the columns Item, Qty, Price, Value and Share. The item icon sits on its slice and short items are hatched. Hovering a
  * slice shows name, quantity and share. Used by the index settings screen (read only) and the Create Index tab (live).
  * Items that are short (negative quantity) show "short" in red; an item priced from its market preset (the market does
  * not exist yet) gets a lighter slice and "~" before the price.
@@ -84,7 +84,7 @@ public class CompositionView extends StockMarketGuiElement {
     public void setPieHeight(int height) { this.pieHeight = height; layoutChanged(); }
 
     /** @return the height this view needs for its current rows */
-    public int getPreferredHeight() { return pieHeight + (showTable ? SortableListHeader.DEFAULT_HEIGHT + parts.size() * ROW_H : 0) + 2 * padding; }
+    public int getPreferredHeight() { return Math.max(pieHeight, showTable ? SortableListHeader.DEFAULT_HEIGHT + parts.size() * ROW_H : 0) + 2 * padding; }
 
     /**
      * Shows a new composition.
@@ -128,11 +128,17 @@ public class CompositionView extends StockMarketGuiElement {
 
     @Override
     protected void layoutChanged() {
-        int size = Math.min(pieHeight, getWidth() - 2 * padding);
-        pie.setBounds((getWidth() - size) / 2, padding, size, size);
-        int y = pieHeight + padding;
-        header.setBounds(0, y, getWidth(), SortableListHeader.DEFAULT_HEIGHT);
-        rows.setBounds(0, y + SortableListHeader.DEFAULT_HEIGHT, getWidth(), parts.size() * ROW_H);
+        if (!showTable) { // pie only: centred
+            int size = Math.min(pieHeight, getWidth() - 2 * padding);
+            pie.setBounds((getWidth() - size) / 2, padding, size, size);
+            return;
+        }
+        // SM-476: table left, pie right
+        int size = Math.min(pieHeight, getWidth() / 3);
+        pie.setBounds(getWidth() - size - padding, padding, size, size);
+        int tw = pie.getLeft() - padding;
+        header.setBounds(0, padding, tw, SortableListHeader.DEFAULT_HEIGHT);
+        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, parts.size() * ROW_H);
     }
 
     @Override
@@ -154,8 +160,14 @@ public class CompositionView extends StockMarketGuiElement {
         @Override
         protected void layoutChanged() {}
 
+        private boolean wasHover;
+
         @Override
         protected void render() {
+            boolean over = isMouseOver(); // SM-476: hovering a row highlights its slice
+            if (over) pie.setHighlightedSlice(sliceParts.indexOf(parts.indexOf(part)));
+            else if (wasHover) pie.setHighlightedSlice(-1);
+            wasHover = over;
             int w = getWidth();
             int[] cw = SortableListHeader.columnWidths(header.getColumns(), w);
             int[] cx = new int[cw.length];
