@@ -48,6 +48,8 @@ public class RemovedItemRefusalTestSuite extends TestSuite {
         Map<ItemID, ItemStack> savedItems = new HashMap<>(ItemIDManager.getItemIDMap());
         Map<ItemID, ItemID> savedAlias = new HashMap<>(ItemIDManager.getItemIDAliasMap());
         int counter = ItemIDManager.getNextShortCounter_forTesting();
+        java.util.Set<ItemID> savedPersisted = ItemIDManager.getPersistedShorts_forTesting();
+        boolean latchWasArmed = ItemIDManager.isRegistrationLatchArmed_forTesting();
         int max = counter;
         for (ItemID id : savedItems.keySet()) max = Math.max(max, id.getShort());
         int base = max + 700, missing = base + 1;
@@ -98,6 +100,11 @@ public class RemovedItemRefusalTestSuite extends TestSuite {
         } finally {
             RemovedItemReport.worldOverride = null;
             ItemIDManager.replaceState_forTesting(new ConcurrentHashMap<>(savedItems), new ConcurrentHashMap<>(savedAlias), counter);
+            ItemIDManager.restorePersistedShorts_forTesting(savedPersisted);
+            // clear() armed the registration latch and the refused load never released it
+            if (!latchWasArmed) ItemIDManager.markRegistryReady();
+            if (!latchWasArmed && ItemIDManager.isRegistrationLatchArmed_forTesting())
+                throw new IllegalStateException("registration latch still armed after restore");
             try (var walk = Files.walk(dir)) {
                 walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
             }
