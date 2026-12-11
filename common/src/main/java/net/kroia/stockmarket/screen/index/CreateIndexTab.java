@@ -92,6 +92,9 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Label legCount = new Label("");
     private final CompositionView pie = new CompositionView();
     private final Label[] summaryKeys = new Label[4], summaryValues = new Label[4];
+    private final Map<IndexPreset, Button> templateButtons = new HashMap<>();
+    private final int defaultButtonColor = new Button("").getBackgroundColor();
+    private final int defaultButtonHover = new Button("").getHoverColor();
     private final Label banner = new Label("");
     private final Button saveTemplate = IndexClient.tip(new Button(IndexClient.tr("create.save_template"), this::onSaveTemplate), "create.save_template.tooltip");
     private final Button createIndex = IndexClient.tip(new Button(IndexClient.tr("create.create"), this::onCreate), "create.create.tooltip");
@@ -188,18 +191,30 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     private void rebuildTemplates() {
         templateList.removeChilds();
+        templateButtons.clear();
         String filter = templateSearch.getText().trim().toLowerCase(Locale.ROOT);
         templateList.addChild(templateButton(null));
         for (IndexPreset p : templates)
             if (filter.isEmpty() || p.name.toLowerCase(Locale.ROOT).contains(filter)) templateList.addChild(templateButton(p));
-        deleteTemplate.setClickable(selectedTemplate != null);
+        markSelectedTemplate();
     }
 
     private Button templateButton(@Nullable IndexPreset p) {
-        Button b = new Button(p == null ? IndexClient.tr("create.template_empty") : p.name, () -> Minecraft.getInstance().tell(() -> loadTemplate(p))); // SM-471: deferred, loadTemplate rebuilds templateList while the click still iterates its children
+        Button b = new Button(p == null ? IndexClient.tr("create.template_empty") : p.name, () -> loadTemplate(p));
         b.setHeight(defaultElementHeight);
-        if (p == selectedTemplate) b.setBackgroundColor(0xFF4E79C4);
+        templateButtons.put(p, b);
         return b;
+    }
+
+    /** Colors the selected template's button (idle + hover, MU Button defaults restored on the others) without rebuilding the list. */
+    private void markSelectedTemplate() {
+        for (Map.Entry<IndexPreset, Button> e : templateButtons.entrySet()) {
+            Button b = e.getValue();
+            boolean sel = e.getKey() == selectedTemplate;
+            b.setBackgroundColor(sel ? 0xFF4E79C4 : defaultButtonColor);
+            b.setHoverColor(sel ? 0xFF6A93DC : defaultButtonHover);
+        }
+        deleteTemplate.setClickable(selectedTemplate != null);
     }
 
     /** Loads a template into the editor (null = Empty). Unsaved edits are replaced. */
@@ -219,7 +234,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
             for (IndexPreset.Leg l : p.legs) legs.add(new Leg(l.item, l.quantity));
         }
         iconView.setItemStack(IndexIcons.stackFor(iconText));
-        rebuildTemplates();
+        markSelectedTemplate(); // SM-471: recolor only, never rebuild the list from inside its own button click
         rebuildRows();
         setBanner("", false);
         refreshLive();
