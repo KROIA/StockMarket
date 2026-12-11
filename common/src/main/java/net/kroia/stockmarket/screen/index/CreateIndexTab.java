@@ -607,8 +607,17 @@ public class CreateIndexTab extends StockMarketGuiElement {
             manual.setBounds(bx + bw, 0, bw - 2, h);
         }
 
+        private boolean wasHover;
+
         @Override
         protected void render() {
+            boolean over = isMouseOver(); // SM-481: hovering a row highlights its pie slice
+            if (over || wasHover) {
+                int part = -1, n = 0;
+                for (Leg l : legs) { if (l == leg) { part = leg.included ? n : -1; break; } if (l.included) n++; } // parts = included legs in order
+                pie.highlightPart(over ? part : -1);
+            }
+            wasHover = over;
             if (!leg.included) drawRect(0, 0, getWidth(), getHeight(), 0x40000000);
         }
     }

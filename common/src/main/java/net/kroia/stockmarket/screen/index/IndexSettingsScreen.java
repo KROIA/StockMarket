@@ -259,6 +259,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         int lowTop = top + upperH + S;
         compositionScroll.setBounds(P, lowTop, w, P + h - lowTop);
         composition.setWidth(compositionScroll.getContainerWidth());
+        composition.setMinHeight(compositionScroll.getHeight()); // SM-481
         ticker.setBounds(0, 0, 1, 1);
     }
 

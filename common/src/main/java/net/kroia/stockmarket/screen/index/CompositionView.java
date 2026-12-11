@@ -50,6 +50,7 @@ public class CompositionView extends StockMarketGuiElement {
     private double total;
     private int pieHeight = 120;
     private boolean showTable = true;
+    private int minHeight = 0;
 
     public CompositionView() {
         setEnableBackground(false);
@@ -83,8 +84,14 @@ public class CompositionView extends StockMarketGuiElement {
     /** @param height height of the pie area in pixels (default 120) */
     public void setPieHeight(int height) { this.pieHeight = height; layoutChanged(); }
 
+    /** @param height SM-481: minimum height of the view, so a panel is filled (table list full height, pie centered) */
+    public void setMinHeight(int height) { this.minHeight = height; setHeight(getPreferredHeight()); layoutChanged(); }
+
+    /** SM-481: highlights the slice of a part (index in the list given to setParts), -1 for none; parts without a slice clear it. */
+    public void highlightPart(int partIndex) { pie.setHighlightedSlice(partIndex < 0 ? -1 : sliceParts.indexOf(partIndex)); }
+
     /** @return the height this view needs for its current rows */
-    public int getPreferredHeight() { return Math.max(pieHeight, showTable ? SortableListHeader.DEFAULT_HEIGHT + parts.size() * ROW_H : 0) + 2 * padding; }
+    public int getPreferredHeight() { return Math.max(minHeight, Math.max(pieHeight, showTable ? SortableListHeader.DEFAULT_HEIGHT + parts.size() * ROW_H : 0) + 2 * padding); }
 
     /**
      * Shows a new composition.
@@ -134,11 +141,11 @@ public class CompositionView extends StockMarketGuiElement {
             return;
         }
         // SM-476: table left, pie right
-        int size = Math.min(pieHeight, getWidth() / 3);
-        pie.setBounds(getWidth() - size - padding, padding, size, size);
+        int size = Math.min(Math.min(pieHeight, getWidth() / 3), getHeight() - 2 * padding);
+        pie.setBounds(getWidth() - size - padding, (getHeight() - size) / 2, size, size);
         int tw = pie.getLeft() - padding;
         header.setBounds(0, padding, tw, SortableListHeader.DEFAULT_HEIGHT);
-        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, parts.size() * ROW_H);
+        rows.setBounds(0, padding + SortableListHeader.DEFAULT_HEIGHT, tw, Math.max(parts.size() * ROW_H, getHeight() - 2 * padding - SortableListHeader.DEFAULT_HEIGHT));
     }
 
     @Override
