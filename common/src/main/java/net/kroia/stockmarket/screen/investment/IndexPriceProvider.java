@@ -54,20 +54,33 @@ public final class IndexPriceProvider implements IPriceDataProvider
     /** @return the markets of the legs, in leg order */
     public List<ClientMarket> legs() { return legs; }
 
-    /** @return the index price at the legs' current prices, raw (same scale as the legs' prices) */
+    /** SM-480: last price computed while every leg had a live price (0 before the first one) */
+    private long lastGoodRaw;
+    private double lastGoodReal;
+
+    /** SM-480: @return whether every leg has a live price; before that the sum is partial (the total may be negative with short legs, so check the legs) */
+    public boolean legsReady()
+    {
+        for (ClientMarket m : legs) if (m.getCurrentMarketPrice() <= 0) return false;
+        return true;
+    }
+
+    /** @return the index price at the legs' current prices, raw (same scale as the legs' prices); the last complete one while a leg has no price yet */
     long currentRaw()
     {
+        if (!legsReady()) return lastGoodRaw;
         long sum = 0;
         for (int i = 0; i < legs.size(); i++) sum += (long) def.legs().get(i).quantity() * legs.get(i).getCurrentMarketPrice();
-        return sum;
+        return lastGoodRaw = sum;
     }
 
     @Override
     public double getCurrentMarketRealPrice()
     {
+        if (!legsReady()) return lastGoodReal;
         double sum = 0;
         for (int i = 0; i < legs.size(); i++) sum += def.legs().get(i).quantity() * legs.get(i).getCurrentMarketRealPrice();
-        return sum;
+        return lastGoodReal = sum;
     }
 
     @Override
@@ -116,7 +129,7 @@ public final class IndexPriceProvider implements IPriceDataProvider
             c.data = compute(candleTimeDelta, legData, c.data);
             c.fingerprint = fingerprint;
         }
-        if (c.data != null) c.data.setCurrentMarketPrice(toScale(c.data, getCurrentMarketRealPrice())); // live price + newest high/low
+        if (c.data != null && legsReady()) c.data.setCurrentMarketPrice(toScale(c.data, getCurrentMarketRealPrice())); // live price + newest high/low
         return c.data;
     }
 
@@ -170,6 +183,6 @@ public final class IndexPriceProvider implements IPriceDataProvider
             newest.high = Math.max(newest.high, previous.getCandles().getLast().high);
             newest.low = Math.min(newest.low, previous.getCandles().getLast().low);
         }
-        return new PriceHistoryData(getItemID(), scale, out, toScale(legData.get(0), getCurrentMarketRealPrice()));
+        return new PriceHistoryData(getItemID(), scale, out, newest.open); // live price is written by getPriceHistoryData once the legs have one
     }
 }

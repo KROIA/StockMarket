@@ -333,7 +333,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
     /** @return the shown index's gross value per index unit ({@code Σ |quantity| × leg price}), raw; 0 for an item */
     long grossPerUnit()
     {
-        if (indexProvider == null) return 0;
+        if (indexProvider == null || !indexProvider.legsReady()) return 0; // SM-480: no partial sums
         long sum = 0;
         List<IndexDefinition.Leg> defLegs = InvestmentIndices.infoOf(itemID) == null ? List.of() : InvestmentIndices.infoOf(itemID).def().legs();
         for (int i = 0; i < defLegs.size() && i < indexProvider.legs().size(); i++)
