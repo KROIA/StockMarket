@@ -7,9 +7,9 @@
     "de_de": "Die Grabungssaison an den Wüstenbrunnen beginnt"
   },
   "text": {
-    "en_us": "Scholars and treasure hunters have descended on the desert wells and ocean ruins with brushes in hand. Brushes are sold out, sealed dig plots of suspicious sand and gravel fetch a premium, and the flood of unearthed pottery is pushing down the price of decorated pots.",
-    "zh_cn": "学者和寻宝者手持刷子涌向沙漠水井与海底废墟。刷子销售一空，封存的可疑沙子和可疑沙砾挖掘地块身价看涨，而大量出土的陶片正压低饰纹陶罐的价格。",
-    "de_de": "Gelehrte und Schatzsucher sind mit Pinseln in der Hand zu den Wüstenbrunnen und Ozeanruinen geströmt. Pinsel sind ausverkauft, versiegelte Grabungsparzellen aus Fundsand und Fundkies erzielen Aufschläge, und die Flut ausgegrabener Scherben drückt den Preis verzierter Krüge."
+    "en_us": "Scholars and treasure hunters have descended on the desert wells and ocean ruins with brushes in hand. Brushes are sold out and pottery sherds fetch a premium from collectors, while the flood of freshly unearthed finds is pushing down the price of decorated pots.",
+    "zh_cn": "学者和寻宝者手持刷子涌向沙漠水井与海底废墟。刷子销售一空，陶片被收藏家高价抢购，而大量新出土的文物正压低饰纹陶罐的价格。",
+    "de_de": "Gelehrte und Schatzsucher sind mit Pinseln in der Hand zu den Wüstenbrunnen und Ozeanruinen geströmt. Pinsel sind ausverkauft, Töpferscherben erzielen bei Sammlern Aufschläge, und die Flut frisch ausgegrabener Funde drückt den Preis verzierter Krüge."
   },
   "category": "cultural",
   "weight": 6,
@@ -29,12 +29,8 @@
       "weightFactor": 1.0
     },
     {
-      "item": "minecraft:suspicious_sand",
+      "item": "minecraft:*_pottery_sherd",
       "weightFactor": 0.8
-    },
-    {
-      "item": "minecraft:suspicious_gravel",
-      "weightFactor": 0.6
     },
     {
       "item": "minecraft:decorated_pot",

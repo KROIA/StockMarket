@@ -29,6 +29,10 @@
       "weightFactor": 1.0
     },
     {
+      "item": "minecraft:beacon",
+      "weightFactor": 0.6
+    },
+    {
       "item": "minecraft:wither_skeleton_skull",
       "weightFactor": 0.5
     },

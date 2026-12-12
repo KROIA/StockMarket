@@ -29,7 +29,7 @@
       "weightFactor": 1.0
     },
     {
-      "item": "minecraft:honeycomb_block",
+      "item": "minecraft:honeycomb",
       "weightFactor": 0.5
     },
     {

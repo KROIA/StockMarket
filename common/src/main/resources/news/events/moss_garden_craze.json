@@ -29,6 +29,10 @@
       "weightFactor": 1.0
     },
     {
+      "item": "minecraft:moss_carpet",
+      "weightFactor": 0.6
+    },
+    {
       "item": "minecraft:azalea",
       "weightFactor": 0.8
     },
