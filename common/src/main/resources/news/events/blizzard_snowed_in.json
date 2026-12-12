@@ -1,0 +1,47 @@
+{
+  "id": "blizzard_snowed_in",
+  "picture": "blizzard_snowed_in.png",
+  "headline": {
+    "en_us": "Blizzard buries the mountain villages",
+    "zh_cn": "暴风雪掩埋山村",
+    "de_de": "Schneesturm begräbt die Bergdörfer"
+  },
+  "text": {
+    "en_us": "A three-day blizzard has buried the mountain villages up to the rooftops. Coal and leather coats are in desperate demand, while snow is now the one thing nobody needs to buy.",
+    "zh_cn": "一场持续三天的暴风雪把山村埋到了屋顶。煤炭和皮大衣极度紧缺，而雪成了唯一没人需要买的东西。",
+    "de_de": "Ein dreitägiger Schneesturm hat die Bergdörfer bis zu den Dächern begraben. Kohle und Ledermäntel sind verzweifelt gefragt, während Schnee das Einzige ist, was niemand kaufen muss."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "#minecraft:coals",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:leather",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:campfire",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:snow_block",
+      "weightFactor": -0.4
+    },
+    {
+      "item": "minecraft:powder_snow_bucket",
+      "weightFactor": -0.3
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "desert_caravan_arrives",
+  "picture": "desert_caravan_arrives.png",
+  "headline": {
+    "en_us": "Great desert caravan reaches the city gates",
+    "zh_cn": "大型沙漠商队抵达城门",
+    "de_de": "Große Wüstenkarawane erreicht die Stadttore"
+  },
+  "text": {
+    "en_us": "Forty camels loaded with sand, sandstone and red sand from the badlands have arrived at the city gates. The glassworks rejoice, while local sand diggers watch their prices melt in the sun.",
+    "zh_cn": "四十头满载沙子、砂岩和恶地红沙的骆驼抵达了城门。玻璃厂欢欣鼓舞，本地挖沙工却眼看着自己的价格在烈日下融化。",
+    "de_de": "Vierzig Kamele, beladen mit Sand, Sandstein und rotem Sand aus den Tafelbergen, sind an den Stadttoren angekommen. Die Glashütten jubeln, während die einheimischen Sandgräber ihre Preise in der Sonne schmelzen sehen."
+  },
+  "category": "economy",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 600,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:sand",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:red_sand",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:sandstone",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:cactus",
+      "weightFactor": 0.4
+    }
+  ]
+}

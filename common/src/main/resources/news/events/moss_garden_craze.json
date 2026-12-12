@@ -1,0 +1,44 @@
+{
+  "id": "moss_garden_craze",
+  "picture": "moss_garden_craze.png",
+  "headline": {
+    "en_us": "Lush cave gardens are the latest fashion",
+    "zh_cn": "繁茂洞穴花园成为最新时尚",
+    "de_de": "Üppige Höhlengärten sind die neueste Mode"
+  },
+  "text": {
+    "en_us": "Wealthy households are turning their cellars into lush cave gardens with moss carpets, azaleas and hanging spore blossoms. Gardeners are digging out every lush cave they can find.",
+    "zh_cn": "富裕人家正把地窖改造成繁茂洞穴花园，铺上苔藓地毯，种上杜鹃花，挂起孢子花。园丁们正把能找到的每个繁茂洞穴都挖个遍。",
+    "de_de": "Wohlhabende Haushalte verwandeln ihre Keller in üppige Höhlengärten mit Moosteppichen, Azaleen und hängenden Sporenblüten. Gärtner graben jede üppige Höhle aus, die sie finden können."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.26,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:moss_block",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:azalea",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:flowering_azalea",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:spore_blossom",
+      "weightFactor": 0.6
+    }
+  ]
+}

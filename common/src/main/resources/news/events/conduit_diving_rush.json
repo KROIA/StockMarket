@@ -1,0 +1,44 @@
+{
+  "id": "conduit_diving_rush",
+  "picture": "conduit_diving_rush.png",
+  "headline": {
+    "en_us": "Pearl divers chase the conduit fever",
+    "zh_cn": "采珠潜水员追逐潮涌核心热",
+    "de_de": "Perlentaucher jagen dem Aquisitor-Fieber nach"
+  },
+  "text": {
+    "en_us": "Harbor towns have discovered that a single conduit lets their divers work the seabed all day. Hearts of the sea and nautilus shells are the most wanted goods on the coast, and divers are naming their own price.",
+    "zh_cn": "港口城镇发现，一座潮涌核心就能让潜水员整天在海底作业。海洋之心和鹦鹉螺壳成了沿海最抢手的货物，潜水员可以随意开价。",
+    "de_de": "Die Hafenstädte haben entdeckt, dass ein einziger Aquisitor ihre Taucher den ganzen Tag am Meeresgrund arbeiten lässt. Herzen des Meeres und Nautilusschalen sind die begehrtesten Waren der Küste, und die Taucher nennen ihren eigenen Preis."
+  },
+  "category": "commodities",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:heart_of_the_sea",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:nautilus_shell",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:conduit",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:prismarine_shard",
+      "weightFactor": 0.3
+    }
+  ]
+}
