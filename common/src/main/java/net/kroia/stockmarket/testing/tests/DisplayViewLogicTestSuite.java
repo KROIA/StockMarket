@@ -178,8 +178,6 @@ public class DisplayViewLogicTestSuite extends TestSuite {
     private TestResult marketRules() throws Exception {
         StubHost host = new StubHost();
         DisplayViewLogic logic = new DisplayViewLogic(host);
-        if (!isError(await(logic.setPair("minecraft:stone")), "no market set"))
-            return fail("pair without a market not refused");
         if (!isError(await(logic.setMarket("money")), "no market for money"))
             return fail("money accepted as a market");
         if (!isError(await(logic.setMarket("minecraft:no_such_item_447")), "unknown item minecraft:no_such_item_447"))
@@ -190,7 +188,22 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         Object[] r = await(logic.setMarket((double) a.getShort()));
         if (r.length != 1 || host.market == null || host.market.getShort() != a.getShort())
             return fail("setMarket did not reach the display: " + java.util.Arrays.toString(r) + " market=" + host.market + " pair=" + host.pair);
-        r = await(logic.setPair((double) b.getShort()));
+        // SM-488: setPair(item, pairItem) sets both on a fresh display in one call
+        StubHost fresh = new StubHost();
+        DisplayViewLogic freshLogic = new DisplayViewLogic(fresh);
+        r = await(freshLogic.setPair((double) a.getShort(), (double) b.getShort()));
+        if (r.length != 1 || fresh.market == null || fresh.market.getShort() != a.getShort() || fresh.pair == null || fresh.pair.getShort() != b.getShort())
+            return fail("setPair did not set both: " + java.util.Arrays.toString(r) + " market=" + fresh.market + " pair=" + fresh.pair);
+        // refused calls change nothing (unknown item, money, same item twice)
+        StubHost untouched = new StubHost();
+        DisplayViewLogic untouchedLogic = new DisplayViewLogic(untouched);
+        if (!isError(await(untouchedLogic.setPair((double) a.getShort(), "minecraft:no_such_item_488")), "unknown item minecraft:no_such_item_488")
+                || !isError(await(untouchedLogic.setPair((double) a.getShort(), "money")), "no market for money")
+                || !isError(await(untouchedLogic.setPair((double) a.getShort(), (double) a.getShort())), "pair item must differ from the market item"))
+            return fail("setPair refusals wrong");
+        if (untouched.market != null || untouched.pair != null)
+            return fail("a refused setPair changed the display: market=" + untouched.market + " pair=" + untouched.pair);
+        r = await(logic.setPair((double) a.getShort(), (double) b.getShort()));
         if (r.length != 1 || host.pair == null || host.pair.getShort() != b.getShort())
             return fail("setPair did not reach the display: " + java.util.Arrays.toString(r) + " market=" + host.market + " pair=" + host.pair);
         r = await(logic.setMarket((double) b.getShort()));
