@@ -21,7 +21,8 @@ import net.kroia.stockmarket.screen.investment.InvestmentPortfolioView;
 import net.kroia.stockmarket.screen.investment.InvestmentSettingsScreen;
 import net.kroia.stockmarket.screen.investment.InvestmentSwitchOffDialog;
 import net.kroia.stockmarket.screen.investment.InvestmentPositionPanel;
-import net.kroia.stockmarket.screen.investment.InvestmentTradeScreen;
+import net.kroia.stockmarket.screen.TradeScreen;
+import net.kroia.stockmarket.screen.investment.InvestmentTab;
 import net.kroia.stockmarket.screen.investment.InvestmentTradeView;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
@@ -37,7 +38,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * SM-440: drives the investment trade view ({@link InvestmentTradeScreen}) on the game client with TestKit's
+ * SM-440: drives the investment trade view ({@link InvestmentTab}) on the game client with TestKit's
  * {@link Gui}. A {@link net.kroia.testkit.TestSuite.Side#CLIENT} suite, registered on the client only (DevBootstrap).
  * <p>
  * Needs the integrated server (sp): it creates a fixture market with book depth and funds the player's personal
@@ -127,9 +128,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("fixture market " + id + " never reached the client");
             }
-            Gui.onClient(() -> InvestmentTradeScreen.openScreen(id, -1));
-            InvestmentTradeScreen screen = Gui.waitForScreen(InvestmentTradeScreen.class, OPEN_TICKS);
-            if (screen == null) return fail("investment trade screen did not open");
+            InvestmentTab screen = openInvestmentsTab(id, false);
+            if (screen == null) return fail("investments tab did not open");
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty())
                 return skip("needs the ModUtilities GuiLocator");
             InvestmentTradeView view = screen.getView();
@@ -187,7 +187,27 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     // ── SM-440 review findings: the trade view's order panel ─────────────────
 
     /** What a trade-view test gets: the server, its setup and the open view. */
-    private record TCtx(MinecraftServer server, Setup setup, InvestmentTradeScreen screen, InvestmentTradeView view) {}
+    /**
+     * SM-486: opens the trade screen on a market, waits for the Investments root tab (the client probes the feature
+     * flag) and selects it.
+     *
+     * @param id        the market to show
+     * @param portfolio true to switch the tab to the Portfolio view
+     * @return the tab content, or null if the screen or the tab never appeared
+     */
+    private static InvestmentTab openInvestmentsTab(ItemID id, boolean portfolio) {
+        Gui.onClient(() -> TradeScreen.openScreen(id));
+        TradeScreen trade = Gui.waitForScreen(TradeScreen.class, OPEN_TICKS);
+        if (trade == null) return null;
+        if (!Gui.waitUntil(trade::isInvestmentsTabShown, OPEN_TICKS)) return null;
+        Gui.onClient(trade::selectInvestmentsTab);
+        InvestmentTab tab = trade.getInvestmentTab();
+        if (!Gui.waitUntil(tab::isActive, OPEN_TICKS)) return null;
+        if (portfolio) Gui.onClient(() -> tab.showPortfolio(true));
+        return tab;
+    }
+
+    private record TCtx(MinecraftServer server, Setup setup, InvestmentTab screen, InvestmentTradeView view) {}
 
     @FunctionalInterface
     private interface TradeTest {
@@ -224,9 +244,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("fixture market " + id + " never reached the client");
             }
-            Gui.onClient(() -> InvestmentTradeScreen.openScreen(id, -1));
-            InvestmentTradeScreen screen = Gui.waitForScreen(InvestmentTradeScreen.class, OPEN_TICKS);
-            if (screen == null) return fail("investment trade screen did not open");
+            InvestmentTab screen = openInvestmentsTab(id, false);
+            if (screen == null) return fail("investments tab did not open");
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty())
                 return skip("needs the ModUtilities GuiLocator");
             InvestmentTradeView view = screen.getView();
@@ -365,7 +384,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     // ── SM-441: portfolio view ───────────────────────────────────────────────
 
     /** What a portfolio test gets: the server, its setup and the open screen. */
-    private record Ctx(MinecraftServer server, Setup setup, InvestmentTradeScreen screen, InvestmentPortfolioView view) {}
+    private record Ctx(MinecraftServer server, Setup setup, InvestmentTab screen, InvestmentPortfolioView view) {}
 
     @FunctionalInterface
     private interface PortfolioTest {
@@ -402,12 +421,11 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("fixture market " + id + " never reached the client");
             }
-            Gui.onClient(() -> net.kroia.modutilities.gui.client.ClientCompat.setScreen(new InvestmentTradeScreen(id, -1, true)));
-            InvestmentTradeScreen screen = Gui.waitForScreen(InvestmentTradeScreen.class, OPEN_TICKS);
-            if (screen == null) return fail("investment screen did not open");
+            InvestmentTab screen = openInvestmentsTab(id, true);
+            if (screen == null) return fail("investments tab did not open");
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty())
                 return skip("needs the ModUtilities GuiLocator");
-            if (!screen.isPortfolioShown()) return fail("the screen did not start on the portfolio");
+            if (!screen.isPortfolioShown()) return fail("the tab did not open on the portfolio");
             InvestmentTradeView trade = screen.getView();
             if (!Gui.waitUntil(() -> trade.getSnapshot() != null && trade.getAccountNr() == setup.account, OPEN_TICKS))
                 return fail("no snapshot of account " + setup.account + " (shown " + trade.getAccountNr() + ")");

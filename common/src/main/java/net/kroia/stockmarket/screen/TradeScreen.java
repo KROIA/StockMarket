@@ -16,6 +16,7 @@ import net.kroia.modutilities.networking.client_server.streaming.StreamSystem;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.api.integration.StockMarketClientIntegration;
 import net.kroia.stockmarket.client.company.ShareVisualHelpers;
+import net.kroia.stockmarket.screen.investment.InvestmentTab;
 import net.kroia.stockmarket.screen.uiElements.FavoritesBar;
 import net.kroia.stockmarket.screen.uiElements.OrderHistoryPanel;
 import net.kroia.stockmarket.screen.uiElements.PairSelectorWidget;
@@ -221,12 +222,12 @@ public class TradeScreen extends StockMarketGuiScreen {
 
     /**
      * SM-439: root tabs of the screen. Tab 0 "Trading" holds all the trade widgets ({@link #tradingTab}); tab 1
-     * "Investments" (placeholder until SM-486) exists only while the investment feature is on. The TabElement
+     * "Investments" ({@link InvestmentTab}, SM-486) exists only while the investment feature is on. The TabElement
      * keeps only the selected tab attached, so the Trading tab's streams are paused by {@link #tradingActive}.
      */
     private final TabElement rootTabs = new TabElement();
     private final Frame tradingTab = new Frame();
-    private final Frame investmentsTab = new Frame();
+    private final InvestmentTab investmentsTab = new InvestmentTab();
     private boolean investmentsTabShown = false;
     private int lastRootTab = 0;
     private long lastInvestmentCheckMs = 0;
@@ -576,6 +577,15 @@ public class TradeScreen extends StockMarketGuiScreen {
         );
     }
 
+    /** @return the content of the Investments root tab (SM-486; GUI tests) */
+    public InvestmentTab getInvestmentTab() { return investmentsTab; }
+
+    /** @return true while the Investments root tab exists (SM-486; GUI tests) */
+    public boolean isInvestmentsTabShown() { return investmentsTabShown; }
+
+    /** SM-486: selects the Investments root tab if it exists (GUI tests; call on the client thread). */
+    public void selectInvestmentsTab() { if (investmentsTabShown) rootTabs.selectTab(1); }
+
     public static void openScreen()
     {
         openScreen(null);
@@ -696,6 +706,9 @@ public class TradeScreen extends StockMarketGuiScreen {
         if (selected == lastRootTab) return;
         lastRootTab = selected;
         setTradingActive(selected == 0);
+        // SM-486: the Investments tab streams only while it is the selected root tab
+        if (selected == 1) investmentsTab.activate(currentMarketID, selectedBankAccountNr);
+        else investmentsTab.deactivate();
     }
 
     /**
@@ -1190,6 +1203,7 @@ public class TradeScreen extends StockMarketGuiScreen {
      */
     @Override
     public void onMarketRemoved(ItemID marketID) {
+        investmentsTab.onMarketsChanged(); // SM-486
         handleMarketRemoved(marketID);
     }
 
@@ -1202,6 +1216,7 @@ public class TradeScreen extends StockMarketGuiScreen {
      */
     @Override
     public void onMarketsChanged(MarketChangedPacket.Kind kind, @Nullable ItemID marketID) {
+        investmentsTab.onMarketsChanged(); // SM-486
         if (kind == MarketChangedPacket.Kind.ADDED)
             refreshMarketLists();
     }
@@ -1294,6 +1309,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     @Override
     public void onClose()
     {
+        investmentsTab.deactivate(); // SM-486
         // Unsubscribe from active orders stream
         if (activeOrdersStreamID != null) {
             StreamSystem.stopStream(activeOrdersStreamID);
@@ -1321,6 +1337,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         // SM-439: the trade widgets live in tradingTab, below the root tab row
         rootTabs.setBounds(0, 0, getWidth(), getHeight());
         tradingTab.setBounds(0, ROOT_TAB_TITLE_HEIGHT, getWidth(), getHeight() - ROOT_TAB_TITLE_HEIGHT);
+        investmentsTab.setBounds(0, ROOT_TAB_TITLE_HEIGHT, getWidth(), getHeight() - ROOT_TAB_TITLE_HEIGHT); // SM-486
         int width = getWidth() - padding * 2;
         int height = getHeight() - ROOT_TAB_TITLE_HEIGHT - padding * 2;
 
