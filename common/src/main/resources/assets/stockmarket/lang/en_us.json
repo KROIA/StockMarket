@@ -126,6 +126,8 @@
   "gui.stockmarket.trade_screen.mode_money": "Item / Money",
   "gui.stockmarket.trade_screen.mode_pair": "Item / Item",
   "gui.stockmarket.trade_screen.news": "News",
+  "gui.stockmarket.trade_screen.root_tab_trading": "Trading",
+  "gui.stockmarket.trade_screen.root_tab_investments": "Investments",
   "gui.stockmarket.trade_screen.news.tooltip": "Open the newspaper with the latest market news.",
   "gui.stockmarket.trade_screen.select_account.tooltip": "Select the bank account used for trading (only accounts you can deposit to and withdraw from).",
   "gui.stockmarket.inter_market_trading_panel.market_exchange_tab_title": "Exchange",

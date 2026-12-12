@@ -227,6 +227,8 @@
   "gui.stockmarket.trade_screen.mode_money": "物品 / 货币",
   "gui.stockmarket.trade_screen.mode_pair": "物品 / 物品",
   "gui.stockmarket.trade_screen.news": "新闻",
+  "gui.stockmarket.trade_screen.root_tab_trading": "交易",
+  "gui.stockmarket.trade_screen.root_tab_investments": "投资",
   "gui.stockmarket.trade_screen.news.tooltip": "打开报纸查看最新市场新闻。",
   "gui.stockmarket.trade_screen.select_account.tooltip": "选择用于交易的银行账户（仅限你可以存入和取出的账户）。",
   "gui.stockmarket.inter_market_trading_panel.market_exchange_tab_title": "兑换",

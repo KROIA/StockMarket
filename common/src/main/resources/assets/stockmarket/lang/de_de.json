@@ -126,6 +126,8 @@
   "gui.stockmarket.trade_screen.mode_money": "Item / Geld",
   "gui.stockmarket.trade_screen.mode_pair": "Item / Item",
   "gui.stockmarket.trade_screen.news": "News",
+  "gui.stockmarket.trade_screen.root_tab_trading": "Handel",
+  "gui.stockmarket.trade_screen.root_tab_investments": "Investitionen",
   "gui.stockmarket.trade_screen.news.tooltip": "Öffnet die Zeitung mit den neuesten Marktnachrichten.",
   "gui.stockmarket.trade_screen.select_account.tooltip": "Wähle das Bankkonto für den Handel (nur Konten, auf die du ein- und auszahlen darfst).",
   "gui.stockmarket.inter_market_trading_panel.market_exchange_tab_title": "Tausch",
