@@ -58,6 +58,8 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         addTest("list_open_follows_trading_state", () -> guard(this::listOpen));
         addTest("list_rows_and_item_by_number", () -> guard(this::rowsAndNumbers));
         addTest("orders_and_cancel", () -> guard(this::ordersAndCancel));
+        addTest("book_volume_price_and_range", () -> guard(this::bookVolume));
+        addTest("volume_rounds_to_candles", () -> guard(this::tradedVolume));
         addTest("new_block_exposes_nothing", () -> guard(this::exposesNothing));
         addTest("rights_gate_each_call", () -> guard(this::rightsGate));
         addTest("max_order_size_refuses_larger_order", () -> guard(this::maxOrderSize));
@@ -308,6 +310,54 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
 
     private static boolean isRefusal(Object[] r, String text) {
         return isError(r, text);
+    }
+
+    /** bookVolume(): one price, a range, both sides added as positive numbers, swapped ends, an unknown item. */
+    private TestResult bookVolume() throws Exception {
+        UUID buyer = fixture.createUser("bookbuy");
+        IServerBankAccount buyAccount = tradingAccount(buyer, "bookbuy");
+        UUID seller = fixture.createUser("booksell");
+        IServerBankAccount sellAccount = fixture.createBankAccount("booksell");
+        sellAccount.addUser(new User(seller, "MiOwner"), BankPermission.getAllPermissions());
+        sellAccount.createBank(itemID, 100);
+        sellAccount.createBank(moneyID, 10000000);
+        CreateOrderRequest.OutputData bid = backend.NETWORKING.CREATE_ORDER_REQUEST.placeOrder(
+                new CreateOrderRequest.InputData(itemID, buyAccount.getAccountNumber(), Order.Type.LIMIT, 2.0, 90.0), buyer, "").get(10, TimeUnit.SECONDS);
+        CreateOrderRequest.OutputData ask = backend.NETWORKING.CREATE_ORDER_REQUEST.placeOrder(
+                new CreateOrderRequest.InputData(itemID, sellAccount.getAccountNumber(), Order.Type.LIMIT, -3.0, 110.0), seller, "").get(10, TimeUnit.SECONDS);
+        if (bid.status != CreateOrderRequest.Status.CREATED || ask.status != CreateOrderRequest.Status.CREATED)
+            return fail("setup orders refused: " + bid.status + ", " + ask.status);
+        market.update();
+        MarketInterfaceLogic logic = logicOf(buyer);
+        double[][] cases = {{90, 90, 2}, {110, 110, 3}, {80, 120, 5}, {120, 80, 5}, {95, 105, 0}, {90, 110, 5}};
+        for (double[] c : cases) {
+            Object[] r = c[0] == c[1] ? await(logic.bookVolume(itemID.getShort(), c[0], null)) : await(logic.bookVolume(itemID.getShort(), c[0], c[1]));
+            if (r.length != 1 || !(r[0] instanceof Double v) || Math.abs(v - c[2]) > 1e-3)
+                return fail("bookVolume " + c[0] + ".." + c[1] + " expected " + c[2] + ", got " + java.util.Arrays.deepToString(r));
+        }
+        if (!isError(await(logic.bookVolume(30000, 90, null)), "unknown item 30000"))
+            return fail("unknown item not refused");
+        if (!isError(await(logic.bookVolume(itemID.getShort(), -1, null)), "invalid price"))
+            return fail("negative price not refused");
+        return pass("book volume at a price and over a range, both sides positive, ends in either order");
+    }
+
+    /** volume(): the range widens to whole candles (start down, end up), swapped times give the same range, an unknown item is refused. */
+    private TestResult tradedVolume() throws Exception {
+        MarketInterfaceLogic logic = logicOf(fixture.createUser("vol"));
+        long candle = backend.SERVER_SETTINGS.MARKET.CANDLE_TIME.get();
+        long now = System.currentTimeMillis();
+        Object[] r = await(logic.volume(itemID.getShort(), (double) now - 1, (double) now));
+        if (r.length != 3 || !(r[0] instanceof Double v) || v < 0 || !(r[1] instanceof Double from) || !(r[2] instanceof Double to))
+            return fail("volume answered " + java.util.Arrays.deepToString(r));
+        if (from % candle != 0 || to - from != candle || from > now - 1 || to < now)
+            return fail("range is not whole candles: " + from + ".." + to + " for candle " + candle);
+        Object[] wide = await(logic.volume(itemID.getShort(), (double) now, (double) now - 3 * candle));
+        if (wide.length != 3 || (Double) wide[2] - (Double) wide[1] != 4 * candle)
+            return fail("swapped range answered " + java.util.Arrays.deepToString(wide));
+        if (!isError(await(logic.volume(30000, 0, 1)), "unknown item 30000"))
+            return fail("unknown item not refused");
+        return pass("volume widens to whole candles and returns volume, from, to");
     }
 
     /** A new block's settings expose no account: accounts() is empty, every account call is refused as not exposed. */

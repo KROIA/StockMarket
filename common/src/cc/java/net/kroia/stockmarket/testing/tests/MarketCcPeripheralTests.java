@@ -202,7 +202,7 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (mi == null) return skip(NO_SPOT);
             if (!"market_interface".equals(mi.getType())) return fail("type " + mi.getType());
             List<String> methods = CcPeripherals.methods(mi);
-            for (String m : List.of("accounts", "list", "price", "buy", "sell", "limit", "orders", "cancel"))
+            for (String m : List.of("accounts", "list", "price", "bookVolume", "volume", "buy", "sell", "limit", "orders", "cancel"))
                 if (!methods.contains(m)) return fail("market_interface lacks " + m + ": " + methods);
             return pass("market_interface with " + methods.size() + " methods");
         });
@@ -227,7 +227,13 @@ public class MarketCcPeripheralTests extends TestSuite {
             Object[] byName = lua(mi, "price", itemID.getName()); // the synthetic test item's name may resolve to a plain item with no market
             if (byNumber.length != 1 || !(byNumber[0] instanceof Number p) || Math.abs(p.doubleValue() - 100.0) > 1e-6) return fail("price by number " + Arrays.toString(byNumber));
             if (byName.length == 1 && !byNumber[0].equals(byName[0])) return fail("price by name differs from price by number");
-            return pass("accounts, list rows and price (by name and by ItemID number) through the peripheral");
+            Object[] book = lua(mi, "bookVolume", num(), 90.0); // an empty book, one price
+            if (book.length != 1 || !(book[0] instanceof Number b) || b.doubleValue() != 0) return fail("bookVolume answered " + Arrays.toString(book));
+            Object[] range = lua(mi, "bookVolume", num(), 80.0, 120.0);
+            if (range.length != 1 || !(range[0] instanceof Number)) return fail("bookVolume range answered " + Arrays.toString(range));
+            Object[] traded = lua(mi, "volume", num(), 0.0, 1.0);
+            if (traded.length != 3 || !(traded[0] instanceof Number) || !(traded[1] instanceof Number) || !(traded[2] instanceof Number)) return fail("volume answered " + Arrays.toString(traded));
+            return pass("accounts, list rows, price, bookVolume and volume through the peripheral");
         });
     }
 
