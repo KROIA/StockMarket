@@ -59,10 +59,10 @@ public final class MarketDisplayPeripheral extends DrawingPeripheral {
         return LuaAwait.await(computer, logic().setMarket(LuaArgs.item(args, 0)));
     }
 
-    /** setPair(item): the "I have" item of an item/item chart. */
+    /** SM-488: setPair(item, pairItem): sets the market ("I want") and the "I have" item of an item/item chart in one call. */
     @LuaFunction(mainThread = true)
     public final MethodResult setPair(IComputerAccess computer, IArguments args) throws LuaException {
-        return LuaAwait.await(computer, logic().setPair(LuaArgs.item(args, 0)));
+        return LuaAwait.await(computer, logic().setPair(LuaArgs.item(args, 0), LuaArgs.item(args, 1)));
     }
 
     /** clearPair(): back to the item/money chart. */
