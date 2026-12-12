@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -75,6 +76,7 @@ public class MarketCcPeripheralTests extends TestSuite {
         addTest("display_market_pair_autoscale_view", this::displayView);
         addTest("display_refusals_and_setting_off", this::displayRefusals);
         addTest("display_drawing_render", this::displayDrawing);
+        addTest("display_line_series_one_call", this::displayLineSeries);
     }
 
     @Override
@@ -326,7 +328,7 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (!"market_display".equals(md.getType())) return fail("type " + md.getType());
             List<String> methods = CcPeripherals.methods(md);
             for (String m : List.of("getMarket", "setMarket", "setPair", "clearPair", "setAutoScale", "setView", "getView",
-                    "getId", "getCanvasSize", "drawLine", "drawRect", "drawPoint", "drawText", "render"))
+                    "getId", "getCanvasSize", "drawLine", "drawLineSeries", "drawRect", "drawPoint", "drawText", "render"))
                 if (!methods.contains(m)) return fail("market_display lacks " + m + ": " + methods);
             return pass("market_display with " + methods.size() + " methods");
         });
@@ -402,6 +404,32 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (be.drawing().shown().calls().size() != 4) return fail("shown " + be.drawing().shown().calls().size() + " calls, expected 4");
             if (!raises(md, "drawLine", 1.0)) return fail("drawLine with missing arguments must be a Lua error");
             return pass("4 draw calls collected, render() shows them; bad arguments are Lua errors");
+        });
+    }
+
+    /** A Lua list as CC hands it over: 1-based Double keys. */
+    private static Map<Object, Object> luaList(Object... items) {
+        Map<Object, Object> m = new HashMap<>();
+        for (int i = 0; i < items.length; i++) m.put((double) (i + 1), items[i]);
+        return m;
+    }
+
+    private TestResult displayLineSeries() {
+        return guard(() -> {
+            IPeripheral md = placeDisplay();
+            if (md == null) return skip(NO_SPOT);
+            StockMarketDisplayBlockEntity be = (StockMarketDisplayBlockEntity) md.getTarget();
+            int before = be.drawing().pendingCount();
+            // {time ms, price} points, the third one is a gap
+            Object[] r = lua(md, "drawLineSeries", luaList(luaList(1.7e12, 10.0), luaList(1.7e12 + 60000, 12.0), null,
+                    luaList(1.7e12 + 180000, 11.0), luaList(1.7e12 + 240000, 13.5)), (double) 0xFFAA00, "chart");
+            if (r.length != 1 || !Boolean.TRUE.equals(r[0])) return fail("drawLineSeries answered " + Arrays.deepToString(r));
+            if (be.drawing().pendingCount() != before + 1) return fail("a series must be one draw call, pending " + before + " -> " + be.drawing().pendingCount());
+            Map<Object, Object> many = new HashMap<>();
+            for (int i = 1; i <= 100_000; i++) many.put((double) i, luaList((double) i, 1.0));
+            if (!isErrorStarting(lua(md, "drawLineSeries", many, (double) 0xFFAA00, "chart"), "too many points")) return fail("an oversized series not refused");
+            if (be.drawing().pendingCount() != before + 1) return fail("a refused series must add no draw call");
+            return pass("drawLineSeries with a gap is one draw call; too many points answers nil, \"too many points\"");
         });
     }
 }
