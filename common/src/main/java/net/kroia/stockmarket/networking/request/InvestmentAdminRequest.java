@@ -124,6 +124,19 @@ public class InvestmentAdminRequest extends StockMarketGenericRequest<Investment
     @Override
     public CompletableFuture<OutputData> handleOnMasterServer(InputData in, String slaveID, @Nullable UUID playerSender)
     {
+        if (in.accountNr < 0 && !in.save)
+        {
+            // SM-486: the feature query (does the Investments tab show?) is read-only and needed by every player; only
+            // the status tells admins apart. BankSystem's Investments button stays admin-only because it checks
+            // isInvestmentEnabled && isInvestmentAdmin (StockMarketClientBridge). No WARN: every client probes.
+            InvestmentManager m = BACKEND_INSTANCES.INVESTMENT_MANAGER;
+            if (!NetworkGate.isManagementReadAllowed(slaveID, "InvestmentAdminRequest#GET"))
+                return CompletableFuture.completedFuture(OutputData.of(Status.NO_PERMISSION));
+            if (m == null || !getServerBankManager().isMaster())
+                return CompletableFuture.completedFuture(OutputData.of(Status.NOT_MASTER));
+            return CompletableFuture.completedFuture(new OutputData(mayAdminister(playerSender) ? Status.OK : Status.NO_PERMISSION,
+                    m.isEnabled(), null, List.of(), null, null));
+        }
         if (!mayAdminister(playerSender))
         {
             warn("Rejected investment admin request from " + getPlayerName(playerSender) + ": no permission");

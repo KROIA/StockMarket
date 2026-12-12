@@ -49,7 +49,7 @@ public final class StockMarketClientIntegration {
     private static volatile boolean investmentEnabled, investmentAdmin;
     private static long lastProbeMs;
 
-    /** Asks the master (at most every 5 s) whether the player may use the admin tools and the feature is on. */
+    /** Asks the master (at most every 5 s) whether the feature is on (every player, SM-486) and whether the player is an admin. */
     private static void probeInvestmentAdmin() {
         StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
         long now = System.currentTimeMillis();
@@ -63,7 +63,8 @@ public final class StockMarketClientIntegration {
     }
 
     /**
-     * SM-433: whether the investment feature is on, for BankSystem's "Investments" button. The value comes from the
+     * SM-433: whether the investment feature is on, for BankSystem's "Investments" button and the trade screen's
+     * Investments tab (SM-486, valid for every player, not only admins). The value comes from the
      * master with the last probe (SM-443); the first call after joining answers false and starts the probe, so the
      * button shows from the next screen on.
      *

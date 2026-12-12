@@ -47,7 +47,7 @@ import java.util.UUID;
  */
 public class InvestmentScreenGuiTestSuite extends TestSuite {
 
-    private static final int OPEN_TICKS = 100, DATA_TICKS = 40;
+    private static final int OPEN_TICKS = 100, DATA_TICKS = 40, TAB_SHOWN_TICKS = 200; // the client probes the feature flag at most every 5 s
     private static final long WAIT_MS = 10_000;
     /** Raw market price of the fixture market. */
     private static final long PRICE = 10_000;
@@ -199,7 +199,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         Gui.onClient(() -> TradeScreen.openScreen(id));
         TradeScreen trade = Gui.waitForScreen(TradeScreen.class, OPEN_TICKS);
         if (trade == null) return null;
-        if (!Gui.waitUntil(trade::isInvestmentsTabShown, OPEN_TICKS)) return null;
+        if (!Gui.waitUntil(trade::isInvestmentsTabShown, TAB_SHOWN_TICKS)) return null;
         Gui.onClient(trade::selectInvestmentsTab);
         InvestmentTab tab = trade.getInvestmentTab();
         if (!Gui.waitUntil(tab::isActive, OPEN_TICKS)) return null;
