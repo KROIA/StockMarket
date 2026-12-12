@@ -59,13 +59,17 @@ public final class DisplayViewLogic {
         return run(() -> withMarket(item, id -> host.applyMarket(id, host.pair())));
     }
 
-    /** setPair(item): makes the chart an item/item cross rate ("I have" = item). A display without a market answers an error. */
-    public CompletableFuture<Object[]> setPair(Object item) {
+    /**
+     * SM-488: setPair(item, pairItem) sets the market ("I want" = item) and the pair item ("I have" = pairItem) in one call, an
+     * item/item chart. Both need a market, and they must differ (the Configure Display window clears the pair when it
+     * equals the market). Like setMarket this drops the stored view (host.applyMarket), once for both items.
+     */
+    public CompletableFuture<Object[]> setPair(Object item, Object pairItem) {
         return run(() -> {
-            ItemID market = host.market();
-            if (market == null)
-                throw new LuaFailure("no market set");
-            return withMarket(item, id -> host.applyMarket(market, id));
+            ItemID market = marketItem(item), pair = marketItem(pairItem);
+            if (market.getShort() == pair.getShort())
+                throw new LuaFailure("pair item must differ from the market item");
+            return withMarkets(java.util.List.of(market, pair), () -> host.applyMarket(market, pair));
         });
     }
 
@@ -148,13 +152,25 @@ public final class DisplayViewLogic {
 
     /** Resolves the item (exact, no money), checks the market exists on this server's view, then applies. */
     private CompletableFuture<Object> withMarket(Object item, java.util.function.Consumer<ItemID> apply) {
+        ItemID id = marketItem(item);
+        return withMarkets(java.util.List.of(id), () -> apply.accept(id));
+    }
+
+    /** SM-488: the item exact, money refused. */
+    private static ItemID marketItem(Object item) {
         ItemID id = LuaItems.exact(item);
         if (MoneyItem.isMoney(id))
             throw new LuaFailure("no market for " + LuaItems.MONEY);
+        return id;
+    }
+
+    /** SM-488: one market-ID fetch checks every item has a market, then applies once. */
+    private CompletableFuture<Object> withMarkets(java.util.List<ItemID> items, Runnable apply) {
         return StockMarketModBackend.getServerInstances().MARKET_MANAGER.getAsync().getAvailableMarketIDsAsync().thenApply(ids -> {
-            if (ids.stream().noneMatch(m -> m.getShort() == id.getShort()))
-                throw new LuaFailure("no market for " + LuaItems.name(id));
-            apply.accept(id);
+            for (ItemID id : items)
+                if (ids.stream().noneMatch(m -> m.getShort() == id.getShort()))
+                    throw new LuaFailure("no market for " + LuaItems.name(id));
+            apply.run();
             return true;
         });
     }
