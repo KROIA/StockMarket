@@ -37,8 +37,11 @@ public class StockMarketItems {
 
     /** Names of the index icon symbols (textures/item/index_symbols/&lt;name&gt;.png), in the order of the icon editor grid. */
     public static final java.util.List<String> INDEX_SYMBOLS = java.util.List.of(
-            "arrow_up", "arrow_down", "chart_line", "bars", "star", "circle", "square", "diamond",
-            "cross", "plus", "coin", "gem", "leaf", "wheat", "pickaxe", "flame");
+            "arrow_up", "arrow_down", "arrow_left", "arrow_right", "chart_line", "bars", "star", "circle", "square", "diamond",
+            "cross", "plus", "coin", "gem", "leaf", "wheat", "pickaxe", "flame",
+            // SM-474: appended, never reorder (looks store the symbol id, the order is only the grid order)
+            "ingot", "apple", "log", "dust", "bone", "potion", "sword", "fish", "skull", "eye",
+            "brick", "bag", "crown", "shield", "bell", "house", "chest", "anchor", "book", "key");
 
     /** SM-465: registers the index item as a layered base (empty white card) and the symbols its layers can use. */
     private static void registerIndexLook() {
