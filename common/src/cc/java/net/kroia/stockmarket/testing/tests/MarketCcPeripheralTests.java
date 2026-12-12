@@ -361,7 +361,9 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (md == null) return skip(NO_SPOT);
             if (!isErrorStarting(lua(md, "setMarket", "minecraft:no_such_item_bs323"), "unknown item")) return fail("unknown item not refused");
             if (!isError(lua(md, "setMarket", "money"), "no market for money")) return fail("money not refused");
-            if (!isError(lua(md, "setPair", itemID.getName()), "no market set")) return fail("setPair without a market");
+            // SM-488: setPair takes both items
+            if (!raises(md, "setPair", (double) itemID.getShort())) return fail("setPair with one argument must be a Lua error");
+            if (!isErrorStarting(lua(md, "setPair", (double) itemID.getShort(), "minecraft:no_such_item_bs323"), "unknown item")) return fail("setPair with an unknown pair item not refused");
             if (!isError(lua(md, "setView", 1.0, 0.0, 50.0, 150.0), "candles must be at least 5")) return fail("too few candles not refused");
             if (!raises(md, "setView", 10.0)) return fail("setView with missing arguments must be a Lua error");
             var setting = StockMarketModBackend.getServerInstances().SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED;
