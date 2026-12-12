@@ -46,6 +46,58 @@ public final class StockMarketClientIntegration {
         return true;
     }
 
+    private static volatile boolean investmentEnabled, investmentAdmin;
+    private static long lastProbeMs;
+
+    /** Asks the master (at most every 5 s) whether the player may use the admin tools and the feature is on. */
+    private static void probeInvestmentAdmin() {
+        StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
+        long now = System.currentTimeMillis();
+        if (client == null || client.NETWORKING == null || now - lastProbeMs < 5000) return;
+        lastProbeMs = now;
+        client.NETWORKING.INVESTMENT_ADMIN_REQUEST.sendRequestToServer(
+                net.kroia.stockmarket.networking.request.InvestmentAdminRequest.InputData.get(-1)).thenAccept(out -> {
+            investmentAdmin = out != null && out.status() == net.kroia.stockmarket.networking.request.InvestmentAdminRequest.Status.OK;
+            investmentEnabled = out != null && out.enabled();
+        });
+    }
+
+    /**
+     * SM-433: whether the investment feature is on, for BankSystem's "Investments" button. The value comes from the
+     * master with the last probe (SM-443); the first call after joining answers false and starts the probe, so the
+     * button shows from the next screen on.
+     *
+     * @return true when the feature is on
+     */
+    public static boolean isInvestmentEnabled() {
+        probeInvestmentAdmin();
+        return investmentEnabled;
+    }
+
+    /**
+     * SM-433: whether the local player may use the investment admin tools (BankSystem admin and StockMarket admin),
+     * for BankSystem's "Investments" button. Same probe as {@link #isInvestmentEnabled()}.
+     *
+     * @return true for an admin
+     */
+    public static boolean isInvestmentAdmin() {
+        probeInvestmentAdmin();
+        return investmentAdmin;
+    }
+
+    /**
+     * SM-433 / SM-443: opens the investment admin screen of a bank account. The server checks every action.
+     *
+     * @param accountNr the bank account number
+     * @param parent    the screen to return to
+     * @return true if the screen was opened
+     */
+    public static boolean openInvestmentAdminScreen(int accountNr, net.minecraft.client.gui.screens.Screen parent) {
+        if (StockMarketModBackend.getClientInstances() == null) return false;
+        net.kroia.stockmarket.screen.investment.InvestmentAdminScreen.open(accountNr, parent);
+        return true;
+    }
+
     /**
      * Creates a live candlestick chart of {@code market} to embed in another mod's screen.
      * <ul>

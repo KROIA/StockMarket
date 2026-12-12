@@ -692,6 +692,7 @@ public class Orderbook implements ServerSaveable
         ListTag buyLimitOrdersTag = new ListTag();
         for(Order order : this.buyLimitOrders)
         {
+            if(order.isInvestmentOrder()) continue; // SM-432: the investment manager places these again
             CompoundTag buyLimitOrderTag = new CompoundTag();
             if(order.save(buyLimitOrderTag)){
                 buyLimitOrdersTag.add(buyLimitOrderTag);
@@ -707,6 +708,7 @@ public class Orderbook implements ServerSaveable
         ListTag sellLimitOrdersTag = new ListTag();
         for(Order order : this.sellLimitOrders)
         {
+            if(order.isInvestmentOrder()) continue; // SM-432: the investment manager places these again
             CompoundTag sellLimitOrderTag = new CompoundTag();
             if(order.save(sellLimitOrderTag)){
                 sellLimitOrdersTag.add(sellLimitOrderTag);

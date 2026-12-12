@@ -1,0 +1,156 @@
+package net.kroia.stockmarket.screen.investment;
+
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.gui.elements.ItemView;
+import net.kroia.modutilities.gui.elements.Label;
+import net.kroia.modutilities.gui.elements.SortableListHeader;
+import net.kroia.modutilities.gui.elements.VerticalListView;
+import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.modutilities.gui.layout.LayoutVertical;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+
+/**
+ * SM-441: the pieces every list of the investment screens is built from: a scrollable list view below a
+ * {@link SortableListHeader}, rows whose cells follow the header's column geometry, and an item cell (icon + name).
+ */
+final class InvestmentTable
+{
+    private InvestmentTable() {}
+
+    /** Row height of the lists. */
+    static final int ROW = 12;
+
+    /** @return a list view whose rows fill its width */
+    static VerticalListView listView()
+    {
+        VerticalListView l = new VerticalListView();
+        l.setLayout(new LayoutVertical(0, 0, true, false));
+        return l;
+    }
+
+    /**
+     * Places a header and its list: the header is as wide as the list without its scrollbar (MU-187 note).
+     *
+     * @param header the column header
+     * @param list   the list view below it
+     * @param x      left edge
+     * @param y      top edge of the header
+     * @param w      width of the list
+     * @param h      height of header + list
+     */
+    static void place(SortableListHeader<?> header, VerticalListView list, int x, int y, int w, int h)
+    {
+        header.setBounds(x, y, Math.max(0, w - list.getScrollbarThickness() - 1), SortableListHeader.DEFAULT_HEIGHT);
+        list.setBounds(x, header.getBottom(), w, Math.max(0, h - SortableListHeader.DEFAULT_HEIGHT));
+    }
+
+    /**
+     * Rebuilds a list in the header's sort order.
+     *
+     * @param header the header that sorts
+     * @param list   the list view
+     * @param rows   the data rows
+     * @param cells  builds the cells of a row, one per column
+     */
+    static <T> void refill(SortableListHeader<T> header, VerticalListView list, List<T> rows, Function<T, List<GuiElement>> cells)
+    {
+        header.refill(list, rows, r -> new Row<>(header, r, cells.apply(r)));
+    }
+
+    /** @return the data of the rows in the order the list shows them (GUI tests) */
+    @SuppressWarnings("unchecked")
+    static <T> List<T> shown(VerticalListView list)
+    {
+        List<T> out = new ArrayList<>();
+        for (GuiElement e : list.getChilds())
+            if (e instanceof Row<?> r) out.add((T) r.data);
+        return out;
+    }
+
+    /** An icon + name cell; the id may be an index key (SM-466: name and icon come from the index list). */
+    static GuiElement itemCell(ItemID id)
+    {
+        return new ItemCell(id, null);
+    }
+
+    /**
+     * SM-466: an icon + name cell with a hover text (the legs of an index position).
+     *
+     * @param tip gives the text, or null for none; a null result shows no tooltip
+     */
+    static GuiElement itemCell(ItemID id, java.util.function.Supplier<String> tip)
+    {
+        return new ItemCell(id, tip);
+    }
+
+    /** A value label with a colour: red for a negative number, green for a positive one when {@code colored}. */
+    static Label num(String text, long sign, boolean colored)
+    {
+        Label l = InvestmentUi.value();
+        l.setText(text);
+        if (colored && sign != 0) l.setTextColor(sign < 0 ? InvestmentUi.TEXT_WARN : InvestmentUi.TEXT_GOOD);
+        return l;
+    }
+
+    /** One list row; its cells follow the column geometry of the header. */
+    static final class Row<T> extends GuiElement
+    {
+        private final SortableListHeader<T> header;
+        private final List<GuiElement> cells;
+        /** The data shown by the row. */
+        final T data;
+
+        Row(SortableListHeader<T> header, T data, List<GuiElement> cells)
+        {
+            this.header = header;
+            this.data = data;
+            this.cells = cells;
+            setHeight(ROW);
+            for (GuiElement c : cells) addChild(c);
+        }
+
+        @Override
+        protected void render() {}
+
+        @Override
+        protected void layoutChanged()
+        {
+            for (int k = 0; k < cells.size() && k < header.getColumns().size(); k++)
+                cells.get(k).setBounds(header.getColumnX(k), 0, header.getColumnWidth(k), getHeight());
+        }
+    }
+
+    private static final class ItemCell extends GuiElement
+    {
+        private final ItemView icon = new ItemView();
+        private final Label name;
+
+        ItemCell(ItemID id, java.util.function.Supplier<String> tip)
+        {
+            icon.setItemStack(InvestmentIndices.stack(id));
+            icon.setShowTooltip(!InvestmentIndices.isIndex(id));
+            name = InvestmentUi.label(InvestmentIndices.name(id));
+            if (tip != null)
+            {
+                setHoverTooltipSupplier(tip);
+                setHoverTooltipFontScale(net.kroia.stockmarket.util.StockMarketGuiElement.hoverToolTipFontSize);
+            }
+            addChild(icon);
+            addChild(name);
+        }
+
+        @Override
+        protected void render() {}
+
+        @Override
+        protected void layoutChanged()
+        {
+            int s = Math.min(10, getHeight());
+            icon.setBounds(1, (getHeight() - s) / 2, s, s);
+            name.setBounds(s + 3, 0, Math.max(0, getWidth() - s - 3), getHeight());
+        }
+    }
+}

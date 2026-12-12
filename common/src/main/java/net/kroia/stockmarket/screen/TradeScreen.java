@@ -615,12 +615,14 @@ public class TradeScreen extends StockMarketGuiScreen {
             refreshTradingPanelBalances();
         }
 
+        if (!isPairMode) orderbookVolumeHistogram.setPair(null, null); // SM-460
         // Update cross-rate and inter-market trading panel when in pair mode
         if (isPairMode && pairHaveMarketID != null && pairWantMarketID != null) {
             // SM-368: the selector's rate is read in the same tick as the panel's, so both match
             pairSelectorWidget.updateRate();
             ClientMarket haveM = getMarket(pairHaveMarketID);
             ClientMarket wantM = getMarket(pairWantMarketID);
+            orderbookVolumeHistogram.setPair(haveM, wantM); // SM-460
             if (haveM != null && wantM != null) {
                 double havePrice = haveM.getCurrentMarketRealPrice();
                 double wantPrice = wantM.getCurrentMarketRealPrice();
@@ -1272,7 +1274,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         // Top-left: candlestick chart (orderbook histogram always visible next to it)
         int chartWidth = (width * 3) / 4 - orderbookVolumeWidth;
         candlestickChart.setBounds(padding, padding, chartWidth, (height * 2) / 3);
-        // Right of chart: orderbook volume histogram (shows have-market depth in pair mode)
+        // Right of chart: orderbook volume histogram (pair mode: estimated pair depth, SM-460)
         orderbookVolumeHistogram.setBounds(candlestickChart.getRight(), candlestickChart.getTop(), orderbookVolumeWidth, candlestickChart.getHeight());
 
         // Market selector area height (favorites bar or pair selector). Three button
@@ -1365,7 +1367,9 @@ public class TradeScreen extends StockMarketGuiScreen {
      * Toggles between Item/Money mode and Item/Item (pair) mode.
      * Shows/hides the FavoritesBar and PairSelectorWidget accordingly.
      * In pair mode the CandlestickChart switches to cross-rate mode (synthetic OHLC candles),
-     * and the orderbook histogram is hidden (no meaningful depth for synthetic pairs).
+     * and the orderbook histogram shows the depth estimated from both markets' books
+     * (SM-460, {@link OrderbookVolumeHistogram#setPair}): red = B asks paid by A bids above the rate,
+     * green = B bids against A asks below it, cumulative per rate bin.
      */
     private void setMode(boolean pairMode) {
         isPairMode = pairMode;

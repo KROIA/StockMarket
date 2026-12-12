@@ -210,6 +210,26 @@ public interface IPluginMarket {
     default void setNetPlayerItemFlow(double netPlayerItemFlow) {}
 
     /**
+     * SM-437: open interest long: the summed size of all open leveraged long positions (investments) on this
+     * market. A full liquidation of these positions would sell this many items into the book.
+     * <p>
+     * The default implementation returns 0 (no investments).
+     *
+     * @return the long open interest in real items, &gt;= 0
+     */
+    default double getOpenInterestLong() { return 0; }
+
+    /**
+     * SM-437: open interest short: the summed size of all open leveraged short positions (investments) on this
+     * market. A full liquidation of these positions would buy this many items from the book.
+     * <p>
+     * The default implementation returns 0 (no investments).
+     *
+     * @return the short open interest in real items, &gt;= 0
+     */
+    default double getOpenInterestShort() { return 0; }
+
+    /**
      * Gets the faded net player item flow (#89): the same per-fill counting as
      * {@link #getNetPlayerItemFlow()}, but it decays exponentially towards 0 with the admin
      * half-life {@code MARKET.NET_FLOW_HALF_LIFE_MINUTES}. A one-off burst of trades fades out,

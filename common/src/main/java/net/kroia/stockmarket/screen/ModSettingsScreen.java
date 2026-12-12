@@ -24,7 +24,10 @@ import net.kroia.modutilities.setting.SettingsStore;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModSettings;
 import net.kroia.stockmarket.minecraft.compat.WebMarketCategory;
+import net.kroia.stockmarket.networking.request.InvestmentSettingsRequest;
 import net.kroia.stockmarket.networking.request.ModSettingsRequest;
+import net.kroia.stockmarket.screen.investment.InvestmentSettingsScreen;
+import net.kroia.stockmarket.screen.investment.InvestmentSwitchOffDialog;
 import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsDialogScreen;
 import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
@@ -104,6 +107,11 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         public static final String APPLY_ALL_MAX_ORDER_CONFIRM_MESSAGE = PREFIX + "apply_all_max_order.confirm_message";
         /** Args: updated market count, factor. */
         public static final String APPLY_ALL_MAX_ORDER_DONE = PREFIX + "apply_all_max_order.done";
+
+        /** SM-442: the button of the Investment group that opens {@link InvestmentSettingsScreen}. */
+        public static final Component INVESTMENT_BUTTON = Component.translatable(PREFIX + "setting.Investment.button");
+        public static final Component INVESTMENT_BUTTON_TOOLTIP = Component.translatable(PREFIX + "setting.Investment.button.tooltip");
+        private static final String INVEST_KEY = "gui." + StockMarketMod.MOD_ID + ".investment.settings.";
 
         /** Heading label of a settings group ("Utilities", "ServerMarket", "VillagerTrading"). */
         public static Component group(String groupName) {
@@ -209,6 +217,14 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      * while the emerald replacement is off, because the server only uses it then.
      */
     private CheckBox usePresetPricesCheckBox = null;
+    /** SM-442: the Investment section (check box = Investment.ENABLED). */
+    private FeatureToggleSection investmentSection = null;
+    /** SM-442: the "Investment settings" button inside {@link #investmentSection}. */
+    private Button investmentButton = null;
+    /** SM-442: Investment.ENABLED as last loaded from the master; the warning dialog compares against it. */
+    private boolean loadedInvestmentEnabled = false;
+    /** SM-442: the trading currency as last loaded from the master (null until loaded). */
+    private ItemStack loadedCurrency = null;
 
     /**
      * SM-300: client-side gate for the Mod Settings button and for opening this screen.
@@ -326,6 +342,10 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 buildIntegrationSections(workingCopy.INTEGRATIONS);
                 continue;
             }
+            if (group == workingCopy.INVESTMENT) {
+                buildInvestmentSection(workingCopy.INVESTMENT);
+                continue;
+            }
             for (Setting<?> setting : group.getAllSettings()) {
                 SettingRow row = new SettingRow(group, setting);
                 editorValues.add(row::editorValue);
@@ -358,6 +378,25 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         CategoryOrderEditor categoryOrder = new CategoryOrderEditor(group, group.WEB_INTERFACE_CATEGORY_ORDER);
         editorValues.add(categoryOrder::editorValue);
         web.addChild(categoryOrder);
+    }
+
+    /**
+     * SM-442: the Investment group is laid out by hand as one section: the on/off check box in the header, its
+     * explanation and the button to {@link InvestmentSettingsScreen}. The other Investment values (leverages, limits,
+     * percentages) are edited there, in one place, so they are not repeated as rows here. They stay in the working
+     * copy and are sent back unchanged by Apply. The button is greyed out while the check box is off (the section
+     * greys its content then).
+     */
+    private void buildInvestmentSection(StockMarketModSettings.Investment group) {
+        investmentSection = addSection(group, group.ENABLED);
+        investmentButton = new Button(Texts.INVESTMENT_BUTTON.getString(), () -> InvestmentSettingsScreen.open(this));
+        investmentButton.setHoverTooltipSupplier(Texts.INVESTMENT_BUTTON_TOOLTIP::getString);
+        investmentButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        // The section sums the heights of its children: a button without an explicit height has none and is
+        // invisible (the user saw only the two text lines).
+        investmentButton.setHeight(ELEMENT_HEIGHT);
+        investmentSection.addChild(investmentButton);
+        investmentSection.setExpanded(true); // after the children, so the first layout counts all of them
     }
 
     /**
@@ -584,6 +623,23 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                     }
                 });
             }
+            else if (type == String.class) {
+                // SM-433: free text (e.g. Investment.LEVERAGE_LIST); the master sanitizes the value.
+                Setting<String> stringSetting = (Setting<String>) setting;
+                textBox = new TextBox();
+                textBox.setHoverTooltipSupplier(() -> tooltip);
+                textBox.setHoverTooltipFontScale(hoverToolTipFontSize);
+                textBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
+                addChild(textBox);
+                bindings.add(new FieldBinding() {
+                    @Override public void loadFromSetting() {
+                        textBox.setText(stringSetting.get() != null ? stringSetting.get() : "");
+                    }
+                    @Override public void storeToSetting() {
+                        stringSetting.set(textBox.getText());
+                    }
+                });
+            }
             else {
                 // Defensive fallback for future settings with unsupported types:
                 // show the raw value read-only instead of hiding the setting.
@@ -743,6 +799,41 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         for (FieldBinding binding : bindings)
             binding.storeToSetting();
 
+        // SM-442: switching investment trading off, or changing the trading currency, closes every position and pays
+        // every investment account out. Ask the master who is affected and let the admin confirm first.
+        boolean switchOff = loadedInvestmentEnabled && !Boolean.TRUE.equals(workingCopy.INVESTMENT.ENABLED.get());
+        ItemStack currency = workingCopy.MARKET.CURRENCY.get();
+        boolean currencyChanged = loadedCurrency != null && currency != null
+                && !ItemStack.isSameItemSameComponents(loadedCurrency, currency);
+        if (!switchOff && !currencyChanged) {
+            sendApply();
+            return;
+        }
+        setStatus(Texts.STATUS_LOADING.getString(), STATUS_COLOR_NEUTRAL);
+        applyButton.setClickable(false);
+        AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_SETTINGS_REQUEST,
+                InvestmentSettingsRequest.InputData.get()).whenComplete((output, error) -> Minecraft.getInstance().execute(() -> {
+            applyButton.setClickable(true);
+            if (error != null || output == null || !output.success()) {
+                setStatus(Texts.STATUS_NO_RESPONSE.getString(), STATUS_COLOR_ERROR); // nothing was changed
+                return;
+            }
+            if (output.affected().isEmpty()) {
+                sendApply();
+                return;
+            }
+            setStatus("", STATUS_COLOR_NEUTRAL);
+            String key = switchOff ? "switch_off" : "currency";
+            InvestmentSwitchOffDialog.open(this,
+                    Component.translatable(Texts.INVEST_KEY + key + ".title").getString(),
+                    Component.translatable(Texts.INVEST_KEY + key + ".message", output.affected().size()).getString(),
+                    Component.translatable(Texts.INVEST_KEY + key + ".confirm").getString(),
+                    output.affected(), this::sendApply);
+        }));
+    }
+
+    /** Sends all edited values (SET) and shows the confirmed state. */
+    private void sendApply() {
         String payload = new SettingsStore().toJsonString(workingCopy.getEditableGroups());
         setStatus(Texts.STATUS_LOADING.getString(), STATUS_COLOR_NEUTRAL);
         applyButton.setClickable(false);
@@ -784,6 +875,9 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             try {
                 new SettingsStore().fromJson(workingCopy.getEditableGroups(),
                         JsonParser.parseString(output.settingsJson()));
+                loadedInvestmentEnabled = Boolean.TRUE.equals(workingCopy.INVESTMENT.ENABLED.get());
+                ItemStack currency = workingCopy.MARKET.CURRENCY.get();
+                loadedCurrency = currency == null ? null : currency.copy();
                 Long factor = workingCopy.MARKET.MAX_ORDER_VOLUME_FACTOR.get();
                 savedMaxOrderVolumeFactor = factor != null ? factor : -1;
                 refreshFields();
@@ -879,6 +973,31 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 return true;
         }
         return false;
+    }
+
+    /** @return true once the settings of the master are shown (GUI tests) */
+    public boolean isLoaded() {
+        return loadedCurrency != null && applyButton.isClickable();
+    }
+
+    /** @return the Investment section; its check box is Investment.ENABLED (GUI tests) */
+    public FeatureToggleSection getInvestmentSection() {
+        return investmentSection;
+    }
+
+    /** @return the "Investment settings" button (GUI tests) */
+    public Button getInvestmentButton() {
+        return investmentButton;
+    }
+
+    /** @return the scrolling list of all settings (GUI tests) */
+    public ListView getSettingsList() {
+        return listView;
+    }
+
+    /** @return the Apply button (GUI tests) */
+    public ApplyButton getApplyButton() {
+        return applyButton;
     }
 
     private void setStatus(String text, int color) {

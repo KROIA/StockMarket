@@ -117,4 +117,12 @@ public final class StockMarketIntegrationImpl implements IStockMarketIntegration
         // Closed OR no market → not open.
         return market != null && !market.isUnderMaintenance();
     }
+
+    @Override
+    public void closeInvestmentAccount(int accountNr) {
+        var instances = net.kroia.stockmarket.StockMarketModBackend.getServerInstances();
+        var manager = instances == null ? null : instances.INVESTMENT_MANAGER;
+        if (manager != null)
+            manager.closeAccount(accountNr, "bank account closed");
+    }
 }
