@@ -319,14 +319,18 @@ public class MarketInterfaceLogicTestSuite extends TestSuite {
         UUID seller = fixture.createUser("booksell");
         IServerBankAccount sellAccount = fixture.createBankAccount("booksell");
         sellAccount.addUser(new User(seller, "MiOwner"), BankPermission.getAllPermissions());
-        sellAccount.createBank(itemID, 100);
+        // 100 real items as raw, converted like CreateOrderRequest converts order amounts
+        long rawItems = backend.BANK_SYSTEM_API.getServerBankManager().getSync().convertToRawAmount(100.0);
+        sellAccount.createBank(itemID, rawItems);
         sellAccount.createBank(moneyID, 10000000);
         CreateOrderRequest.OutputData bid = backend.NETWORKING.CREATE_ORDER_REQUEST.placeOrder(
                 new CreateOrderRequest.InputData(itemID, buyAccount.getAccountNumber(), Order.Type.LIMIT, 2.0, 90.0), buyer, "").get(10, TimeUnit.SECONDS);
         CreateOrderRequest.OutputData ask = backend.NETWORKING.CREATE_ORDER_REQUEST.placeOrder(
                 new CreateOrderRequest.InputData(itemID, sellAccount.getAccountNumber(), Order.Type.LIMIT, -3.0, 110.0), seller, "").get(10, TimeUnit.SECONDS);
         if (bid.status != CreateOrderRequest.Status.CREATED || ask.status != CreateOrderRequest.Status.CREATED)
-            return fail("setup orders refused: " + bid.status + ", " + ask.status);
+            return fail("setup orders refused: " + bid.status + ", " + ask.status + ", seller items raw "
+                    + sellAccount.getBank(itemID).getBalance() + " (requested raw " + rawItems + " = 100 real), item scale "
+                    + backend.BANK_SYSTEM_API.getServerBankManager().getSync().convertToRawAmount(1.0));
         market.update();
         MarketInterfaceLogic logic = logicOf(buyer);
         double[][] cases = {{90, 90, 2}, {110, 110, 3}, {80, 120, 5}, {120, 80, 5}, {95, 105, 0}, {90, 110, 5}};
