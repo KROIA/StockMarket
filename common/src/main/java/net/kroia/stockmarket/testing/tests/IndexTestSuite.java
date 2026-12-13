@@ -539,7 +539,7 @@ public class IndexTestSuite extends TestSuite
             if (p.units <= 0 || p.orders.size() != 1) return fail("the take profit acted while closed, units " + p.units);
             movePrices(PRICE * 9 / 10); // through the stop loss: closed at the last prices, no order
             step(4);
-            if (p.units != 0 || p.pending != null) return fail("the stop loss did not close in maintenance, units " + p.units);
+            if (p.units != 0 || p.hasPending()) return fail("the stop loss did not close in maintenance, units " + p.units);
             if (!p.orders.isEmpty() || p.stopLossSet) return fail("orders / stop loss left after the close");
         }
         finally { mB.setMaintenance(false); }
