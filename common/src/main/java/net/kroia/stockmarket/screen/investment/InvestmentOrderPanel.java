@@ -11,6 +11,7 @@ import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.investment.InvestmentMath;
 import net.kroia.stockmarket.investment.InvestmentSnapshot;
 import net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest.Action;
+import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import org.jetbrains.annotations.Nullable;
 
@@ -86,6 +87,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     private @Nullable Preview preview;
     private String longTip = "long", shortTip = "short";
     private boolean highlightAdd;
+    private boolean balLaidOutIsolated = true;
 
     InvestmentOrderPanel(InvestmentTradeView view)
     {
@@ -299,7 +301,16 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         return size != 0 && (buy ? size < 0 : size > 0);
     }
 
+    /** SM-496: the largest order: what the balance can secure, but at most the market's max order size (market orders). */
     private long maxVolume()
+    {
+        long v = affordableVolume();
+        long cap = maxOrderRaw();
+        return !limitMode && cap > 0 ? Math.min(v, cap) : v;
+    }
+
+    /** What the balance alone can secure (free money x leverage), or the position size when reducing. */
+    private long affordableVolume()
     {
         if (isReducing()) return Math.abs(size());
         long price = orderPrice();
@@ -423,13 +434,19 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         if (isolated)
         {
             balLabel.setText(InvestmentUi.tr("isolated_balance"));
-            balValue.setText(InvestmentUi.money(i != null && i.isolated() ? i.isolatedBalance() : 0));
+            // SM-496: the equity of the position (margin + unrealized profit), not the margin put in
+            balValue.setText(InvestmentUi.money(i != null && i.isolated() ? i.isolatedBalance() + i.unrealized() : 0));
         }
         else
         {
             balLabel.setText(InvestmentUi.tr("main_balance"));
-            balValue.setText(s == null ? "--" : InvestmentUi.tr("value_free", InvestmentUi.money(s.mainBalance()),
-                    InvestmentUi.money(s.crossAvailable())));
+            balValue.setText(s == null ? "--" : InvestmentUi.tr("value_free", InvestmentUi.money(s.mainBalance() + s.crossUnrealized()),
+                    InvestmentUi.money(s.crossAvailable()))); // SM-496: equity of the cross pool, shrinks towards 0 near liquidation
+        }
+        if (balLaidOutIsolated != isolated)
+        {
+            balLaidOutIsolated = isolated;
+            layoutChanged(); // cross: no Add / Remove, the value gets the whole row
         }
         addBtn.setEnabled(isolated);
         removeBtn.setEnabled(isolated);
@@ -501,24 +518,27 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         // hint and submit
         String hintText = "";
         boolean cannotCover = isolated && !reducing && volume > 0 && required > available;
+        // SM-496: an isolated item without money says so even before an amount is entered
+        boolean noIsoBalance = isolated && size == 0 && !closeOnly && available <= 0;
         // SM-440: every reason the order cannot be placed with the current inputs disables the button and is said in the hint
         long maxOrder = maxOrderRaw();
         boolean overMaxOrder = !limitMode && maxOrder > 0 && volume > maxOrder;
         boolean overBalance = !isolated && !reducing && volume > 0 && required > available;
-        highlightAdd = cannotCover;
-        addBtn.setBackgroundColor(cannotCover ? InvestmentUi.HIGHLIGHT : InvestmentUi.UNSELECTED);
+        highlightAdd = cannotCover || noIsoBalance;
+        addBtn.setBackgroundColor(highlightAdd ? InvestmentUi.HIGHLIGHT : InvestmentUi.UNSELECTED);
         if (s != null && !s.enabled()) hintText = "";
         else if (i != null && i.liquidating()) hintText = InvestmentUi.tr("hint.liquidating");
         else if (i != null && i.orderPending()) hintText = InvestmentUi.tr("hint.order_pending");
         else if (closeOnly && size == 0) hintText = InvestmentUi.tr("hint.close_only_flat");
         else if (closeOnly) hintText = InvestmentUi.tr("hint.close_only_max", InvestmentUi.amount(Math.abs(size)));
+        else if (noIsoBalance && !cannotCover) hintText = InvestmentUi.tr("hint.no_isolated_balance");
         else if (cannotCover) hintText = InvestmentUi.tr("hint.move_first", InvestmentUi.money(required - available));
         else if (overMaxOrder) hintText = InvestmentUi.tr("hint.max_order", InvestmentUi.amount(maxOrder));
-        else if (overBalance) hintText = InvestmentUi.tr("hint.exceeds_balance", InvestmentUi.amount(maxVolume()));
+        else if (overBalance) hintText = InvestmentUi.tr("hint.exceeds_balance", InvestmentUi.amount(affordableVolume()));
         hint.setText(hintText);
         if (hint.heightFor(Math.max(0, getWidth() - 6)) != hint.getHeight()) layoutChanged(); // the layout makes room for the lines
 
-        boolean canSend = !locked && volume > 0 && priceUsable(price) && !cannotCover && !overMaxOrder && !overBalance
+        boolean canSend = !locked && view.tradingState() == MarketSettings.TradingState.OPEN && volume > 0 && priceUsable(price) && !cannotCover && !overMaxOrder && !overBalance
                 && !(closeOnly && !reducing)
                 && !(i != null && (i.orderPending() || i.liquidating()));
         submitBtn.setInteractive(canSend);
@@ -680,7 +700,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         y += 9 + GAP;
         balLabel.setBounds(p, y, keyW, ROW);
         int btnW = w / 6;
-        balValue.setBounds(p + keyW, y, w - keyW - 2 * btnW - 2 * GAP, ROW);
+        balValue.setBounds(p + keyW, y, isolated ? w - keyW - 2 * btnW - 2 * GAP : w - keyW, ROW);
         addBtn.setBounds(balValue.getRight() + GAP, y, btnW, ROW);
         removeBtn.setBounds(addBtn.getRight() + GAP, y, btnW, ROW);
         y += ROW + GAP;

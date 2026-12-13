@@ -19,6 +19,7 @@ import net.kroia.stockmarket.networking.request.IndexTradeRequest;
 import net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest;
 import net.kroia.stockmarket.networking.request.InvestmentOrderRequest;
 import net.kroia.stockmarket.networking.request.InvestmentTransferRequest;
+import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.screen.widgets.OrderMarkerOverlay;
 import net.kroia.stockmarket.screen.widgets.OrderbookVolumeHistogram;
@@ -27,6 +28,7 @@ import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -156,6 +158,19 @@ public class InvestmentTradeView extends StockMarketGuiElement
                     if (d != null) Minecraft.getInstance().execute(() -> { if (accountNr < 0) setAccount(d.accountNumber); });
                 });
         }
+        restoreRememberedAccount();
+    }
+
+    /** SM-497: the account the player last chose here (stored on the server per player) replaces the default one, if it is still usable. */
+    private void restoreRememberedAccount()
+    {
+        var prefs = getPlayerPreferences();
+        int remembered = prefs == null ? -1 : prefs.getLastInvestmentAccountNr();
+        if (remembered < 0) return;
+        getBankManager().getBankAccountDataAsync(remembered).thenAccept(d -> {
+            if (d != null && d.accountNumber == remembered)
+                Minecraft.getInstance().execute(() -> { if (accountNr != remembered) setAccount(remembered); });
+        });
     }
 
     /** Stops the account stream and the price subscription. Call when the host screen closes. */
@@ -199,7 +214,15 @@ public class InvestmentTradeView extends StockMarketGuiElement
         UUID uuid = getThisPlayerUUID();
         if (uuid == null) return;
         BankAccountSelectionScreen popup = new BankAccountSelectionScreen(parent, uuid,
-                nr -> Minecraft.getInstance().execute(() -> setAccount(nr)),
+                nr -> Minecraft.getInstance().execute(() -> {
+                    setAccount(nr);
+                    var prefs = getPlayerPreferences(); // SM-497: remembered on the server
+                    if (prefs != null)
+                    {
+                        prefs.setLastInvestmentAccountNr(nr);
+                        updatePlayerPreferences(prefs);
+                    }
+                }),
                 BankPermission.DEPOSIT.getValue() | BankPermission.WITHDRAW.getValue(), true, true);
         Minecraft.getInstance().tell(() -> ClientCompat.setScreen(popup));
     }
@@ -238,7 +261,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
             showIndex(IndexTrading.indexIdOf(id));
             return;
         }
-        if (id.equals(itemID) && indexProvider == null) return;
+        if (id.equals(itemID) && indexProvider == null && subscribed != null) return; // SM-496: after stop() the chart has to be set again
         ClientMarket market = getMarket(id);
         if (market == null) return;
         leaveIndex();
@@ -327,7 +350,40 @@ public class InvestmentTradeView extends StockMarketGuiElement
             for (int l : info.def().leverages) out.add(l);
             return out;
         }
-        return snapshot == null ? List.of() : snapshot.leverages();
+        if (snapshot == null) return List.of();
+        InvestmentSnapshot.MarketRule rule = itemID == null ? null : snapshot.market(itemID); // SM-436: the market's own list
+        return rule != null && !rule.leverages().isEmpty() ? rule.leverages() : snapshot.leverages();
+    }
+
+    /**
+     * SM-496: the trading state of the shown market (an index: its most restrictive leg), same source as the Trading
+     * tab (the market's price stream); OPEN while unknown.
+     */
+    MarketSettings.TradingState tradingState()
+    {
+        List<ClientMarket> ms = indexProvider != null ? indexProvider.legs() : market() == null ? List.of() : List.of(market());
+        MarketSettings.TradingState state = MarketSettings.TradingState.OPEN;
+        for (ClientMarket m : ms)
+        {
+            var st = m.getTradingStatus();
+            if (st != null && st.getTradingState().ordinal() > state.ordinal()) state = st.getTradingState(); // OPEN < CLOSED < MAINTENANCE
+        }
+        return state;
+    }
+
+    /** @return the banner text of a closed or maintenance market (the Trading tab's texts), or "" while open */
+    private String tradingBannerText()
+    {
+        MarketSettings.TradingState state = tradingState();
+        if (state == MarketSettings.TradingState.OPEN) return "";
+        if (state == MarketSettings.TradingState.MAINTENANCE)
+            for (ClientMarket m : indexProvider != null ? indexProvider.legs() : market() == null ? List.<ClientMarket>of() : List.of(market()))
+            {
+                var st = m.getTradingStatus();
+                if (st != null && st.getTradingState() == state && !st.maintenanceReason().isEmpty())
+                    return Component.translatable(st.maintenanceReason()).getString();
+            }
+        return Component.translatable("gui.stockmarket.trade_screen." + (state == MarketSettings.TradingState.MAINTENANCE ? "maintenance" : "market_closed")).getString();
     }
 
     /** @return the shown index's gross value per index unit ({@code Σ |quantity| × leg price}), raw; 0 for an item */
@@ -645,7 +701,13 @@ public class InvestmentTradeView extends StockMarketGuiElement
     /** @return unrealized profit of all positions (cross and isolated) */
     static long unrealized(InvestmentSnapshot s)
     {
-        long unreal = s.crossUnrealized();
+        return s.crossUnrealized() + isolatedUnrealized(s);
+    }
+
+    /** @return unrealized profit of the isolated positions */
+    static long isolatedUnrealized(InvestmentSnapshot s)
+    {
+        long unreal = 0;
         for (InvestmentSnapshot.Item i : InvestmentIndices.allItems(s))
             if (i.isolated()) unreal += i.unrealized();
         return unreal;
@@ -676,6 +738,8 @@ public class InvestmentTradeView extends StockMarketGuiElement
         if (s.bankLocked()) return InvestmentUi.tr("banner.bank_locked");
         if (s.locked()) return InvestmentUi.tr("banner.account_locked");
         if (i != null && i.locked()) return InvestmentUi.tr("banner.item_locked");
+        String trading = tradingBannerText();
+        if (!trading.isEmpty()) return trading;
         if (itemID != null && isCloseOnly(itemID)) return InvestmentUi.tr("banner.close_only");
         return "";
     }
@@ -778,8 +842,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         if (now - lastSummaryRefresh > SUMMARY_REFRESH_MS)
         {
             lastSummaryRefresh = now;
-            orderPanel.refresh(); // the price moves without a new snapshot
-            refreshChartLines();
+            refresh(); // the price moves without a new snapshot; the market may open or close
         }
     }
 

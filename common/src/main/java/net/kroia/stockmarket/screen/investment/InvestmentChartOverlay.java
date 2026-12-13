@@ -80,7 +80,8 @@ class InvestmentChartOverlay implements CandlestickChart.Overlay
         {
             int y = chart.toCanvasSpaceY(InvestmentUi.real(t.price()));
             if (y < b.y || y > b.y + b.height) continue;
-            int w = (int) (chart.getTextWidth(t.text()) * FONT);
+            // getTextWidth already includes the chart's own text scale, the tag is drawn at FONT
+            int w = (int) Math.ceil(chart.getTextWidth(t.text()) / chart.getTextFontScale() * FONT);
             chart.drawRect(tagX - w - 6, y - 7, w + 4, 14, 0xCC202020);
             chart.drawText(t.text(), tagX - w - 4, y - 3, t.color(), FONT);
         }
