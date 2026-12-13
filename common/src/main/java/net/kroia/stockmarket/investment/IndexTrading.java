@@ -1014,7 +1014,15 @@ public final class IndexTrading
         }
     }
 
-    /** @return true when every leg market is open (liquidations and stop losses wait otherwise) */
+    /** @return true when every leg has a market (SM-499: liquidations and stop losses also run while a market is closed) */
+    private boolean hasMarkets(IndexDefinition d)
+    {
+        for (IndexDefinition.Leg l : d.legs())
+            if (im.market(l.item()) == null) return false;
+        return true;
+    }
+
+    /** @return true when every leg market is open (otherwise a liquidation / stop loss closes at the last prices) */
     private boolean allOpen(IndexDefinition d)
     {
         for (IndexDefinition.Leg l : d.legs())
@@ -1043,7 +1051,7 @@ public final class IndexTrading
             boolean due = legChanged(d, changed) || p.liquidating;
             if (p.isolated)
             {
-                if (due && allOpen(d)) evaluateIsolated(a, d, p);
+                if (due && hasMarkets(d)) evaluateIsolated(a, d, p);
             }
             else
             {
@@ -1077,7 +1085,7 @@ public final class IndexTrading
         {
             IndexPosition p = e.getValue();
             IndexDefinition d = defs.get(e.getKey());
-            if (d != null && !p.isolated && p.liquidating && allOpen(d)) liquidate(a, d, p);
+            if (d != null && !p.isolated && p.liquidating && hasMarkets(d)) liquidate(a, d, p);
         }
     }
 
@@ -1093,7 +1101,7 @@ public final class IndexTrading
         {
             IndexPosition p = e.getValue();
             IndexDefinition d = defs.get(e.getKey());
-            if (d == null || p.isolated || p.units == 0 || !allOpen(d)) continue;
+            if (d == null || p.isolated || p.units == 0 || !hasMarkets(d)) continue;
             long profit = unrealized(d, p);
             if (worst == null || profit < worst[1]) worst = new long[]{e.getKey(), profit};
         }
@@ -1129,6 +1137,12 @@ public final class IndexTrading
             backend.LOGGER.info("[Index] account " + a.accountNr + ": liquidating " + d.name + " (units " + p.units + ")");
             im.changed(a);
         }
+        if (!allOpen(d)) // SM-499: no order book to close in: close at the last prices
+        {
+            closeAtLastPrice(a, d, p, InvestmentHistory.Cause.LIQUIDATION, "liquidation, market closed");
+            if (!p.isolated) im.crossRecheck.add(a.accountNr);
+            return;
+        }
         if (p.pending != null || p.units == 0) return;
         placeEngineClose(a, d, p, InvestmentHistory.Cause.LIQUIDATION);
     }
@@ -1140,11 +1154,19 @@ public final class IndexTrading
         {
             IndexPosition p = e.getValue();
             IndexDefinition d = defs.get(e.getKey());
-            if (d == null || !p.stopLossSet || p.units == 0 || p.liquidating || p.pending != null || !allOpen(d)) continue;
+            if (d == null || !p.stopLossSet || p.units == 0 || p.liquidating || !hasMarkets(d)) continue;
+            boolean open = allOpen(d);
+            if (p.pending != null && open) continue;
             Long price = price(d);
             if (price == null) continue;
             if (p.units > 0 ? price <= p.stopLoss : price >= p.stopLoss)
             {
+                if (!open) // SM-499: closed at the last prices without an order
+                {
+                    closeAtLastPrice(a, d, p, InvestmentHistory.Cause.STOP_LOSS, "stop loss, market closed");
+                    if (!p.isolated) im.crossRecheck.add(a.accountNr);
+                    continue;
+                }
                 p.orders.clear(); // SM-463
                 // the stop loss stays set until the position is flat: an unfilled rest is closed again next step
                 placeEngineClose(a, d, p, InvestmentHistory.Cause.STOP_LOSS); // market order, no price guarantee
@@ -1177,7 +1199,8 @@ public final class IndexTrading
             Long current = price(d);
             if (current == null) return Result.NO_MARKET;
             long liq = liquidationPrice(a, d, p);
-            boolean ok = p.units > 0 ? price > liq && price < current : price > current && price < liq;
+            boolean triggered = p.units > 0 ? current <= price : current >= price; // SM-498: already past the price, closes at the next step
+            boolean ok = triggered || (p.units > 0 ? price > liq && price < current : price > current && price < liq);
             if (!ok) return Result.INVALID_PRICE;
         }
         p.stopLossSet = !off;

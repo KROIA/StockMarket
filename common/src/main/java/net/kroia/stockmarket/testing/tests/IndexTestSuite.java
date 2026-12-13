@@ -76,6 +76,7 @@ public class IndexTestSuite extends TestSuite
         addTest("marketRemoved_retiresIndices", () -> scratch(this::test_marketRemoved));
         addTest("itemIdMerge_legsAddQuantities_netToZero_retire", () -> scratch(this::test_merge));
         addTest("stopLoss_closesAllLegs", () -> scratch(this::test_stopLoss));
+        addTest("maintenance_stopLossClosesAtLastPrices_takeProfitWaits", () -> scratch(this::test_closedStopLoss)); // SM-499
         addTest("limitEntry_queued_reserves_fillsPartially_cancelReleases", () -> scratch(this::test_limitEntry));
         addTest("limitEntry_moneyShortAtFill_restCancelled", () -> scratch(this::test_limitShort));
         addTest("takeProfit_fillsAtLimit_trimmedAfterClose", () -> scratch(this::test_takeProfit));
@@ -497,7 +498,7 @@ public class IndexTestSuite extends TestSuite
         IndexPosition p = pos(nr, d);
         if (p == null || p.units <= 0) return fail("no position opened");
         long price = indices.price(d);
-        if (indices.setStopLoss(nr, d.id, price + 100, false) != Result.INVALID_PRICE) return fail("a stop above the price of a long was accepted");
+        if (indices.setStopLoss(nr, d.id, price - 1000000, false) != Result.INVALID_PRICE) return fail("a stop beyond the liquidation price was accepted");
         if (indices.setStopLoss(nr, d.id, price - 1000, false) != Result.SUCCESS) return fail("a valid stop was refused");
         mA.test_setCurrentMarketPrice(PRICE * 9 / 10);
         mB.test_setCurrentMarketPrice(PRICE * 9 / 10);
@@ -505,6 +506,44 @@ public class IndexTestSuite extends TestSuite
         p = pos(nr, d);
         if (p != null && p.units != 0) return fail("the stop loss did not close the position, units " + p.units);
         return pass("a stop loss on the index price closes all legs together");
+    }
+
+    /** SM-499 / SM-498: a leg in maintenance: the stop loss closes the index at the last prices, the take profit waits; a stop past the price closes at once. */
+    private TestResult test_closedStopLoss(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("ClosedStop", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        long price = indices.price(d);
+        if (indices.setStopLoss(nr, d.id, price + 100, false) != Result.SUCCESS) return fail("a stop past the price was refused");
+        step(6);
+        if (p.units != 0) return fail("a stop past the price did not close, units " + p.units);
+        resetMarkets(true);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
+        step(4);
+        p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no second position opened");
+        price = indices.price(d);
+        if (indices.setStopLoss(nr, d.id, price - 1000, false) != Result.SUCCESS) return fail("stop loss refused");
+        if (indices.placeTakeProfit(nr, d.id, p.units, price + 5000) != Result.SUCCESS) return fail("take profit refused");
+        mB.setMaintenance(true);
+        try
+        {
+            step(2);
+            movePrices(PRICE * 13 / 10); // through the take profit: waits
+            step(4);
+            if (p.units <= 0 || p.orders.size() != 1) return fail("the take profit acted while closed, units " + p.units);
+            movePrices(PRICE * 9 / 10); // through the stop loss: closed at the last prices, no order
+            step(4);
+            if (p.units != 0 || p.pending != null) return fail("the stop loss did not close in maintenance, units " + p.units);
+            if (!p.orders.isEmpty() || p.stopLossSet) return fail("orders / stop loss left after the close");
+        }
+        finally { mB.setMaintenance(false); }
+        return pass("in maintenance a stop loss closes the index at the last prices without an order, a take profit waits");
     }
 
     private TestResult test_limitEntry(List<Integer> accounts)
