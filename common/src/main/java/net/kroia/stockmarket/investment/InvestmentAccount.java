@@ -92,6 +92,11 @@ public final class InvestmentAccount
         /** SM-434: raw stop-loss trigger price; 0 = off. */
         public long stopLoss;
         /**
+         * SM-498: stop loss and take profit (price, amount; 0 = none) entered with a pending limit entry of a flat item.
+         * Saved with the entry, placed when it fills, dropped when no entry is left.
+         */
+        public long entrySl, entryTp, entryTpAmount;
+        /**
          * SM-435: the open trade (position from opening to flat), for its closed-position row: start time, largest
          * signed size, volume and money of the opening and closing fills, profit realized so far, shortfall.
          */
@@ -122,6 +127,9 @@ public final class InvestmentAccount
             tag.putBoolean("marginCalled", marginCalled);
             tag.putBoolean("locked", locked);
             tag.putLong("stopLoss", stopLoss);
+            tag.putLong("entrySl", entrySl);
+            tag.putLong("entryTp", entryTp);
+            tag.putLong("entryTpAmount", entryTpAmount);
             tag.putLongArray("trade", new long[]{tradeOpenedMs, tradeLargestSize, tradeEntryVolume, tradeEntryMoney,
                     tradeExitVolume, tradeExitMoney, tradeProfit, tradeShortfall});
             ListTag list = new ListTag();
@@ -143,6 +151,9 @@ public final class InvestmentAccount
             s.marginCalled = NbtCompat.getBoolean(tag, "marginCalled");
             s.locked = NbtCompat.getBoolean(tag, "locked");
             s.stopLoss = NbtCompat.getLong(tag, "stopLoss");
+            s.entrySl = NbtCompat.getLong(tag, "entrySl");
+            s.entryTp = NbtCompat.getLong(tag, "entryTp");
+            s.entryTpAmount = NbtCompat.getLong(tag, "entryTpAmount");
             long[] t = NbtCompat.getLongArray(tag, "trade");
             if (t.length == 8)
             {

@@ -77,6 +77,9 @@ public class InvestmentTestSuite extends TestSuite
         addTest("limitEntry_reservesMargin_fills", () -> scratch(this::test_limitEntry));
         addTest("takeProfit_fills_trimmedAfterPartialClose", () -> scratch(this::test_takeProfit));
         addTest("stopLoss_rangeChecked_triggersClose", () -> scratch(this::test_stopLoss));
+        addTest("pendingEntry_slAndTp_survivesSaveLoad_placedOnFill", () -> scratch(this::test_pendingAttachments)); // SM-498
+        addTest("stopLoss_pastThePrice_closesAtOnce", () -> scratch(this::test_stopLossPastPrice)); // SM-498
+        addTest("maintenance_stopLossAndLiquidationStillClose_tpAndEntryWait", () -> scratch(this::test_closedTriggers)); // SM-499
         addTest("closeOnly_onlyReducingOrders", () -> scratch(this::test_closeOnly));
         addTest("maintenance_restingOrdersPlacedAgain", () -> scratch(this::test_maintenance));
         addTest("restart_restingOrdersPlacedAgain_crashBeforeSave", () -> scratch(this::test_restart));
@@ -508,7 +511,6 @@ public class InvestmentTestSuite extends TestSuite
         long price = market.getCurrentMarketPrice();
         long liq = snap(nr).liquidationPrice();
         if (liq <= 0 || liq >= price) return fail("liquidation price " + liq + " not below " + price);
-        if (manager.setStopLoss(nr, item, price + 100) != Result.INVALID_PRICE) return fail("stop above the price allowed");
         if (manager.setStopLoss(nr, item, liq) != Result.INVALID_PRICE) return fail("stop at the liquidation price allowed");
         if (manager.setStopLoss(nr, item, liq - 1) != Result.INVALID_PRICE) return fail("stop beyond the liquidation price allowed");
         if (manager.setStopLoss(nr, item, price - 500) != Result.SUCCESS) return fail("valid stop refused");
@@ -523,6 +525,93 @@ public class InvestmentTestSuite extends TestSuite
         step(3);
         if (s.size != 0 || s.stopLoss != 0) return fail("stop did not close: size=" + s.size + " stop=" + s.stopLoss);
         return pass("a stop loss lies between liquidation and price and closes the position when reached");
+    }
+
+    /** SM-498: stop loss and take profit entered with a pending limit entry are saved with it and placed when it fills. */
+    private TestResult test_pendingAttachments(List<Integer> accounts)
+    {
+        resetMarket(false, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        long vol = 2L * scale;
+        if (manager.placeTakeProfit(nr, item, scale, 11000, null) != Result.NO_POSITION) return fail("take profit without entry or position allowed");
+        if (manager.placeLimitOrder(nr, item, vol, 9500, false, 1, null) != Result.SUCCESS) return fail("entry refused");
+        if (manager.setStopLoss(nr, item, 9600) != Result.INVALID_PRICE) return fail("stop above a long entry allowed");
+        if (manager.setStopLoss(nr, item, 9000) != Result.SUCCESS) return fail("pending stop loss refused");
+        if (manager.placeTakeProfit(nr, item, scale, 11000, null) != Result.SUCCESS) return fail("pending take profit refused");
+        step(1);
+        if (!manager.save() || !manager.test_reload()) return fail("save / load failed");
+        InvestmentAccount.ItemState s = state(nr);
+        if (s == null || s.entrySl != 9000 || s.entryTp != 11000 || s.entryTpAmount != scale) return fail("pending stop loss / take profit not saved");
+        step(2);
+        botOrder(-vol);
+        step(2);
+        s = state(nr);
+        if (s.size != vol) return fail("entry not filled, size=" + s.size);
+        if (s.stopLoss != 9000) return fail("stop loss not set on the fill: " + s.stopLoss);
+        if (s.entrySl != 0 || s.entryTp != 0) return fail("pending values kept after the fill");
+        InvestmentAccount.RestingOrder tp = s.orders.stream().filter(r -> r.takeProfit).findFirst().orElse(null);
+        if (tp == null || tp.price != 11000 || tp.volume != -scale) return fail("take profit not placed on the fill");
+        // cancelling the last entry drops the pending values
+        int nr2 = account(100_000);
+        accounts.add(nr2);
+        manager.placeLimitOrder(nr2, item, vol, 9500, false, 1, null);
+        manager.setStopLoss(nr2, item, 9000);
+        manager.cancelOrder(nr2, item, state(nr2).orders.get(0).id);
+        if (state(nr2) != null) return fail("cancelled entry left state behind: " + state(nr2).entrySl);
+        return pass("a pending entry keeps its stop loss and take profit across a save/load and places both when it fills");
+    }
+
+    /** SM-498: a stop loss set past the price (above for a long) closes the position at once. */
+    private TestResult test_stopLossPastPrice(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position opened");
+        resetMarket(true, market.getCurrentMarketPrice());
+        if (manager.setStopLoss(nr, item, market.getCurrentMarketPrice() + 100) != Result.SUCCESS) return fail("stop above the price refused");
+        step(3);
+        if (s.size != 0 || s.stopLoss != 0) return fail("stop past the price did not close: size=" + s.size);
+        return pass("a stop loss past the price triggers and closes the position");
+    }
+
+    /** SM-499: with the market closed, stop loss and liquidation close at the current price; take profit and entry wait. */
+    private TestResult test_closedTriggers(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 4L * scale, false, 1, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position opened");
+        resetMarket(false, PRICE);
+        if (manager.placeTakeProfit(nr, item, scale, 10500, null) != Result.SUCCESS) return fail("take profit refused");
+        if (manager.placeLimitOrder(nr, item, scale, 9000, false, 1, null) != Result.SUCCESS) return fail("entry refused");
+        if (manager.setStopLoss(nr, item, 9500) != Result.SUCCESS) return fail("stop loss refused");
+        step(1);
+        ServerMarket sm = (ServerMarket) market;
+        sm.setMaintenance(true);
+        try {
+            step(2);
+            if (s.orders.size() != 2 || !bookCopies().isEmpty()) return fail("pending orders cancelled or kept in the book by the maintenance");
+            // price up through the take profit: waits
+            market.test_setCurrentMarketPrice(10600);
+            step(2);
+            if (s.size != 4L * scale || s.orders.size() != 2) return fail("take profit or entry acted while closed");
+            // price down through the stop loss: closes at the current price, no order
+            market.test_setCurrentMarketPrice(9400);
+            step(2);
+            if (s.size != 0 || s.pendingOrder != null) return fail("stop loss did not close while closed: size=" + s.size);
+            if (!s.orders.isEmpty() || s.stopLoss != 0) return fail("orders / stop loss left after the close");
+        } finally {
+            sm.setMaintenance(false);
+        }
+        return pass("maintenance keeps pending orders; a stop loss closes at the current price, take profit and entries wait");
     }
 
     private TestResult test_closeOnly(List<Integer> accounts)
@@ -1034,15 +1123,12 @@ public class InvestmentTestSuite extends TestSuite
             if (manager.placeLimitOrder(nr, item, scale, 9000, true, 10, null) != Result.MARKET_CLOSED) return fail("entry on a market in maintenance");
             market.test_setCurrentMarketPrice(PRICE / 2);
             manager.tick();
-            if (s.liquidating) return fail("liquidation started while the market is closed");
+            // SM-499: no order book, so the liquidation closes at the current price without an order
+            if (s.size != 0 || s.liquidating || s.pendingOrder != null) return fail("liquidation did not close at the price while closed");
         } finally {
             sm.setMaintenance(false);
         }
-        market.test_setCurrentMarketPrice(PRICE / 2);
-        manager.tick();
-        if (!s.liquidating) return fail("liquidation did not run after the reopening");
-        step(10);
-        return pass("a closed market rejects orders; triggers wait until it opens");
+        return pass("a closed market rejects orders; a liquidation closes at the current price without an order");
     }
 
     private TestResult test_marketSettingsSaveLoad()

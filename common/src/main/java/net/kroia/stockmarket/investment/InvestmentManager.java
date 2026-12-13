@@ -666,6 +666,18 @@ public final class InvestmentManager implements IInvestmentFillListener
      */
     public Result placeTakeProfit(int accountNr, ItemID itemID, long amount, long price, @Nullable UUID player)
     {
+        InvestmentAccount a = accounts.get(accountNr);
+        InvestmentAccount.ItemState s = a == null ? null : a.items.get(itemID);
+        if (hasPendingEntry(s)) // SM-498: kept with the pending entry, placed when it fills
+        {
+            Result r = checkPendingAttach(accountNr, a, s);
+            if (r != Result.SUCCESS) return r;
+            if (price <= 0) return Result.INVALID_PRICE;
+            s.entryTp = price;
+            s.entryTpAmount = Math.abs(amount);
+            changed(a);
+            return Result.SUCCESS;
+        }
         return placeResting(accountNr, itemID, null, true, -Math.abs(amount), price, false, 0, player);
     }
 
@@ -776,6 +788,41 @@ public final class InvestmentManager implements IInvestmentFillListener
         return Result.SUCCESS;
     }
 
+    /** SM-498: true for a flat item with a limit entry waiting (its stop loss and take profit are held as pending). */
+    private static boolean hasPendingEntry(@Nullable InvestmentAccount.ItemState s)
+    {
+        return s != null && s.size == 0 && s.orders.stream().anyMatch(r -> !r.takeProfit);
+    }
+
+    private Result checkPendingAttach(int accountNr, InvestmentAccount a, InvestmentAccount.ItemState s)
+    {
+        if (!isEnabled()) return Result.DISABLED;
+        Result lock = checkLocks(accountNr, a);
+        if (lock != Result.SUCCESS) return lock;
+        return s.locked ? Result.ITEM_LOCKED : Result.SUCCESS;
+    }
+
+    /** SM-498: forgets the pending stop loss / take profit once no limit entry is left to carry them. */
+    private static void dropPendingAttachments(InvestmentAccount.ItemState s)
+    {
+        if (s.orders.stream().noneMatch(r -> !r.takeProfit)) s.entrySl = s.entryTp = s.entryTpAmount = 0;
+    }
+
+    /** SM-498: a limit entry opened the position: places the pending take profit (next sync) and sets the pending stop loss. */
+    private void applyPendingAttachments(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s)
+    {
+        long size = Math.abs(s.size);
+        if (s.entryTp > 0)
+        {
+            long amount = Math.min(s.entryTpAmount > 0 ? s.entryTpAmount : size, size);
+            s.orders.add(new InvestmentAccount.RestingOrder(++a.lastOrderId, true, s.entryTp, -Long.signum(s.size) * amount));
+        }
+        if (s.entrySl > 0 && (InvestmentMath.stopLossTriggered(s.size, s.entrySl, priceOf(id, s))
+                || InvestmentMath.stopLossValid(s.size, s.entrySl, liquidationPriceOf(a, id, s), priceOf(id, s))))
+            s.stopLoss = s.entrySl;
+        s.entrySl = s.entryTp = s.entryTpAmount = 0;
+    }
+
     /** Cancels a resting limit entry or take profit; an entry's reserve is released. Allowed while the market is closed. */
     public Result cancelOrder(int accountNr, ItemID itemID, long orderId)
     {
@@ -788,6 +835,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (s.locked) return Result.ITEM_LOCKED;
         removeCopy(market(itemID), r);
         s.orders.remove(r);
+        dropPendingAttachments(s);
         if (s.isEmpty()) a.items.remove(itemID);
         changed(a);
         return Result.SUCCESS;
@@ -807,6 +855,17 @@ public final class InvestmentManager implements IInvestmentFillListener
         Result lock = checkLocks(accountNr, a);
         if (lock != Result.SUCCESS) return lock;
         InvestmentAccount.ItemState s = a == null ? null : a.items.get(itemID);
+        if (hasPendingEntry(s)) // SM-498: kept with the pending entry, set when it fills
+        {
+            Result r = checkPendingAttach(accountNr, a, s);
+            if (r != Result.SUCCESS) return r;
+            long entry = s.orders.stream().filter(o -> !o.takeProfit).findFirst().orElseThrow().price;
+            boolean buy = s.orders.stream().filter(o -> !o.takeProfit).findFirst().orElseThrow().volume > 0;
+            if (price != 0 && (buy ? price >= entry : price <= entry)) return Result.INVALID_PRICE;
+            s.entrySl = price;
+            changed(a);
+            return Result.SUCCESS;
+        }
         if (s == null || s.size == 0) return Result.NO_POSITION;
         if (s.locked) return Result.ITEM_LOCKED;
         if (s.liquidating) return Result.LIQUIDATING;
@@ -815,7 +874,9 @@ public final class InvestmentManager implements IInvestmentFillListener
             if (!isEnabled()) return Result.DISABLED;
             ServerMarket m = market(itemID);
             if (m == null) return Result.NO_MARKET;
-            if (!InvestmentMath.stopLossValid(s.size, price, liquidationPriceOf(a, itemID, s), m.getCurrentMarketPrice()))
+            // SM-498: a trigger already past the price (above it for a long, below for a short) is accepted; the next step closes the position
+            if (!InvestmentMath.stopLossTriggered(s.size, price, m.getCurrentMarketPrice())
+                    && !InvestmentMath.stopLossValid(s.size, price, liquidationPriceOf(a, itemID, s), m.getCurrentMarketPrice()))
                 return Result.INVALID_PRICE;
         }
         s.stopLoss = price;
@@ -842,6 +903,7 @@ public final class InvestmentManager implements IInvestmentFillListener
         ServerMarket m = market(id);
         for (InvestmentAccount.RestingOrder r : s.orders) removeCopy(m, r);
         s.orders.clear();
+        dropPendingAttachments(s);
     }
 
     /**
@@ -891,6 +953,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                     {
                         removeCopy(m, r);
                         it.remove();
+                        dropPendingAttachments(s);
                         changed(a);
                         continue;
                     }
@@ -924,9 +987,21 @@ public final class InvestmentManager implements IInvestmentFillListener
                 || m.getIncomingBuyLimitOrders().contains(order) || m.getIncomingSellLimitOrders().contains(order);
     }
 
+    /** SM-499: true while the market takes no orders (maintenance or closed by trading hours). */
+    private static boolean closedBook(ServerMarket m)
+    {
+        return m.getTradingState() != MarketSettings.TradingState.OPEN;
+    }
+
     /** Closes a position whose stop loss was reached with an engine market order (no volume limit, no cooldown). */
     private void stopOut(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s, ServerMarket m)
     {
+        if (closedBook(m)) // SM-499: closed at the current price without an order
+        {
+            closeAtLastPrice(a, id, s, InvestmentHistory.Cause.STOP_LOSS, "stop loss, market closed");
+            if (!s.isolated) crossRecheck.add(a.accountNr);
+            return;
+        }
         cancelResting(id, s);
         Order order = Order.createInvestmentOrder(id, Order.Type.MARKET, -s.size, m.getCurrentMarketPrice(),
                 System.currentTimeMillis(), a.accountNr);
@@ -947,9 +1022,9 @@ public final class InvestmentManager implements IInvestmentFillListener
         for (Map.Entry<ItemID, InvestmentAccount.ItemState> e : a.items.entrySet())
         {
             InvestmentAccount.ItemState s = e.getValue();
-            if (s.stopLoss == 0 || s.size == 0 || s.liquidating || s.pendingOrder != null) continue;
+            if (s.stopLoss == 0 || s.size == 0 || s.liquidating) continue;
             ServerMarket m = market(e.getKey());
-            if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
+            if (m == null || (s.pendingOrder != null && !closedBook(m))) continue;
             if (InvestmentMath.stopLossTriggered(s.size, s.stopLoss, m.getCurrentMarketPrice()))
                 stopOut(a, e.getKey(), s, m);
         }
@@ -1008,6 +1083,8 @@ public final class InvestmentManager implements IInvestmentFillListener
             if (r.volume == 0) it.remove();
             break;
         }
+        if (sizeBefore == 0 && s.size != 0 && cause == InvestmentHistory.Cause.LIMIT) applyPendingAttachments(a, order.getItemID(), s); // SM-498
+        dropPendingAttachments(s);
         // Reduce-only: a shrinking position trims its take profits, a flat one loses all its orders
         if (Math.abs(s.size) < Math.abs(sizeBefore))
             trimTakeProfits(order.getItemID(), s, Math.abs(s.size));
@@ -1622,8 +1699,8 @@ public final class InvestmentManager implements IInvestmentFillListener
             for (ItemID id : watched)
             {
                 ServerMarket m = market(id);
-                // SM-436: a closed market keeps its last seen price, so a change while closed is checked once it opens
-                if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
+                // SM-499: closed markets (maintenance, trading hours) are checked too: stop losses and liquidations still trigger
+                if (m == null) continue;
                 long price = m.getCurrentMarketPrice();
                 Long last = lastPrices.get(id);
                 if (last == null || last != price)
@@ -1706,7 +1783,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     private void evaluateIsolated(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s)
     {
         ServerMarket m = market(id);
-        if (m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) return;
+        if (m == null) return;
         double loss = isolatedPool(id, s).loss();
         if (s.liquidating || loss <= liquidationThreshold())
         {
@@ -1725,7 +1802,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             {
                 InvestmentAccount.ItemState s = e.getValue();
                 ServerMarket m = market(e.getKey());
-                if (!s.isolated && s.liquidating && m != null && m.getTradingState() == MarketSettings.TradingState.OPEN)
+                if (!s.isolated && s.liquidating && m != null)
                     liquidate(a, e.getKey(), s, m);
             }
             indices.continueCrossLiquidation(a); // SM-462
@@ -1741,7 +1818,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             {
                 InvestmentAccount.ItemState s = e.getValue();
                 ServerMarket m = market(e.getKey());
-                if (s.isolated || s.size == 0 || m == null || m.getTradingState() != MarketSettings.TradingState.OPEN) continue;
+                if (s.isolated || s.size == 0 || m == null) continue;
                 long profit = InvestmentMath.unrealized(s.size, s.entryValue, m.getCurrentMarketPrice(), scale());
                 if (profit < worstProfit)
                 {
@@ -1788,6 +1865,12 @@ public final class InvestmentManager implements IInvestmentFillListener
             s.liquidating = true;
             backend.LOGGER.info("[Investment] account " + a.accountNr + ": liquidating " + id + " (size " + s.size + ")");
             changed(a); // SM-435: the players learn of it by the LIQUIDATED event once the position is closed
+        }
+        if (closedBook(m)) // SM-499: no order book to close in: close at the current price, like the switch-off pay-out
+        {
+            closeAtLastPrice(a, id, s, InvestmentHistory.Cause.LIQUIDATION, "liquidation, market closed");
+            if (!s.isolated) crossRecheck.add(a.accountNr);
+            return;
         }
         if (s.pendingOrder != null || s.size == 0) return;
         Order order = Order.createInvestmentOrder(id, Order.Type.MARKET, -s.size, m.getCurrentMarketPrice(),

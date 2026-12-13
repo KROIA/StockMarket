@@ -349,7 +349,12 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         f.thenAccept(r -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             if (r != Result.SUCCESS) return;
             amountBox.setText("");
-            if (!reducing) view.attachAfterFill(tp, tpAmount, sl);
+            if (!reducing && limitMode && !index()) // SM-498: the server keeps them with the pending entry
+            {
+                if (tp > 0) view.limit(Action.PLACE_TAKE_PROFIT, 0, tpAmount > 0 ? tpAmount : volume, tp, isolated, leverage);
+                if (sl > 0) view.limit(Action.SET_STOP_LOSS, 0, 0, sl, isolated, leverage);
+            }
+            else if (!reducing) view.attachAfterFill(tp, tpAmount, sl);
             changed();
         }));
     }
