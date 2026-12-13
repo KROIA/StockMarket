@@ -442,8 +442,8 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
             return;
         }
         long unreal = InvestmentTradeView.unrealized(s);
-        accountValues[0].setText(InvestmentUi.money(s.mainBalance()));
-        accountValues[1].setText(InvestmentUi.money(InvestmentTradeView.isolatedTotal(s)));
+        accountValues[0].setText(InvestmentUi.money(s.mainBalance() + s.crossUnrealized())); // SM-497: equity, not the balance
+        accountValues[1].setText(InvestmentUi.money(InvestmentTradeView.isolatedTotal(s) + InvestmentTradeView.isolatedUnrealized(s)));
         accountValues[2].setText(InvestmentUi.profit(unreal, s.paidIn()));
         accountValues[2].setTextColor(color(unreal));
         accountValues[3].setText(InvestmentUi.money(InvestmentTradeView.equity(s)));
@@ -680,7 +680,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     private void refillHistory()
     {
         InvestmentTable.refill(historyHeader, historyList, historyRows, c -> {
-            Label endedBy = InvestmentUi.label(InvestmentUi.cause(c.endedBy()));
+            Label endedBy = InvestmentUi.label("  " + InvestmentUi.cause(c.endedBy())); // indent: the duration column right next to it is right-aligned
             if (c.endedBy() == InvestmentHistory.Cause.LIQUIDATION)
                 InvestmentUi.tip(endedBy, "liquidation").setTextColor(InvestmentUi.TEXT_WARN);
             String pct = InvestmentUi.percent(c.fraction());

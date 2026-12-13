@@ -2,6 +2,7 @@ package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,8 +18,12 @@ public class InvestmentTab extends StockMarketGuiElement
 
     private final InvestmentTradeView view = new InvestmentTradeView();
     private final InvestmentPortfolioView portfolio = new InvestmentPortfolioView(view);
-    private final Button portfolioBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("tab.portfolio"), () -> showPortfolio(true)), "tab_portfolio");
-    private final Button tradeBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("tab.trade"), () -> showPortfolio(false)), "tab_trade");
+    private final Button portfolioBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("tab.portfolio"), () -> pick(true)), "tab_portfolio");
+    private final Button tradeBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("tab.trade"), () -> pick(false)), "tab_trade");
+    /** SM-497: the reason of the last refused request, shown for a few seconds next to the sub-tab buttons. */
+    private final Label status = InvestmentUi.label("");
+    /** SM-497: the sub-tab the player last picked with the buttons, kept while the client runs. */
+    private static boolean rememberedPortfolio = false;
     private boolean active = false;
 
     public InvestmentTab()
@@ -28,11 +33,19 @@ public class InvestmentTab extends StockMarketGuiElement
         addChild(portfolio);
         addChild(portfolioBtn);
         addChild(tradeBtn);
+        status.setTextColor(InvestmentUi.TEXT_WARN);
+        addChild(status);
         portfolio.setOnTrade(id -> {
             showPortfolio(false);
             view.showMarket(id);
         });
-        showPortfolio(false);
+        showPortfolio(rememberedPortfolio);
+    }
+
+    private void pick(boolean portfolio)
+    {
+        rememberedPortfolio = portfolio;
+        showPortfolio(portfolio);
     }
 
     /**
@@ -46,7 +59,9 @@ public class InvestmentTab extends StockMarketGuiElement
     {
         if (active) return;
         active = true;
-        int nr = accountNr >= 0 ? accountNr : view.getAccountNr(); // follow the trading tab's account
+        var prefs = getPlayerPreferences();
+        int remembered = prefs == null ? -1 : prefs.getLastInvestmentAccountNr(); // SM-497: the account chosen here wins
+        int nr = remembered >= 0 ? remembered : accountNr >= 0 ? accountNr : view.getAccountNr(); // else follow the trading tab's account
         if (view.getAccountNr() >= 0) view.start(view.getShownMarket(), nr);
         else view.start(preselect, accountNr);
     }
@@ -99,13 +114,18 @@ public class InvestmentTab extends StockMarketGuiElement
     }
 
     @Override
-    protected void render() {}
+    protected void render()
+    {
+        String m = InvestmentUi.activeMessage();
+        if (!m.equals(status.getText())) status.setText(m);
+    }
 
     @Override
     protected void layoutChanged()
     {
         portfolioBtn.setBounds(4, 2, SWITCH_W, SWITCH_H);
         tradeBtn.setBounds(portfolioBtn.getRight() + 2, 2, SWITCH_W, SWITCH_H);
+        status.setBounds(tradeBtn.getRight() + 6, 2, Math.max(0, getWidth() - tradeBtn.getRight() - 10), SWITCH_H);
         int top = SWITCH_H + 2;
         view.setBounds(0, top, getWidth(), getHeight() - top);
         portfolio.setBounds(0, top, getWidth(), getHeight() - top);

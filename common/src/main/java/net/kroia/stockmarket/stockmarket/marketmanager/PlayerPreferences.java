@@ -40,6 +40,7 @@ public class PlayerPreferences implements ServerSaveable {
             // Unconditional append, mirroring the fields above (client and server
             // agree on this ordering — see the matching decode below).
             buf.writeInt(prefs.lastTradingBankAccountNr);
+            buf.writeInt(prefs.lastInvestmentAccountNr); // SM-497
         }
 
         @Override
@@ -54,6 +55,7 @@ public class PlayerPreferences implements ServerSaveable {
             prefs.newsClearedBeforeMs = buf.readLong();
             // T-131: decode the last trading bank account (matches the encode order).
             prefs.lastTradingBankAccountNr = buf.readInt();
+            prefs.lastInvestmentAccountNr = buf.readInt();
             return prefs;
         }
     };
@@ -103,6 +105,9 @@ public class PlayerPreferences implements ServerSaveable {
      */
     private int lastTradingBankAccountNr = -1;
 
+    /** SM-497: the account last selected in the Investments tab, -1 = none (the trading account is used). Validated on use. */
+    private int lastInvestmentAccountNr = -1;
+
     /**
      * Creates empty default preferences (no last market, no favorites, no clear timestamp,
      * news toasts off, news never cleared, no trading account selected).
@@ -116,6 +121,7 @@ public class PlayerPreferences implements ServerSaveable {
         this.newsToastEnabled = false;
         this.newsClearedBeforeMs = 0;
         this.lastTradingBankAccountNr = -1;
+        this.lastInvestmentAccountNr = -1;
     }
 
     // --- Getters / Setters ---
@@ -245,6 +251,16 @@ public class PlayerPreferences implements ServerSaveable {
         this.lastTradingBankAccountNr = accountNr;
     }
 
+    /** @return the account last selected in the Investments tab, or -1 (SM-497) */
+    public int getLastInvestmentAccountNr() {
+        return lastInvestmentAccountNr;
+    }
+
+    /** @param accountNr the account to remember for the Investments tab, -1 to clear (SM-497) */
+    public void setLastInvestmentAccountNr(int accountNr) {
+        this.lastInvestmentAccountNr = accountNr;
+    }
+
     // --- Favorite management ---
 
     /**
@@ -323,6 +339,7 @@ public class PlayerPreferences implements ServerSaveable {
 
         // T-131: save the last trading bank account number (-1 = none/personal).
         tag.putInt("lastTradingBankAccountNr", lastTradingBankAccountNr);
+        tag.putInt("lastInvestmentAccountNr", lastInvestmentAccountNr); // SM-497
         return true;
     }
 
@@ -384,6 +401,8 @@ public class PlayerPreferences implements ServerSaveable {
         // the personal account instead of accidentally targeting account 0.
         lastTradingBankAccountNr = tag.contains("lastTradingBankAccountNr")
                 ? NbtCompat.getInt(tag, "lastTradingBankAccountNr") : -1;
+        lastInvestmentAccountNr = tag.contains("lastInvestmentAccountNr")
+                ? NbtCompat.getInt(tag, "lastInvestmentAccountNr") : -1;
         return true;
     }
 }

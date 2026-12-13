@@ -230,6 +230,9 @@ public class TradeScreen extends StockMarketGuiScreen {
     private final InvestmentTab investmentsTab = new InvestmentTab();
     private boolean investmentsTabShown = false;
     private int lastRootTab = 0;
+    /** SM-497: the root tab the player last picked, kept while the client runs. Not set by {@link #selectInvestmentsTab()} (tests). */
+    private static int rememberedRootTab = 0;
+    private boolean programmaticSelect = false;
     private long lastInvestmentCheckMs = 0;
     private static final int ROOT_TAB_TITLE_HEIGHT = 16;
     /** SM-439: false while another root tab is selected: no active-orders stream, no price subscriptions, no tick work. */
@@ -584,7 +587,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     public boolean isInvestmentsTabShown() { return investmentsTabShown; }
 
     /** SM-486: selects the Investments root tab if it exists (GUI tests; call on the client thread). */
-    public void selectInvestmentsTab() { if (investmentsTabShown) rootTabs.selectTab(1); }
+    public void selectInvestmentsTab() { if (investmentsTabShown) { programmaticSelect = true; rootTabs.selectTab(1); } }
 
     public static void openScreen()
     {
@@ -695,6 +698,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             if (enabled && !investmentsTabShown) {
                 rootTabs.addTab(Texts.ROOT_TAB_INVESTMENTS, investmentsTab);
                 investmentsTabShown = true;
+                if (rememberedRootTab == 1 && rootTabs.getSelectedTab() == 0) rootTabs.selectTab(1);
             } else if (!enabled && investmentsTabShown) {
                 rootTabs.removeTab(1);
                 investmentsTabShown = false;
@@ -705,6 +709,8 @@ public class TradeScreen extends StockMarketGuiScreen {
         if (selected < 0) { rootTabs.selectTab(0); selected = 0; }
         if (selected == lastRootTab) return;
         lastRootTab = selected;
+        if (!programmaticSelect) rememberedRootTab = selected;
+        programmaticSelect = false;
         setTradingActive(selected == 0);
         // SM-486: the Investments tab streams only while it is the selected root tab
         if (selected == 1) investmentsTab.activate(currentMarketID, selectedBankAccountNr);

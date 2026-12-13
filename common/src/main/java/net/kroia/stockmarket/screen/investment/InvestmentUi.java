@@ -7,7 +7,6 @@ import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.stockmarket.marketmanager.MarketManager;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
@@ -180,14 +179,24 @@ final class InvestmentUi
         return Component.translatable("message.stockmarket.investment.result." + result.name().toLowerCase(Locale.ROOT)).getString();
     }
 
-    /** Shows the reason of a refused request in the action bar; nothing for SUCCESS. Any thread. */
+    private static final long MESSAGE_MS = 6000;
+    private static String message = "";
+    private static long messageUntil;
+
+    /**
+     * SM-497: remembers the reason of a refused request; the {@link InvestmentTab} shows it in its status line (the
+     * action bar would be hidden behind the open screen). Nothing for SUCCESS. Any thread.
+     */
     static void showResult(InvestmentManager.Result result)
     {
         if (result == null || result == InvestmentManager.Result.SUCCESS) return;
-        Minecraft.getInstance().execute(() -> {
-            if (Minecraft.getInstance().player != null)
-                net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player,
-                        Component.literal(resultText(result)), true);
-        });
+        message = resultText(result);
+        messageUntil = System.currentTimeMillis() + MESSAGE_MS;
+    }
+
+    /** @return the refusal message to show now, or "" once it expired */
+    static String activeMessage()
+    {
+        return System.currentTimeMillis() < messageUntil ? message : "";
     }
 }

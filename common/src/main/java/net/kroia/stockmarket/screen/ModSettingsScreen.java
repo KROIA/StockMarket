@@ -111,7 +111,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         /** SM-442: the button of the Investment group that opens {@link InvestmentSettingsScreen}. */
         public static final Component INVESTMENT_BUTTON = Component.translatable(PREFIX + "setting.Investment.button");
         public static final Component INVESTMENT_BUTTON_TOOLTIP = Component.translatable(PREFIX + "setting.Investment.button.tooltip");
-        private static final String INVEST_KEY = "gui." + StockMarketMod.MOD_ID + ".investment.settings.";
+        private static final String INVEST_KEY = "gui." + StockMarketMod.MOD_ID + ".investment.";
 
         /** Heading label of a settings group ("Utilities", "ServerMarket", "VillagerTrading"). */
         public static Component group(String groupName) {
