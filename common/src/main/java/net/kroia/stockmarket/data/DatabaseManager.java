@@ -414,6 +414,17 @@ public class DatabaseManager {
      */
     public static Connection openVerified(Path dir) throws SQLException, IOException {
         Path db = dir.resolve(FILE_NAME);
+        String[] suffixes = {"", "-wal", "-shm"};
+        // Closing the last connection of a WAL db checkpoints the -wal into the .db and deletes it, so after an
+        // unclean stop (non-empty -wal) the untouched originals are copied away before the first open.
+        boolean hadWal = Files.exists(dir.resolve(FILE_NAME + "-wal")) && Files.size(dir.resolve(FILE_NAME + "-wal")) > 0;
+        Path pre = dir.resolve("precheck");
+        if (hadWal) {
+            Files.createDirectories(pre);
+            for (String suffix : suffixes)
+                if (Files.exists(dir.resolve(FILE_NAME + suffix)))
+                    Files.copy(dir.resolve(FILE_NAME + suffix), pre.resolve(FILE_NAME + suffix), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
         Connection c = null;
         String problem;
         try {
@@ -426,20 +437,32 @@ public class DatabaseManager {
             problem = e.getMessage();
             c = null;
         }
-        if (problem == null)
+        if (problem == null) {
+            if (hadWal)
+                for (String suffix : suffixes)
+                    Files.deleteIfExists(pre.resolve(FILE_NAME + suffix));
+            if (hadWal)
+                Files.deleteIfExists(pre);
             return c;
+        }
         closeQuietly(c);
 
         Path corrupt = dir.resolve("corrupt-" + java.time.LocalDateTime.now()
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
-        Files.createDirectories(corrupt);
-        for (String suffix : new String[]{"", "-wal", "-shm"})
-            if (Files.exists(dir.resolve(FILE_NAME + suffix)))
-                Files.move(dir.resolve(FILE_NAME + suffix), corrupt.resolve(FILE_NAME + suffix));
+        if (hadWal) {
+            Files.move(pre, corrupt); // holds the original .db + -wal
+            for (String suffix : suffixes)
+                Files.deleteIfExists(dir.resolve(FILE_NAME + suffix));
+        } else {
+            Files.createDirectories(corrupt);
+            for (String suffix : suffixes)
+                if (Files.exists(dir.resolve(FILE_NAME + suffix)))
+                    Files.move(dir.resolve(FILE_NAME + suffix), corrupt.resolve(FILE_NAME + suffix));
+        }
 
         String recovery;
         c = null;
-        if (Files.exists(corrupt.resolve(FILE_NAME))) {
+        if (hadWal && Files.exists(corrupt.resolve(FILE_NAME))) { // without a -wal the main file cannot be better
             Files.copy(corrupt.resolve(FILE_NAME), db);
             try {
                 c = open(db);
@@ -457,7 +480,7 @@ public class DatabaseManager {
         if (c != null) {
             recovery = "kept the main file " + FILE_NAME + " without its -wal/-shm (writes that were not checkpointed are lost)";
         } else {
-            for (String suffix : new String[]{"", "-wal", "-shm"})
+            for (String suffix : suffixes)
                 Files.deleteIfExists(dir.resolve(FILE_NAME + suffix));
             c = open(db);
             recovery = "the main file was unusable too, started with an EMPTY database";
