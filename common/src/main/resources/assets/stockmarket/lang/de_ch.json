@@ -1389,6 +1389,7 @@
   "gui.stockmarket.index_admin.create.row.no_preset": "Kein Markt-Preset für dieses Item.",
   "gui.stockmarket.index_admin.create.row.manual": "Manuell erstellen",
   "gui.stockmarket.index_admin.create.row.manual.tooltip": "Öffnet einen Dialog, um die Marktwerte selbst einzugeben.",
+  "gui.stockmarket.index_admin.create.row.remove.tooltip": "Entfernt diesen Gegenstand aus dem Index. Danach als Vorlage speichere, um die Vorlag z ändere.",
   "gui.stockmarket.index_admin.create.summary.price": "Index-Preis jetzt",
   "gui.stockmarket.index_admin.create.summary.price.tooltip": "Die Summe aus Menge x Preis über die einbezogenen Items. Wird nicht angezeigt, solange ein einbezogenes Item keinen Markt hat.",
   "gui.stockmarket.index_admin.create.summary.gross": "Margin-Basis (brutto)",

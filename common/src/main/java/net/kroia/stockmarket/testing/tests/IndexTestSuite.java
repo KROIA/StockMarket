@@ -435,6 +435,17 @@ public class IndexTestSuite extends TestSuite
         if (!a.indices.isEmpty()) return fail("the position is still there");
         if (a.mainBalance < 80_000 - 2000 || a.mainBalance > 100_000 + 2000) return fail("the isolated money did not return: main " + a.mainBalance);
         if (manager.getOpenInterest(A)[0] != 0) return fail("open interest left behind");
+        // SM-506: the name of a retired index is free again
+        IndexTrading.CreateResult again = indices.create("Gone", "", LEV, List.of(new Leg(A, 1), new Leg(B, 1)));
+        if (again.problem() != IndexDefinition.Problem.OK) return fail("the name of a retired index is still taken: " + again.problem());
+        createdIndices.add(again.def().id);
+        // SM-506: a template leg without the "enabled" field (old file) loads as enabled; a saved false survives
+        var gson = new com.google.gson.Gson();
+        var oldLeg = gson.fromJson("{\"item\":\"minecraft:stone\",\"quantity\":2}", net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg.class);
+        if (!oldLeg.enabled) return fail("an old template leg must load as enabled");
+        var off = new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg("minecraft:stone", 1);
+        off.enabled = false;
+        if (gson.fromJson(gson.toJson(off), net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg.class).enabled) return fail("enabled=false was not stored");
         return pass("retiring closes the positions at the last prices and returns the isolated money");
     }
 

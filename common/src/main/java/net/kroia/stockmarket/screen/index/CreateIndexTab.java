@@ -47,10 +47,18 @@ public class CreateIndexTab extends StockMarketGuiElement {
     /** One leg row of the editor. */
     private static final class Leg {
         final String item;
+        /** SM-506: the full stack (item + components); the registry name alone cannot tell two enchanted books apart. */
         final ItemStack stack;
         int quantity;
         boolean included = true;
-        Leg(String item, int quantity) { this.item = item; this.stack = IndexClient.stackOf(item); this.quantity = quantity; }
+        Leg(ItemStack stack, int quantity) { this.stack = stack; this.item = IndexClient.nameOf(stack); this.quantity = quantity; }
+        /** A leg of a template; an unknown item gives an empty stack, so the registry name is kept for the row text. */
+        Leg(IndexPreset.Leg t) {
+            this.stack = IndexClient.stackOf(t);
+            this.item = t.item;
+            this.quantity = t.quantity;
+            this.included = t.enabled;
+        }
     }
 
     private final StockMarketGuiScreen screen;
@@ -86,6 +94,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Label levLabel = IndexClient.tip(new Label(IndexClient.tr("create.leverages")), "create.leverages.tooltip");
     private final TextBox levBox = IndexClient.tip(new TextBox(), "create.leverages.tooltip");
     private final Label levHint = new Label(IndexClient.tr("create.leverages.hint"));
+    /** SM-506: leg whose X was clicked; removed on the next render tick, never from inside its own button click. */
+    private @Nullable Leg pendingRemove;
     private final Label[] headers = new Label[5];
     private final VerticalListView legList = new VerticalListView();
     private final List<RowView> rowViews = new ArrayList<>();
@@ -189,7 +199,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
         });
     }
 
-    private void reloadIndexNames() {
+    /** Re-reads the index names the "name taken" check uses (after a create or a delete). */
+    public void reloadIndexNames() {
         IndexClient.onMain(IndexClient.list(ItemID.INVALID_ID), list -> {
             if (list == null) return;
             indexNames = new HashSet<>();
@@ -251,7 +262,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
             StringBuilder sb = new StringBuilder();
             for (int l : p.leverages) sb.append(sb.length() == 0 ? "" : ", ").append(l);
             levBox.setText(p.leverages.isEmpty() ? globalLeverages : sb.toString());
-            for (IndexPreset.Leg l : p.legs) legs.add(new Leg(l.item, l.quantity));
+            for (IndexPreset.Leg l : p.legs) legs.add(new Leg(l));
         }
         iconView.setItemStack(IndexIcons.stackFor(iconText));
         markSelectedTemplate(); // SM-471: recolor only, never rebuild the list from inside its own button click
@@ -279,14 +290,20 @@ public class CreateIndexTab extends StockMarketGuiElement {
         return n;
     }
 
-    private boolean hasLeg(String item) {
-        for (Leg l : legs) if (l.item.equals(item)) return true;
+    /** SM-506: duplicate check on the full stack (item + components), like the server's ItemID check. */
+    private boolean hasLeg(ItemStack stack) {
+        for (Leg l : legs) if (ItemStack.isSameItemSameComponents(l.stack, stack)) return true;
         return false;
+    }
+
+    /** SM-506: market preset of a leg; only plain items have one (presets know no components). */
+    private @Nullable MarketPreset presetOf(Leg l) {
+        return l.stack.getComponentsPatch().isEmpty() ? marketPresets.get(l.item) : null;
     }
 
     private void onAddItem() {
         StockMarketGuiScreen.setScreen(new ItemPickerDialog(screen, this::hasLeg, stack -> {
-            legs.add(new Leg(IndexClient.nameOf(stack), 1));
+            legs.add(new Leg(stack, 1));
             rebuildRows();
             refreshLive();
         }));
@@ -315,7 +332,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         if (!positive) return IndexClient.problemText(IndexDefinition.Problem.NO_POSITIVE_LEG);
         if (parseLeverages() == null) return IndexClient.problemText(IndexDefinition.Problem.LEVERAGE_LIST);
         for (Leg l : legs)
-            if (l.included && IndexClient.marketOf(l.item) == null) return IndexClient.tr("create.problem_missing", l.stack.getHoverName().getString());
+            if (l.included && IndexClient.marketOf(l.stack) == null) return IndexClient.tr("create.problem_missing", l.stack.getHoverName().getString());
         if (!IndexHours.hasCommon(knownWindows())) return IndexClient.problemText(IndexDefinition.Problem.NO_COMMON_HOURS);
         return null;
     }
@@ -339,7 +356,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         List<int[]> w = new ArrayList<>();
         for (Leg l : legs) {
             if (!l.included) continue;
-            ItemID id = IndexClient.marketOf(l.item);
+            ItemID id = IndexClient.marketOf(l.stack);
             int[] h = id == null ? null : hours.get(id);
             if (h != null) w.add(h);
         }
@@ -353,7 +370,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         boolean allKnown = true;
         for (Leg l : legs) {
             if (!l.included) continue;
-            ItemID id = IndexClient.marketOf(l.item);
+            ItemID id = IndexClient.marketOf(l.stack);
             ClientMarket m = id == null ? null : getMarket(id);
             double p = Double.NaN;
             boolean estimated = false;
@@ -365,7 +382,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
                 gross += Math.abs(l.quantity) * p;
             } else {
                 allKnown = false;
-                MarketPreset mp = marketPresets.get(l.item);
+                MarketPreset mp = presetOf(l);
                 if (mp != null) { p = mp.getDefaultPrice(); estimated = true; }
             }
             parts.add(new CompositionView.Part(l.stack, l.stack.getHoverName().getString(), l.quantity, p, estimated));
@@ -401,7 +418,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         String problem = firstProblem();
         if (problem != null) { setBanner(problem, false); return; }
         List<IndexDefinition.Leg> out = new ArrayList<>();
-        for (Leg l : legs) if (l.included) out.add(new IndexDefinition.Leg(IndexClient.marketOf(l.item), l.quantity));
+        for (Leg l : legs) if (l.included) out.add(new IndexDefinition.Leg(IndexClient.marketOf(l.stack), l.quantity));
         createIndex.setClickable(false);
         IndexClient.onMain(IndexClient.admin(new IndexAdminRequest.InputData(IndexAdminRequest.Kind.CREATE, 0, nameBox.getText().trim(), iconText,
                 parseLeverages(), out, false)), res -> {
@@ -422,7 +439,12 @@ public class CreateIndexTab extends StockMarketGuiElement {
         p.icon = iconText;
         List<Integer> lev = parseLeverages();
         if (lev != null && !levBox.getText().replace(" ", "").equals(globalLeverages.replace(" ", ""))) p.leverages = lev;
-        for (Leg l : legs) p.legs.add(new IndexPreset.Leg(l.item, l.quantity == 0 ? 1 : l.quantity));
+        for (Leg l : legs) {
+            IndexPreset.Leg t = new IndexPreset.Leg(l.item, l.quantity == 0 ? 1 : l.quantity);
+            t.enabled = l.included; // SM-506: keep the include checkbox
+            t.stack = IndexClient.stackJson(l.stack); // SM-506: keep the components (enchantments ...)
+            p.legs.add(t);
+        }
         IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.SAVE, p), out -> {
             if (out != null && out.success()) {
                 templates = out.presets();
@@ -444,7 +466,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     /** Creates a leg's market from the first market preset of its item. */
     private void createFromPreset(Leg l) {
-        MarketPreset mp = marketPresets.get(l.item);
+        MarketPreset mp = presetOf(l);
         if (mp == null) return;
         CompletableFuture<ItemID> id = mp.hasRegisteredItemID() ? CompletableFuture.completedFuture(new ItemID(mp.getRegisteredItemIDShort()))
                 : IndexClient.itemIdOf(l.item);
@@ -528,6 +550,12 @@ public class CreateIndexTab extends StockMarketGuiElement {
         @Override
         protected void render() {
             long now = System.currentTimeMillis();
+            if (pendingRemove != null) {
+                legs.remove(pendingRemove);
+                pendingRemove = null;
+                rebuildRows();
+                refreshLive();
+            }
             if (now - lastLive > 1000) { lastLive = now; refreshLive(); }
         }
         @Override
@@ -547,12 +575,14 @@ public class CreateIndexTab extends StockMarketGuiElement {
         private final Label market = new Label("");
         private final Label price = new Label("");
         private final Button fromPreset;
+        /** SM-506: removes the leg from the index (and so from a template saved afterwards). */
+        private final Button remove = IndexClient.tip(new Button("X", () -> pendingRemove = leg()), "create.row.remove.tooltip");
         private final Button manual = IndexClient.tip(new Button(IndexClient.tr("create.row.manual"), () -> createManually(leg())), "create.row.manual.tooltip");
 
         RowView(Leg leg) {
             this.leg = leg;
             fromPreset = new Button(IndexClient.tr("create.row.from_preset"), () -> createFromPreset(leg()));
-            IndexClient.tipText(fromPreset, () -> IndexClient.tr(marketPresets.containsKey(leg.item) ? "create.row.from_preset.tooltip" : "create.row.no_preset"));
+            IndexClient.tipText(fromPreset, () -> IndexClient.tr(presetOf(leg) != null ? "create.row.from_preset.tooltip" : "create.row.no_preset"));
             setEnableBackground(false);
             setHeight(defaultElementHeight);
             icon = new ItemView(leg.stack);
@@ -568,7 +598,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
                 refreshLive();
             });
             shortTag.setTextColor(0xFFFF6060);
-            for (GuiElement e : new GuiElement[]{include, icon, name, minus, qty, plus, shortTag, market, price, fromPreset, manual}) addChild(e);
+            for (GuiElement e : new GuiElement[]{include, icon, name, minus, qty, plus, shortTag, market, price, fromPreset, manual, remove}) addChild(e);
         }
 
         private Leg leg() { return leg; }
@@ -590,7 +620,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         }
 
         void refresh() {
-            ItemID id = IndexClient.marketOf(leg.item);
+            ItemID id = IndexClient.marketOf(leg.stack);
             boolean exists = id != null;
             market.setText(IndexClient.tr(exists ? "create.row.exists" : "create.row.missing"));
             market.setTextColor(exists ? 0xFF60E060 : 0xFFE8901C);
@@ -598,7 +628,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
             price.setText(m == null ? "-" : String.format(Locale.ROOT, "%.2f", m.getCurrentMarketRealPrice()));
             shortTag.setText(leg.quantity < 0 ? IndexClient.tr("composition.short") : "");
             // SM-504: no preset for this item -> no "Create from preset" button, the market has to be set up manually
-            fromPreset.setEnabled(!exists && marketPresets.containsKey(leg.item));
+            fromPreset.setEnabled(!exists && presetOf(leg) != null);
             manual.setEnabled(!exists);
             name.setTextColor(leg.included ? 0xFFFFFFFF : 0xFF777777);
         }
@@ -616,7 +646,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
             shortTag.setBounds(c[2] + 98, 0, c[3] - c[2] - 98, h);
             market.setBounds(c[3], 0, c[4] - c[3], h);
             price.setBounds(c[4], 0, c[5] - c[4], h);
-            int bx = c[5] + 4, bw = Math.max(40, (getWidth() - bx) / 2);
+            int bx = c[5] + 4, bw = Math.max(40, (getWidth() - bx - 22) / 2);
+            remove.setBounds(getWidth() - 20, 0, 20, h);
             fromPreset.setBounds(bx, 0, bw - 2, h);
             manual.setBounds(bx + bw, 0, bw - 2, h);
         }

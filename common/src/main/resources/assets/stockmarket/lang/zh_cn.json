@@ -1386,6 +1386,7 @@
   "gui.stockmarket.index_admin.create.row.no_preset": "该物品没有市场预设。",
   "gui.stockmarket.index_admin.create.row.manual": "手动创建",
   "gui.stockmarket.index_admin.create.row.manual.tooltip": "打开对话框，自行输入市场数值。",
+  "gui.stockmarket.index_admin.create.row.remove.tooltip": "从指数中移除此物品。之后另存为模板即可修改模板。",
   "gui.stockmarket.index_admin.create.summary.price": "当前指数价格",
   "gui.stockmarket.index_admin.create.summary.price.tooltip": "已包含物品的 数量×价格 之和。有包含的物品没有市场时不显示。",
   "gui.stockmarket.index_admin.create.summary.gross": "保证金基数（总额）",

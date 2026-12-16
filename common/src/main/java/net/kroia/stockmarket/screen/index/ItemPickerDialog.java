@@ -21,10 +21,10 @@ public class ItemPickerDialog extends IndexDialog {
 
     /**
      * @param parent    the screen to return to
-     * @param alreadyIn tells whether an item (registry name) is already in the index
+     * @param alreadyIn tells whether this exact stack (item + components, SM-506) is already in the index
      * @param onPick    called on the render thread with the chosen item; the dialog closes first
      */
-    public ItemPickerDialog(StockMarketGuiScreen parent, Predicate<String> alreadyIn, Consumer<ItemStack> onPick) {
+    public ItemPickerDialog(StockMarketGuiScreen parent, Predicate<ItemStack> alreadyIn, Consumer<ItemStack> onPick) {
         this(parent, alreadyIn, onPick, IndexClient.tr("picker.title"), IndexClient.tr("picker.note"), IndexClient.tr("picker.already"));
     }
 
@@ -35,12 +35,12 @@ public class ItemPickerDialog extends IndexDialog {
      * @param noteText   hint under the picker
      * @param alreadyText shown instead of picking when {@code alreadyIn} refuses the item
      */
-    public ItemPickerDialog(StockMarketGuiScreen parent, Predicate<String> alreadyIn, Consumer<ItemStack> onPick,
+    public ItemPickerDialog(StockMarketGuiScreen parent, Predicate<ItemStack> alreadyIn, Consumer<ItemStack> onPick,
                             String title, String noteText, String alreadyText) {
         super(title, parent, 640, 460);
         note = new Label(noteText);
         picker = IndexClient.tip(new ItemSelectionView(stack -> {
-            if (alreadyIn.test(IndexClient.nameOf(stack))) { note.setText(alreadyText); return; }
+            if (alreadyIn.test(stack)) { note.setText(alreadyText); return; }
             onClose();
             onPick.accept(stack);
         }), "picker.search.tooltip");

@@ -443,7 +443,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
     private void onCreateManuallyClicked() {
         refreshExistingMarkets();
         StockMarketGuiScreen.setScreen(new ItemPickerDialog(screen,
-                name -> existingMarketStacks.stream().anyMatch(e -> ItemStack.isSameItemSameComponents(e, IndexClient.stackOf(name))),
+                picked -> existingMarketStacks.stream().anyMatch(e -> ItemStack.isSameItemSameComponents(e, picked)), // SM-506: picker hands over the stack
                 stack -> StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, IndexClient.nameOf(stack), ok ->
                         getMarketManager().requestMarkets().whenComplete((v, e) -> Minecraft.getInstance().execute(() -> {
                             loadCategoriesFromServer();

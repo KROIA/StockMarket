@@ -1389,6 +1389,7 @@
   "gui.stockmarket.index_admin.create.row.no_preset": "No market preset for this item.",
   "gui.stockmarket.index_admin.create.row.manual": "Create manually",
   "gui.stockmarket.index_admin.create.row.manual.tooltip": "Opens a dialog to enter the market values yourself.",
+  "gui.stockmarket.index_admin.create.row.remove.tooltip": "Removes this item from the index. Save as template afterwards to change the template.",
   "gui.stockmarket.index_admin.create.summary.price": "Index price now",
   "gui.stockmarket.index_admin.create.summary.price.tooltip": "The sum of quantity x price over the included items. Not shown while an included item has no market.",
   "gui.stockmarket.index_admin.create.summary.gross": "Margin basis (gross)",

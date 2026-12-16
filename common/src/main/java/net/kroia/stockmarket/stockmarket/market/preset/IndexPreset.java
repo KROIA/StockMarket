@@ -22,6 +22,16 @@ public class IndexPreset {
         public String item = "";
         /** Quantity, not 0. */
         public int quantity = 1;
+        /**
+         * SM-506: the editor's include checkbox. A missing field (templates saved before SM-506) loads as true because
+         * Gson keeps this initializer.
+         */
+        public boolean enabled = true;
+        /**
+         * SM-506: the full item stack as JSON (registry codec) when the item has components that matter (enchanted
+         * books, potions ...); empty = the plain item named by {@link #item}.
+         */
+        public String stack = "";
 
         public Leg() {}
         public Leg(String item, int quantity) { this.item = item; this.quantity = quantity; }
@@ -52,7 +62,7 @@ public class IndexPreset {
                 buf.writeVarInt(p.leverages.size());
                 for (int l : p.leverages) buf.writeVarInt(l);
                 buf.writeVarInt(p.legs.size());
-                for (Leg l : p.legs) { buf.writeUtf(l.item, 256); buf.writeVarInt(l.quantity); }
+                for (Leg l : p.legs) { buf.writeUtf(l.item, 256); buf.writeVarInt(l.quantity); buf.writeBoolean(l.enabled); buf.writeUtf(l.stack, 8192); }
             },
             buf -> {
                 IndexPreset p = new IndexPreset();
@@ -61,7 +71,7 @@ public class IndexPreset {
                 int n = buf.readVarInt();
                 for (int i = 0; i < n; i++) p.leverages.add(buf.readVarInt());
                 int m = buf.readVarInt();
-                for (int i = 0; i < m; i++) p.legs.add(new Leg(buf.readUtf(256), buf.readVarInt()));
+                for (int i = 0; i < m; i++) { Leg l = new Leg(buf.readUtf(256), buf.readVarInt()); l.enabled = buf.readBoolean(); l.stack = buf.readUtf(8192); p.legs.add(l); }
                 return p;
             });
 }

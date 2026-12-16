@@ -991,6 +991,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
     {
         onIndexSelected(null);
         overviewTab.refreshIndexList();
+        createIndexTab.reloadIndexNames(); // SM-506: the retired index's name is free again; the tab kept the old name list
     }
 
     /**

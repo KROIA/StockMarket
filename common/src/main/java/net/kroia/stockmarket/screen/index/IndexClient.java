@@ -100,10 +100,32 @@ public abstract class IndexClient extends StockMarketGuiElement {
     }
 
     /** @return the market of an item by registry name, or null when the item has no market (plain items only) */
-    public static @org.jetbrains.annotations.Nullable ItemID marketOf(String itemName) {
+    public static @org.jetbrains.annotations.Nullable ItemID marketOf(net.minecraft.world.item.ItemStack stack) {
+        // SM-506: compare the full stack (item + components), not the registry name: two enchanted books are different markets
         for (ItemID id : BACKEND_INSTANCES.MARKET_MANAGER.getAvailableMarkets())
-            if (id.getName().equals(itemName)) return id;
+            if (net.minecraft.world.item.ItemStack.isSameItemSameComponents(id.getStackTemplate(), stack)) return id;
         return null;
+    }
+
+    /** SM-506: @return the stack of a template leg: the stored full stack when there is one, else the plain item */
+    public static net.minecraft.world.item.ItemStack stackOf(net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg leg) {
+        var level = Minecraft.getInstance().level;
+        if (!leg.stack.isEmpty() && level != null) {
+            try {
+                var ops = net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE, level.registryAccess());
+                var r = net.minecraft.world.item.ItemStack.CODEC.parse(ops, com.google.gson.JsonParser.parseString(leg.stack)).result();
+                if (r.isPresent() && !r.get().isEmpty()) return r.get();
+            } catch (RuntimeException ignored) { /* bad template data: fall back to the plain item */ }
+        }
+        return stackOf(leg.item);
+    }
+
+    /** SM-506: @return the stack as JSON for a template, empty when it is the plain item (nothing to keep) */
+    public static String stackJson(net.minecraft.world.item.ItemStack stack) {
+        var level = Minecraft.getInstance().level;
+        if (stack.isEmpty() || level == null || stack.getComponentsPatch().isEmpty()) return "";
+        var ops = net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE, level.registryAccess());
+        return net.minecraft.world.item.ItemStack.CODEC.encodeStart(ops, stack.copyWithCount(1)).result().map(Object::toString).orElse("");
     }
 
     /** @return a stack of the item with this registry name; the empty stack when the name is unknown */
