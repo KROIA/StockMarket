@@ -446,6 +446,8 @@ public class StockMarketModBackend implements StockMarketAPI {
             BankSystemMod.getAPI().getEvents().getItemIDsRemovedEvent().addListener(ITEM_IDS_REMOVED_LISTENER);
 
             loadDataFromFiles(UtilitiesPlatform.getServer());
+            if (SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager() != null)
+                SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager().disableCurrencyMarket(); // SM-508
             resumeHistoryCleanup(); // SM-415: markets are loaded, before ITEM_IDS_REMOVED can queue a new cleanup
             preRegisterPresetItemStacks();
             // T-217: the LuckPerms listener only while Integrations.SYNC_ADMIN_FLAG_WITH_PERMISSION is on (restart-required).

@@ -1067,6 +1067,8 @@
   "gui.stockmarket.investment.settings.col.positions": "Positions",
   "gui.stockmarket.investment.settings.col.orders": "Orders",
   "gui.stockmarket.investment.settings.col.money": "Money in account",
+  "gui.stockmarket.investment.settings.col.money_short": "Money",
+  "gui.stockmarket.maintenance.currency_market": "This item is the trading currency, so it has no market.",
   "gui.stockmarket.investment.settings.col.payout": "Pay-out",
   "gui.stockmarket.investment.settings.tip.money": "Main balance plus the isolated balances of the account.",
   "gui.stockmarket.investment.settings.tip.payout": "What the account gets back in its bank account: money plus unrealized profit or loss, never below zero.",

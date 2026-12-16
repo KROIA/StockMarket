@@ -609,6 +609,12 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     @Override
     public boolean setMaintenance(boolean maintenance)
     {
+        // SM-508: a market of the trading currency stays closed (see ServerMarketManager.disableCurrencyMarket)
+        if (!maintenance && itemID.equals(BACKEND_INSTANCES.MARKET_MANAGER.getSync().getTradingCurrencyID()))
+        {
+            warn("Refused to end maintenance: " + itemID + " is the trading currency");
+            return false;
+        }
         this.settings.maintenance = maintenance;
         if (!maintenance)
             maintenanceReason = null; // SM-354: every reopen clears the close reason
@@ -626,7 +632,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     @Override
     public boolean setMaintenance(boolean maintenance, @Nullable String reasonKey)
     {
-        setMaintenance(maintenance);
+        if (!setMaintenance(maintenance)) return false;
         if (maintenance)
             maintenanceReason = reasonKey;
         return true;

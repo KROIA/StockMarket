@@ -33,6 +33,9 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
     private final Frame panel = new Frame();
     private final Label titleLabel;
     private final List<Label> messageLines = new ArrayList<>();
+    /** SM-508: the message as given; re-wrapped to the panel width on every layout. */
+    private final String message;
+    private int wrappedFor = -1;
     private final SortableListHeader<AffectedAccount> header = new SortableListHeader<>();
     private final VerticalListView list = InvestmentTable.listView();
     private final GuiElement totalRow;
@@ -46,7 +49,7 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
      *
      * @param parent    the screen to return to on Cancel and after the confirmation
      * @param title     the dialog title
-     * @param message   the explanation; line breaks separate lines (labels do not wrap)
+     * @param message   the explanation; line breaks separate paragraphs, each is word-wrapped to the dialog width (SM-508)
      * @param confirm   the label of the confirm button
      * @param accounts  the accounts that will be settled
      * @param onConfirm runs after the dialog closed when the admin confirmed
@@ -66,21 +69,16 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
         this.onConfirm = onConfirm;
         titleLabel = new Label(title);
         titleLabel.setAlignment(Label.Alignment.CENTER);
-        for (String line : message.split("\n"))
-        {
-            Label l = new Label(line);
-            l.setAlignment(Label.Alignment.LEFT);
-            l.setTextFontScale(InvestmentUi.FONT);
-            messageLines.add(l);
-        }
+        this.message = message;
 
         header.setColumns(List.of(
-                col("settings.col.account", 1.4f, GuiElement.Alignment.LEFT, Comparator.comparingInt(AffectedAccount::accountNr), null),
-                col("settings.col.positions", 0.7f, GuiElement.Alignment.RIGHT, Comparator.comparingInt(AffectedAccount::positions), null),
-                col("settings.col.orders", 0.7f, GuiElement.Alignment.RIGHT, Comparator.comparingInt(AffectedAccount::orders), null),
-                col("settings.col.money", 1.2f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(AffectedAccount::balance), "settings.tip.money"),
-                col("unrealized", 1.4f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(AffectedAccount::unrealized), "tip.unreal"),
-                col("settings.col.payout", 1.2f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(InvestmentSwitchOffDialog::payout), "settings.tip.payout")));
+                // SM-508: headers and values centered; short header texts (the full names are in the tooltips)
+                col("settings.col.account", 1.0f, Comparator.comparingInt(AffectedAccount::accountNr), null),
+                col("settings.col.positions", 1.0f, Comparator.comparingInt(AffectedAccount::positions), null),
+                col("settings.col.orders", 0.9f, Comparator.comparingInt(AffectedAccount::orders), null),
+                col("settings.col.money_short", 1.2f, Comparator.comparingLong(AffectedAccount::balance), "settings.tip.money"),
+                col("unrealized", 1.4f, Comparator.comparingLong(AffectedAccount::unrealized), "tip.unreal"),
+                col("settings.col.payout", 1.2f, Comparator.comparingLong(InvestmentSwitchOffDialog::payout), "settings.tip.payout")));
         header.setSort(0, true);
         header.setOnSortChanged(this::refill);
         totalRow = buildTotalRow();
@@ -89,7 +87,6 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
         cancelButton = new Button(InvestmentUi.tr("dialog.cancel"), this::onClose);
         panel.setBackgroundColor(PANEL_BACKGROUND);
         panel.addChild(titleLabel);
-        for (Label l : messageLines) panel.addChild(l);
         panel.addChild(header);
         panel.addChild(list);
         panel.addChild(totalRow);
@@ -105,22 +102,29 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
         return Math.max(0, a.balance() + a.unrealized());
     }
 
-    private static Column<AffectedAccount> col(String key, float weight, GuiElement.Alignment alignment,
+    private static Column<AffectedAccount> col(String key, float weight,
                                                Comparator<AffectedAccount> comparator, @Nullable String tip)
     {
-        Column<AffectedAccount> c = Column.flexible(InvestmentUi.tr(key), weight, alignment, comparator);
+        Column<AffectedAccount> c = Column.flexible(InvestmentUi.tr(key), weight, GuiElement.Alignment.CENTER, comparator);
         return tip == null ? c : c.tooltip(InvestmentUi.tr(tip));
     }
 
     private void refill()
     {
         InvestmentTable.refill(header, list, accounts, a -> List.of(
-                (GuiElement) InvestmentUi.label("#" + a.accountNr()),
-                InvestmentTable.num(String.valueOf(a.positions()), 0, false),
-                InvestmentTable.num(String.valueOf(a.orders()), 0, false),
-                InvestmentTable.num(InvestmentUi.money(a.balance()), 0, false),
-                InvestmentTable.num(InvestmentUi.signedMoney(a.unrealized()), a.unrealized(), true),
-                InvestmentTable.num(InvestmentUi.money(payout(a)), 0, false)));
+                (GuiElement) centered(InvestmentUi.label("#" + a.accountNr())),
+                centered(InvestmentTable.num(String.valueOf(a.positions()), 0, false)),
+                centered(InvestmentTable.num(String.valueOf(a.orders()), 0, false)),
+                centered(InvestmentTable.num(InvestmentUi.money(a.balance()), 0, false)),
+                centered(InvestmentTable.num(InvestmentUi.signedMoney(a.unrealized()), a.unrealized(), true)),
+                centered(InvestmentTable.num(InvestmentUi.money(payout(a)), 0, false))));
+    }
+
+    /** SM-508: a value label centered below its (centered) column header. */
+    private static Label centered(Label l)
+    {
+        l.setAlignment(GuiElement.Alignment.CENTER);
+        return l;
     }
 
     /** The Total line below the list, in the column geometry of the header. */
@@ -139,12 +143,12 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
         Label name = InvestmentUi.label(InvestmentUi.tr("stats.total"));
         name.setTextColor(InvestmentUi.TOTAL_COLOR);
         InvestmentTable.Row<AffectedAccount> row = new InvestmentTable.Row<>(header, null, List.of(
-                name,
-                InvestmentTable.num(String.valueOf(positions), 0, false),
-                InvestmentTable.num(String.valueOf(orders), 0, false),
-                InvestmentTable.num(InvestmentUi.money(balance), 0, false),
-                InvestmentTable.num(InvestmentUi.signedMoney(unrealized), unrealized, true),
-                InvestmentTable.num(InvestmentUi.money(pay), 0, false)));
+                centered(name),
+                centered(InvestmentTable.num(String.valueOf(positions), 0, false)),
+                centered(InvestmentTable.num(String.valueOf(orders), 0, false)),
+                centered(InvestmentTable.num(InvestmentUi.money(balance), 0, false)),
+                centered(InvestmentTable.num(InvestmentUi.signedMoney(unrealized), unrealized, true)),
+                centered(InvestmentTable.num(InvestmentUi.money(pay), 0, false))));
         row.setBackgroundColor(TOTAL_BACKGROUND);
         row.setEnableBackground(true);
         return row;
@@ -166,12 +170,36 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
     /** @return the accounts shown, in the order of the list (GUI tests) */
     public List<AffectedAccount> getShownAccounts() { return InvestmentTable.shown(list); }
 
+    /**
+     * SM-508: breaks every paragraph of the message (separated by line breaks) at word boundaries so it fits
+     * {@code width} pixels; the labels are rebuilt only when the width changed.
+     */
+    private void rewrap(int width)
+    {
+        if (width == wrappedFor) return;
+        wrappedFor = width;
+        for (Label l : messageLines) panel.removeChild(l);
+        messageLines.clear();
+        for (String paragraph : message.split("\n"))
+            for (String line : GuiElement.wrapText(paragraph, Math.max(1, width),
+                    t -> Math.round(titleLabel.getTextWidth(t) * InvestmentUi.FONT)).split("\n"))
+            {
+                Label l = new Label(line);
+                l.setAlignment(Label.Alignment.LEFT);
+                l.setTextFontScale(InvestmentUi.FONT);
+                messageLines.add(l);
+                panel.addChild(l);
+            }
+    }
+
     @Override
     protected void updateLayout(Gui gui)
     {
         int p = StockMarketGuiElement.padding, s = StockMarketGuiElement.spacing, eh = StockMarketGuiElement.defaultElementHeight;
         int w = getWidth(), h = getHeight();
-        int panelW = Math.min(Math.max(320, w * 70 / 100), Math.max(80, w - 2 * p));
+        // wide enough for the six centered columns (SM-508: headers overlapped on narrow panels)
+        int panelW = Math.min(Math.max(420, w * 70 / 100), Math.max(80, w - 2 * p));
+        rewrap(panelW - 2 * p);
         int lineH = Math.round(titleLabel.getTextHeight() * InvestmentUi.FONT) + 2;
         int messageH = messageLines.size() * lineH;
         int tableH = SortableListHeader.DEFAULT_HEIGHT + Math.min(accounts.size(), 8) * InvestmentTable.ROW + 2;

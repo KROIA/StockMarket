@@ -1064,6 +1064,8 @@
   "gui.stockmarket.investment.settings.col.positions": "仓位",
   "gui.stockmarket.investment.settings.col.orders": "订单",
   "gui.stockmarket.investment.settings.col.money": "账户资金",
+  "gui.stockmarket.investment.settings.col.money_short": "资金",
+  "gui.stockmarket.maintenance.currency_market": "该物品是交易货币，因此没有市场。",
   "gui.stockmarket.investment.settings.col.payout": "支付金额",
   "gui.stockmarket.investment.settings.tip.money": "主余额加上账户的逐仓余额。",
   "gui.stockmarket.investment.settings.tip.payout": "账户退回银行账户的金额:资金加未实现盈亏,不会低于零。",

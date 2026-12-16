@@ -176,6 +176,11 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket m = markets.get(marketID);
         if (m == null)
         {
+            // SM-508: the trading currency is the money of every market, it has no market of its own
+            if (marketID.equals(getTradingCurrencyID())) {
+                warn("Cannot create market for the trading currency: " + marketID);
+                return null;
+            }
             // Reject blacklisted items
             IServerBankManager bankManager = BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().getSync();
             if (bankManager != null && bankManager.isItemIDBlacklisted(marketID)) {
@@ -240,6 +245,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     public @Nullable IServerMarket createMarketWithConfig(@NotNull ItemID marketID, @NotNull MarketConfig cfg)
     {
         if (markets.containsKey(marketID)) {
+            return null;
+        }
+        if (marketID.equals(getTradingCurrencyID())) { // SM-508, see createMarket(ItemID)
+            warn("Cannot create market for the trading currency: " + marketID);
             return null;
         }
 
@@ -1335,6 +1344,32 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         if (count > 0)
             info("Bank account " + bankAccountNr + " frozen: cancelled " + count + " open order(s)");
         return count;
+    }
+
+    /** Translation key of the maintenance reason of a market whose item is the trading currency (SM-508). */
+    public static final String CURRENCY_MARKET_REASON = "gui.stockmarket.maintenance.currency_market";
+
+    /**
+     * SM-508: a market of the item that now is the trading currency would trade the currency for itself
+     * (diamonds for diamonds). Run once at master startup, after markets and investments are loaded (the new
+     * currency only takes effect with the restart): puts that market into maintenance, which cancels and
+     * refunds its player orders, and closes the investment positions on it at the last price. The market stays
+     * in the list (its history survives a switch back); {@link ServerMarket#setMaintenance} refuses to reopen it.
+     *
+     * @return true if a market was disabled by this call
+     */
+    public boolean disableCurrencyMarket()
+    {
+        ItemID currency = getTradingCurrencyID();
+        ServerMarket market = markets.get(currency);
+        if (market == null) return false;
+        boolean already = market.isUnderMaintenance() && CURRENCY_MARKET_REASON.equals(market.getMaintenanceReason());
+        if (already) return false;
+        warn("The market of " + currency + " is the trading currency: put into maintenance, orders cancelled, positions closed");
+        market.setMaintenance(true, CURRENCY_MARKET_REASON); // cancels + refunds player and inter-market orders
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(currency, "now the trading currency");
+        return true;
     }
 
     /**

@@ -1067,6 +1067,8 @@
   "gui.stockmarket.investment.settings.col.positions": "Positionen",
   "gui.stockmarket.investment.settings.col.orders": "Orders",
   "gui.stockmarket.investment.settings.col.money": "Geld im Konto",
+  "gui.stockmarket.investment.settings.col.money_short": "Gäld",
+  "gui.stockmarket.maintenance.currency_market": "Dä Gägeständ isch d Handelswährig und het drum kei Märt.",
   "gui.stockmarket.investment.settings.col.payout": "Auszahlung",
   "gui.stockmarket.investment.settings.tip.money": "Hauptguthaben plus die isolierten Guthaben des Kontos.",
   "gui.stockmarket.investment.settings.tip.payout": "Was das Konto auf sein Bankkonto zurückbekommt: Geld plus unrealisierter Gewinn oder Verlust, nie unter null.",
