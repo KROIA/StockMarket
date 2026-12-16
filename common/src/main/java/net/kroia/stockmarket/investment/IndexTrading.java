@@ -288,6 +288,8 @@ public final class IndexTrading
     {
         ServerMarket m = im.market(d.legs().get(leg).item());
         if (m != null) return m.getCurrentMarketPrice();
+        Long saved = im.removedPrice(d.legs().get(leg).item()); // SM-505: removed item, saved last price
+        if (saved != null) return saved;
         // no market: valued at the entry price (no unrealized profit)
         return p.legSize[leg] == 0 ? 0 : InvestmentMath.mulDiv(p.legEntry[leg], scale(), Math.abs(p.legSize[leg]));
     }
@@ -948,10 +950,12 @@ public final class IndexTrading
             long unitsBefore = p.units;
             book(a, d, p, realized);
             backend.LOGGER.info("[Index] account " + a.accountNr + ": " + d.name + " closed at the last prices (" + reason
-                    + "), units " + p.units + ", profit " + Arrays.stream(realized).sum());
-            Long exitPrice = price(d);
+                    + "), units " + net.kroia.banksystem.api.MoneyFormat.formatMoney(p.units, "%s") + ", profit "
+                    + net.kroia.banksystem.api.MoneyFormat.formatMoney(Arrays.stream(realized).sum()));
+            long exitPrice = 0; // SM-505: from the leg prices used above (price(d) is null when a leg market is gone)
+            for (int i = 0; i < d.legs().size(); i++) exitPrice += (long) d.legs().get(i).quantity() * legPrice(d, i, p);
             p.units = 0;
-            recordFill(a, d, p, unitsBefore, -unitsBefore, exitPrice == null ? 0 : exitPrice, Arrays.stream(realized).sum(),
+            recordFill(a, d, p, unitsBefore, -unitsBefore, exitPrice, Arrays.stream(realized).sum(),
                     cause, null, reason, balanceBefore);
         }
         p.units = 0;
@@ -1308,10 +1312,6 @@ public final class IndexTrading
         return Result.SUCCESS;
     }
 
-    /** Gross value {@code Σ |quantity| × leg price × units} at the current leg prices (raw money). */
-    private long grossAtCurrent(IndexDefinition d, long units)
-    {
-        long perUnit = 0;
     /**
      * SM-502: changes the amount and price of a queued order (limit entry or take profit, e.g. a line dragged in
      * the chart). Checked like a new order of the same kind: the old one is taken out, the new one placed, and on a
@@ -1338,6 +1338,10 @@ public final class IndexTrading
         return r;
     }
 
+    /** Gross value {@code Σ |quantity| × leg price × units} at the current leg prices (raw money). */
+    private long grossAtCurrent(IndexDefinition d, long units)
+    {
+        long perUnit = 0;
         for (IndexDefinition.Leg l : d.legs())
             perUnit += (long) Math.abs(l.quantity()) * im.market(l.item()).getCurrentMarketPrice();
         return InvestmentMath.mulDiv(perUnit, units, scale());

@@ -108,6 +108,18 @@ public final class InvestmentManager implements IInvestmentFillListener
     final Map<ItemID, Long> realizedByMarket = new HashMap<>();
     /** Last price the engine step saw per market, to detect a price change. Not saved. */
     private final Map<ItemID, Long> lastPrices = new HashMap<>();
+
+    /**
+     * SM-505: saved last prices of items that are being removed (their markets are not loaded), so the confirmed
+     * close-out values them at the last price instead of the entry price. Empty outside that call.
+     */
+    private volatile Map<ItemID, Long> removedPrices = Map.of();
+
+    /** SM-505: sets the saved last prices used for markets that are gone; pass an empty map to clear. */
+    public void setRemovedPrices(Map<ItemID, Long> prices) { removedPrices = prices; }
+
+    /** @return the saved last price of a removed item, or null */
+    @Nullable Long removedPrice(ItemID id) { return removedPrices.get(id); }
     /** Accounts whose cross pool must be checked again in the next step (a cross liquidation finished). */
     final Set<Integer> crossRecheck = new HashSet<>();
     private boolean dirty;
@@ -303,6 +315,8 @@ public final class InvestmentManager implements IInvestmentFillListener
     {
         ServerMarket m = market(id);
         if (m != null) return m.getCurrentMarketPrice();
+        Long saved = removedPrice(id); // SM-505
+        if (saved != null) return saved;
         // No market: value at the entry price (no unrealized profit).
         return s.size == 0 ? 0 : InvestmentMath.mulDiv(s.entryValue, scale(), Math.abs(s.size));
     }

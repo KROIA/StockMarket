@@ -72,6 +72,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -766,6 +767,20 @@ public class StockMarketModBackend implements StockMarketAPI {
         int marketsDeleted = 0;
         int ordersCancelled = 0;
         List<Short> removedShorts = new ArrayList<>();
+        // SM-505: positions on a removed item close at its saved last price (the report's promise), not at the entry price
+        var investments = SERVER_INSTANCES.INVESTMENT_MANAGER;
+        MinecraftServer worldServer = UtilitiesPlatform.getServer();
+        if (investments != null && worldServer != null) {
+            Map<Short, Long> saved = net.kroia.stockmarket.investment.RemovedItemReport.savedPrices(
+                    worldServer.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+            Map<ItemID, Long> byId = new HashMap<>();
+            for (ItemID id : removed) {
+                Long price = saved.get(id.getShort());
+                if (price != null) byId.put(id, price);
+            }
+            investments.setRemovedPrices(byId);
+        }
+        try {
         for (ItemID id : removed) {
             var market = smm.getServerMarket(id);
             if (market != null) {
@@ -775,6 +790,9 @@ public class StockMarketModBackend implements StockMarketAPI {
             else if (SERVER_INSTANCES.INVESTMENT_MANAGER != null) // SM-436: positions without a market
                 SERVER_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(id, "item removed");
             removedShorts.add(id.getShort());
+        }
+        } finally {
+            if (investments != null) investments.setRemovedPrices(Map.of());
         }
 
         // SM-414: one db-worker job deletes all their history in one transaction and reports a row-weighted progress

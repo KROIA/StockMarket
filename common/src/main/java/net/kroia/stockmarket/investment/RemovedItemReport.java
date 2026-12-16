@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.investment;
 
 import net.kroia.banksystem.BankSystemModSettings;
+import net.kroia.banksystem.api.MoneyFormat;
 import net.kroia.banksystem.api.StartupRefusalContributor;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
@@ -58,10 +59,21 @@ public final class RemovedItemReport
         if (!io.fileExists(accounts)) return null;
         CompoundTag investments = io.readDataCompound(accounts);
         if (investments == null) return null;
-        Path marketFolder = data.resolve("MarketManager");
-        Map<String, ListTag> markets = io.folderExists(marketFolder) ? io.readDataCompoundListMap(marketFolder) : Map.of();
-        return build(investments, readPrices(markets.get("markets")), parseRemoved(removedItems),
+        return build(investments, savedPrices(world), parseRemoved(removedItems),
                 BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+    }
+
+    /**
+     * SM-505: the saved last price per ItemID short of a world folder. Also used by the confirmed close-out, whose
+     * removed markets are no longer loaded, so the positions close at the same price this report promised.
+     */
+    public static Map<Short, Long> savedPrices(Path world)
+    {
+        DataPersistence io = new DataPersistence(DataPersistence.JsonFormat.COMPACT,
+                DataPersistence.NbtFormat.COMPRESSED, DataManager.BASE_PATH);
+        Path marketFolder = world.resolve(DataManager.BASE_PATH).resolve("MarketManager");
+        Map<String, ListTag> markets = io.folderExists(marketFolder) ? io.readDataCompoundListMap(marketFolder) : Map.of();
+        return readPrices(markets.get("markets"));
     }
 
     /** @return short ID to BankSystem's description line, for every line that starts with {@code #<id>} */
@@ -127,8 +139,8 @@ public final class RemovedItemReport
                 short id = e.getKey().getShort();
                 if (!removed.containsKey(id) || s.size == 0) continue;
                 long price = priceOrEntry(prices, id, s.size, s.entryValue, scale);
-                lines.add(removed.get(id) + ": " + (s.size > 0 ? "long " : "short ") + Math.abs(s.size)
-                        + ", last price " + price + ", closing result "
+                lines.add(removed.get(id) + ": " + (s.size > 0 ? "long " : "short ") + plain(Math.abs(s.size))
+                        + ", last price " + plain(price) + ", closing result "
                         + signed(InvestmentMath.unrealized(s.size, s.entryValue, price, scale)));
             }
             for (Map.Entry<Integer, IndexPosition> e : a.indices.entrySet())
@@ -143,7 +155,7 @@ public final class RemovedItemReport
                     long price = priceOrEntry(prices, id, p.legSize[l], p.legEntry[l], scale);
                     result += InvestmentMath.unrealized(p.legSize[l], p.legEntry[l], price, scale);
                 }
-                lines.add("index \"" + d.name + "\": " + p.units + " unit(s), closing result " + signed(result));
+                lines.add("index \"" + d.name + "\": " + plain(p.units) + " unit(s), closing result " + signed(result));
             }
             if (lines.isEmpty()) continue;
             out.append("\n  account ").append(a.accountNr).append(':');
@@ -171,8 +183,15 @@ public final class RemovedItemReport
         return size == 0 ? 0 : InvestmentMath.mulDiv(entryValue, scale, Math.abs(size));
     }
 
+    /** Units and prices like the screens show them (SM-505: no raw fixed-point numbers). */
+    private static String plain(long raw)
+    {
+        return MoneyFormat.formatMoney(raw, "%s");
+    }
+
+    /** Money like the event rows: the server's money pattern, a plus sign for a profit. */
     private static String signed(long v)
     {
-        return v > 0 ? "+" + v : String.valueOf(v);
+        return (v > 0 ? "+" : "") + MoneyFormat.formatMoney(v);
     }
 }

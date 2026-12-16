@@ -88,12 +88,15 @@ public class RemovedItemReportTestSuite extends TestSuite {
         String text = RemovedItemReport.build(savedFile(), prices, Map.of((short) 5, "#5 mod:ore (mod)"), 100);
         if (text == null) return fail("no report");
         if (!text.contains("account 7")) return fail("account missing: " + text);
-        if (!text.contains("#5 mod:ore (mod): long 1000, last price 110, closing result +100")) return fail("direct line: " + text);
-        if (!text.contains("index \"Alpha\": 10 unit(s), closing result -100")) return fail("index line: " + text);
+        if (!text.contains("#5 mod:ore (mod): long " + f(1000) + ", last price " + f(110) + ", closing result +" + net.kroia.banksystem.api.MoneyFormat.formatMoney(100))) return fail("direct line: " + text);
+        if (!text.contains("index \"Alpha\": " + f(10) + " unit(s), closing result " + net.kroia.banksystem.api.MoneyFormat.formatMoney(-100))) return fail("index line: " + text);
         if (!text.contains("retired: \"Alpha\"")) return fail("retired list: " + text);
         if (text.contains("Beta") || text.contains("#8")) return fail("unaffected entry listed: " + text);
         return pass("report ok");
     }
+
+    /** SM-505: raw units formatted like the screens (the report no longer prints raw fixed-point numbers). */
+    private static String f(long raw) { return net.kroia.banksystem.api.MoneyFormat.formatMoney(raw, "%s"); }
 
     private TestResult nothingAffected() {
         String text = RemovedItemReport.build(savedFile(), Map.of(), Map.of((short) 99, "#99 x:y (x)"), 100);
