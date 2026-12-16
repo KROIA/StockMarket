@@ -162,10 +162,10 @@ public class DatabaseTestSuite extends TestSuite {
                 st.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, k INTEGER, v TEXT)");
                 st.execute("CREATE INDEX t_kv ON t (k, v)");
                 insertRows(c, 500);
-                st.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+                checkpoint(c);
                 Files.copy(a.resolve(db), b.resolve(db)); // the "restored" older copy
                 insertRows(c, 2000);
-                st.execute("PRAGMA wal_checkpoint(TRUNCATE)"); // newer main; the next WAL is a new generation
+                checkpoint(c); // newer main; the next WAL is a new generation
                 insertRows(c, 2000); // stays in the WAL
                 Files.copy(a.resolve(db + "-wal"), b.resolve(db + "-wal")); // copied while open
             }
@@ -208,6 +208,13 @@ public class DatabaseTestSuite extends TestSuite {
         }
         c.commit();
         c.setAutoCommit(true);
+    }
+
+    /** The checkpoint returns a row; its statement must be closed, or the next commit fails with "statements in progress". */
+    private static void checkpoint(Connection c) throws java.sql.SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("PRAGMA wal_checkpoint(TRUNCATE)")) {
+            rs.next();
+        }
     }
 
     private static String quickCheckOf(Connection c) throws java.sql.SQLException {
