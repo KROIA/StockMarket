@@ -473,13 +473,13 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         return false;
     }
 
-    /** The portfolio's panels, lists and charts are on screen; the pending-orders tab is selected first. */
+    /** The portfolio's panels, lists and charts are on screen; the Open positions tab is selected first. */
     private TestResult test_portfolioWidgets(Ctx c) {
         InvestmentPortfolioView v = c.view();
         for (GuiElement e : List.of(v.getDepositButton(), v.getPie(), v.getPositionsList(), v.getTabs(), v.getChart(), v.getStatsList()))
             if (node(e) == null) return fail("widget not shown: " + e.getClass().getSimpleName());
         if (node(c.screen().getView().getChart()) != null) return fail("the trade view's chart shows behind the portfolio");
-        if (v.getTabs().getSelectedTab() != 0) return fail("selected tab " + v.getTabs().getSelectedTab() + ", expected Pending orders");
+        if (v.getTabs().getSelectedTab() != 0) return fail("selected tab " + v.getTabs().getSelectedTab() + ", expected Open positions");
         if (!Gui.waitUntil(() -> v.getStatistics() != null, OPEN_TICKS)) return fail("no statistics from the server");
         if (v.getChart().getSeries().isEmpty()) return fail("profit chart has no Total line");
         return pass("account panel, pie chart, positions, tabs, profit chart and per-item list shown");
@@ -494,13 +494,13 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         List<InvestmentHistory.ClosedPosition> server = await(await(c.server().submit(() -> manager().historyPage(
                 c.setup().account, InvestmentHistory.PageKind.CLOSED, 0, 50, false)), WAIT_MS), WAIT_MS).closed();
         if (server.size() != 1) return fail("server has " + server.size() + " closed positions, expected 1");
-        String problem = click(v.getTabs().getTabTitleElement(1));
+        String problem = click(v.getTabs().getTabTitleElement(2));
         if (problem != null) return fail(problem);
         if (!Gui.waitUntil(() -> v.getHistoryRows().size() == 1, OPEN_TICKS))
             return fail("history rows " + v.getHistoryRows().size() + ", server 1");
         if (!v.getHistoryRows().get(0).equals(server.get(0))) return fail("history row " + v.getHistoryRows().get(0) + " vs server " + server.get(0));
 
-        problem = click(v.getTabs().getTabTitleElement(2));
+        problem = click(v.getTabs().getTabTitleElement(3));
         if (problem != null) return fail(problem);
         if (!Gui.waitUntil(() -> v.getEventRows().size() >= 2, OPEN_TICKS)) return fail("events " + v.getEventRows().size() + ", expected the two fills");
         if (v.getEventRows().stream().noneMatch(InvestmentPortfolioView.EventRow::unread)) return fail("no event shown unread");
@@ -530,6 +530,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         InvestmentPortfolioView v = c.view();
         if (!Gui.waitUntil(() -> v.getShownPending().size() == 2, OPEN_TICKS)) return fail("pending rows " + v.getShownPending().size() + ", expected 2");
         final int priceColumn = 4;
+        Gui.onClient(() -> v.getTabs().selectTab(1)); // SM-510: the pending orders are the second tab now
+        Gui.waitTicks(2);
         String problem = clickColumn(v.getPendingHeader(), priceColumn);
         if (problem != null) return fail(problem);
         if (!Gui.waitUntil(() -> prices(v).equals(List.of(PRICE * 8 / 10, PRICE * 9 / 10)), DATA_TICKS))
@@ -716,13 +718,14 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         return pass(all.size() + " name labels fit their column and are right-aligned");
     }
 
-    /** The Pending orders and Events tab titles fit with a three-digit count (no scrolling text). */
+    /** The Open positions, Pending orders and Events tab titles fit with a three-digit count (no scrolling text). */
     private TestResult test_tabLabels(Ctx c) {
         InvestmentPortfolioView v = c.view();
-        for (var l : List.of(v.getPendingTitle(), v.getEventsTitle())) {
+        for (var l : List.of(v.getPositionsTitle(), v.getPendingTitle(), v.getEventsTitle())) {
             String old = l.getText();
             Gui.onClient(() -> l.setText(net.minecraft.network.chat.Component.translatable(
-                    l == v.getPendingTitle() ? "gui.stockmarket.investment.tab.pending" : "gui.stockmarket.investment.tab.events_unread", 999).getString()));
+                    l == v.getPositionsTitle() ? "gui.stockmarket.investment.portfolio.open_positions"
+                    : l == v.getPendingTitle() ? "gui.stockmarket.investment.tab.pending" : "gui.stockmarket.investment.tab.events_unread", 999).getString()));
             // force a layout pass of the tab element (it resets Label titles to their text width + 6), then measure
             var tabs = v.getTabs();
             Gui.onClient(() -> {

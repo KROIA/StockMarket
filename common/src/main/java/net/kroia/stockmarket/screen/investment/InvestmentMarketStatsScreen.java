@@ -111,6 +111,7 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         icon.setShowTooltip(true);
         chart.setSpaceFitsValueAxisOnly(true);
         chart.setAllowNegativeValues(true); // the net flow and the bank result go below 0
+        chart.setOverlayTimescaleButtons(true); // SM-510: same as the portfolio chart, gains the button row's height
         chart.setLiveView(true);
         chart.setTimescaleChangeListener(ms -> {
             windowMs = ms;

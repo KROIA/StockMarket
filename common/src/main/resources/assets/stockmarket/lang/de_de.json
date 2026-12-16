@@ -924,6 +924,7 @@
   "gui.stockmarket.investment.tip.tab_market": "Order, die sofort zu den besten verfügbaren Preisen ausgeführt wird.",
   "gui.stockmarket.investment.tip.tab_limit": "Order, die im Orderbuch wartet, bis der Preis dein Limit erreicht.",
   "gui.stockmarket.investment.tip.tab_position": "Deine Position in diesem Item.",
+  "gui.stockmarket.investment.tip.tab_positions": "Deine offenen Positionen: mit Handel ändern oder mit Schließen beenden.",
   "gui.stockmarket.investment.tip.tab_pending": "Wartende Orders: Limit-Einstiege, Take Profits und Stop Losses.",
   "gui.stockmarket.investment.tip.tab_fills": "Jede einzelne Ausführung deiner Orders in diesem Item.",
   "gui.stockmarket.investment.tip.search": "Märkte nach Namen suchen.",

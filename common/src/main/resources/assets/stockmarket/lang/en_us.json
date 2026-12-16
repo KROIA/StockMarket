@@ -924,6 +924,7 @@
   "gui.stockmarket.investment.tip.tab_market": "Order that is filled at once at the best prices available.",
   "gui.stockmarket.investment.tip.tab_limit": "Order that waits in the order book until the price reaches your limit.",
   "gui.stockmarket.investment.tip.tab_position": "Your position in this item.",
+  "gui.stockmarket.investment.tip.tab_positions": "Your open positions: change them with Trade or close them with Close.",
   "gui.stockmarket.investment.tip.tab_pending": "Orders that are waiting: limit entries, take profits and stop losses.",
   "gui.stockmarket.investment.tip.tab_fills": "Every single execution of your orders in this item.",
   "gui.stockmarket.investment.tip.search": "Search the markets by name.",

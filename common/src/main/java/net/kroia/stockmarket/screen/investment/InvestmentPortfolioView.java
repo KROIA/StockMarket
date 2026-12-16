@@ -33,7 +33,7 @@ import java.util.function.Consumer;
 /**
  * SM-441: the "Portfolio" view of the investment screens (design section 10, mockup frame 2), self-contained so the
  * root tabs (SM-439) can host it. Left: the investment account with Deposit / Withdraw and the pie chart "Positions
- * by value" with its legend. Right: the open positions, the tabs Pending orders | History | Events and the statistics
+ * by value" with its legend. Right: the tabs Open positions | Pending orders | History | Events and the statistics
  * with the profit chart (BankSystem's {@link BalanceHistoryChart}) and the per-item list that is the chart's legend.
  * <p>
  * It has no stream of its own: the account, its snapshot, the requests and the dialogs belong to the
@@ -47,7 +47,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     private static final long RELOAD_MS = 2000;
     /** The statistics (open profit, profit series) are refreshed this often while nothing changes. */
     private static final long STATS_REFRESH_MS = 30_000;
-    private static final int TAB_PENDING = 0, TAB_HISTORY = 1, TAB_EVENTS = 2;
+    private static final int TAB_POSITIONS = 0, TAB_PENDING = 1, TAB_HISTORY = 2, TAB_EVENTS = 3; // SM-510: Open positions is the first tab
 
     // ── row data (records: a list is rebuilt only when its rows changed) ────
 
@@ -99,14 +99,13 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     private List<LegendEntry> legendEntries = List.of();
 
     // positions
-    private final Box positionsBox;
-    private final Label positionsTitle = InvestmentUi.label("");
+    private final Label positionsTitle = tabTitle(InvestmentUi.tr("portfolio.open_positions", 999)); // SM-510: tab title with the count
     private final SortableListHeader<PositionRow> positionsHeader = new SortableListHeader<>();
     private final VerticalListView positionsList = InvestmentTable.listView();
     private final Label footnote = InvestmentUi.label(InvestmentUi.tr("cross_footnote"));
     private List<PositionRow> positionRows = List.of();
 
-    // tabs
+    // tabs: open positions, pending orders, history, events
     private final TabElement tabs = new TabElement();
     private final Label pendingTitle = tabTitle(InvestmentUi.tr("tab.pending", 999));
     private final Label eventsTitle = tabTitle(InvestmentUi.tr("tab.events_unread", 999));
@@ -190,7 +189,6 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         addChild(pieBox);
 
         // positions
-        positionsBox = new Box(this::layoutPositions);
         positionsHeader.setColumns(List.of(
                 col("col.item", 1.6f, Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
                 col("margin", 0.9f, Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
@@ -206,8 +204,6 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         positionsHeader.setOnSortChanged(this::refillPositions);
         footnote.setTextColor(InvestmentUi.TEXT_DIM);
         footnote.setTextFontScale(0.6f);
-        for (GuiElement e : new GuiElement[]{positionsTitle, positionsHeader, positionsList, footnote}) positionsBox.addChild(e);
-        addChild(positionsBox);
 
         // tabs: pending orders, history, events
         pendingHeader.setColumns(List.of(
@@ -238,11 +234,12 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         eventsHeader.setSort(0, false); // newest first
         eventsHeader.setOnSortChanged(this::refillEvents);
         tabs.setTextFontScale(InvestmentUi.FONT);
-        tabs.addTab(pendingTitle, new ListTab(pendingHeader, pendingList));
-        tabs.addTab(InvestmentUi.tr("tab.history"), new ListTab(historyHeader, historyList));
-        tabs.addTab(eventsTitle, new ListTab(eventsHeader, eventsList));
-        tabs.setTitleElementHoverTooltipSupplier(k -> InvestmentUi.tr(k == TAB_PENDING ? "tip.tab_pending"
-                : k == TAB_HISTORY ? "tip.tab_history" : "tip.tab_events"));
+        tabs.addTab(positionsTitle, new ListTab(positionsHeader, positionsList, footnote));
+        tabs.addTab(pendingTitle, new ListTab(pendingHeader, pendingList, null));
+        tabs.addTab(InvestmentUi.tr("tab.history"), new ListTab(historyHeader, historyList, null));
+        tabs.addTab(eventsTitle, new ListTab(eventsHeader, eventsList, null));
+        tabs.setTitleElementHoverTooltipSupplier(k -> InvestmentUi.tr(k == TAB_POSITIONS ? "tip.tab_positions"
+                : k == TAB_PENDING ? "tip.tab_pending" : k == TAB_HISTORY ? "tip.tab_history" : "tip.tab_events"));
         addChild(tabs);
 
         // statistics
@@ -251,6 +248,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         chartTitle.setAlignment(Alignment.RIGHT);
         chart.setSpaceFitsValueAxisOnly(true); // BS-317: Space as in the candlestick chart
         chart.setAllowNegativeValues(true); // SM-441: losses are shown below the 0 line (needs the BS dev_2.4.0 chart option)
+        chart.setOverlayTimescaleButtons(true); // SM-510: period buttons inside the canvas like the candlestick chart (no reserved row)
         chart.setLiveView(true); // time axis: rescales while the data is shorter than the span, then scrolls with the clock
         chart.setTimescaleChangeListener(ms -> {
             windowMs = ms;
@@ -768,10 +766,12 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     public BalanceHistoryChart getChart() { return chart; }
     /** @return the pie chart (GUI tests) */
     public PieChart getPie() { return pie; }
-    /** @return the tabs Pending orders | History | Events (GUI tests) */
+    /** @return the tabs Open positions | Pending orders | History | Events (GUI tests) */
     public TabElement getTabs() { return tabs; }
     /** @return the Deposit button (GUI tests) */
     public Button getDepositButton() { return depositBtn; }
+    /** @return the title label of the Open positions tab (GUI tests) */
+    public Label getPositionsTitle() { return positionsTitle; }
     /** @return the open positions list (GUI tests) */
     public VerticalListView getPositionsList() { return positionsList; }
     /** @return the statistics per item list (GUI tests) */
@@ -790,10 +790,10 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         accountBox.setBounds(P, accountButton.getBottom() + S, leftW, accountH);
         pieBox.setBounds(P, accountBox.getBottom() + S, leftW, h - accountBox.getBottom() - S - P);
 
+        // SM-510: the tabs (incl. the open positions) take 34 % of the height, the statistics get the rest
         int restH = h - 2 * P;
-        int posH = restH * 22 / 100, tabsH = restH * 24 / 100;
-        positionsBox.setBounds(rightX, P, rightW, posH);
-        tabs.setBounds(rightX, positionsBox.getBottom() + S, rightW, tabsH);
+        int tabsH = restH * 34 / 100;
+        tabs.setBounds(rightX, P, rightW, tabsH);
         statsBox.setBounds(rightX, tabs.getBottom() + S, rightW, h - tabs.getBottom() - S - P);
     }
 
@@ -825,20 +825,15 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         pieNote.setBounds(P, pieTotal.getBottom(), w, noteH);
     }
 
-    private void layoutPositions()
-    {
-        int w = positionsBox.getWidth() - 2 * P, h = positionsBox.getHeight();
-        positionsTitle.setBounds(P, 2, w, KEY_ROW);
-        InvestmentTable.place(positionsHeader, positionsList, P, positionsTitle.getBottom(), w, h - positionsTitle.getBottom() - 9 - 2);
-        footnote.setBounds(P, positionsList.getBottom() + 1, w, 8);
-    }
-
     private void layoutStats()
     {
         int w = statsBox.getWidth() - 2 * P, h = statsBox.getHeight();
         statsTitle.setBounds(P, 2, w / 3, KEY_ROW);
         chartTitle.setBounds(P + w / 3, 2, w - w / 3, KEY_ROW);
-        int chartH = Math.max(40, (h - KEY_ROW) * 50 / 100);
+        // SM-510: the chart takes the freed height: 62 % of the box, but the 8 totals rows below it must stay on screen
+        // (at small sizes the chart shrinks down to 40 px first)
+        int totalsH = totalKeys.length * KEY_ROW;
+        int chartH = Math.max(40, Math.min((h - KEY_ROW) * 62 / 100, h - KEY_ROW - 1 - S - totalsH - P));
         chart.setBounds(P, statsTitle.getBottom() + 1, w, chartH);
         int y = chart.getBottom() + S;
         int totalsW = Math.max(120, w * 32 / 100);
@@ -876,13 +871,17 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     {
         private final SortableListHeader<?> header;
         private final VerticalListView list;
+        /** Optional small note under the list (the cross footnote of the open positions). */
+        private final @Nullable Label note;
 
-        ListTab(SortableListHeader<?> header, VerticalListView list)
+        ListTab(SortableListHeader<?> header, VerticalListView list, @Nullable Label note)
         {
             this.header = header;
             this.list = list;
+            this.note = note;
             addChild(header);
             addChild(list);
+            if (note != null) addChild(note);
         }
 
         @Override
@@ -891,7 +890,9 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         @Override
         protected void layoutChanged()
         {
-            InvestmentTable.place(header, list, 3, 3, getWidth() - 6, getHeight() - 6);
+            int noteH = note == null ? 0 : 9;
+            InvestmentTable.place(header, list, 3, 3, getWidth() - 6, getHeight() - 6 - noteH);
+            if (note != null) note.setBounds(3, list.getBottom() + 1, getWidth() - 6, 8);
         }
     }
 

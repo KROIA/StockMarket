@@ -921,6 +921,7 @@
   "gui.stockmarket.investment.tip.tab_market": "以当前最优价格立即成交的订单。",
   "gui.stockmarket.investment.tip.tab_limit": "在订单簿中等待，直到价格达到你的限价的订单。",
   "gui.stockmarket.investment.tip.tab_position": "你在此物品中的仓位。",
+  "gui.stockmarket.investment.tip.tab_positions": "你的未平仓位：可用交易按钮调整，或用平仓按钮关闭。",
   "gui.stockmarket.investment.tip.tab_pending": "等待中的订单：限价开仓、止盈和止损。",
   "gui.stockmarket.investment.tip.tab_fills": "你在此物品中每一笔订单的成交。",
   "gui.stockmarket.investment.tip.search": "按名称搜索市场。",
