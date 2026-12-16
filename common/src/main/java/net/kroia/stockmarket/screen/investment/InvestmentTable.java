@@ -43,7 +43,20 @@ final class InvestmentTable
      */
     static void place(SortableListHeader<?> header, VerticalListView list, int x, int y, int w, int h)
     {
-        header.setBounds(x, y, Math.max(0, w - list.getScrollbarThickness() - 1), SortableListHeader.DEFAULT_HEIGHT);
+        int hw = Math.max(0, w - list.getScrollbarThickness() - 1);
+        header.setBounds(x, y, hw, SortableListHeader.DEFAULT_HEIGHT);
+        // SM-503: the column geometry stays as wide as the rows, but the header bar must cover the scrollbar too:
+        // a background-only filler child sits right of the header (children are not clipped to their parent).
+        GuiElement filler = null;
+        for (GuiElement c : header.getChilds())
+            if (c instanceof Filler) filler = c;
+        if (filler == null)
+        {
+            filler = new Filler();
+            filler.setBackgroundColor(header.getBackgroundColor());
+            header.addChild(filler);
+        }
+        filler.setBounds(hw, 0, w - hw, SortableListHeader.DEFAULT_HEIGHT);
         list.setBounds(x, header.getBottom(), w, Math.max(0, h - SortableListHeader.DEFAULT_HEIGHT));
     }
 
@@ -93,6 +106,18 @@ final class InvestmentTable
         l.setText(text);
         if (colored && sign != 0) l.setTextColor(sign < 0 ? InvestmentUi.TEXT_WARN : InvestmentUi.TEXT_GOOD);
         return l;
+    }
+
+    /** Draws only the (default) background; widens a header over its list's scrollbar. */
+    private static final class Filler extends GuiElement
+    {
+        Filler() { setEnableOutline(false); }
+
+        @Override
+        protected void render() {}
+
+        @Override
+        protected void layoutChanged() {}
     }
 
     /** One list row; its cells follow the column geometry of the header. */

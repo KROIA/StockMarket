@@ -27,6 +27,8 @@ public class InvestmentAdminDialog extends StockMarketGuiScreen
 
     private final List<Label> lines = new ArrayList<>();
     private final Label warn = InvestmentUi.label("");
+    /** SM-503: the warning is two sentences, shown on two lines. */
+    private final Label warn2 = InvestmentUi.label("");
     private final Frame frame = new Frame();
     private final Label titleLabel = InvestmentUi.label("");
     private final Button cancelBtn, okBtn;
@@ -46,8 +48,20 @@ public class InvestmentAdminDialog extends StockMarketGuiScreen
             lines.add(l);
             frame.addChild(l);
         }
-        warn.setText(warning == null ? "" : warning);
+        // SM-503: break after the first sentence, else at the space nearest the middle
+        String w1 = warning == null ? "" : warning, w2 = "";
+        int cut = w1.indexOf(". ");
+        if (cut < 0) cut = w1.lastIndexOf(' ', w1.length() / 2);
+        else cut++;
+        if (cut > 0)
+        {
+            w2 = w1.substring(cut).trim();
+            w1 = w1.substring(0, cut).trim();
+        }
+        warn.setText(w1);
+        warn2.setText(w2);
         warn.setTextColor(InvestmentUi.TEXT_DIM);
+        warn2.setTextColor(InvestmentUi.TEXT_DIM);
         amountBox = onAmount == null ? null : new TextBox();
         if (amountBox != null)
         {
@@ -69,7 +83,7 @@ public class InvestmentAdminDialog extends StockMarketGuiScreen
         frame.setBackgroundColor(0xEE303030);
         frame.setEnableOutline(true);
         addElement(frame);
-        for (var e : new net.kroia.modutilities.gui.elements.base.GuiElement[]{titleLabel, warn, cancelBtn, okBtn}) frame.addChild(e);
+        for (var e : new net.kroia.modutilities.gui.elements.base.GuiElement[]{titleLabel, warn, warn2, cancelBtn, okBtn}) frame.addChild(e);
         refresh();
     }
 
@@ -125,7 +139,7 @@ public class InvestmentAdminDialog extends StockMarketGuiScreen
     {
         int fw = Math.min(getWidth() - 20, 440);
         int fh = P + ROW + 4 + lines.size() * ROW + (amountBox != null ? 2 * ROW + 8 : 0)
-                + (warn.getText().isEmpty() ? 0 : ROW + 6) + 6 + ROW + 4 + P;
+                + (warn.getText().isEmpty() ? 0 : ROW + 6 + (warn2.getText().isEmpty() ? 0 : ROW)) + 6 + ROW + 4 + P;
         frame.setBounds((getWidth() - fw) / 2, (getHeight() - fh) / 2, fw, fh);
         int w = fw - 2 * P, half = w / 2, y = P;
         titleLabel.setBounds(P, y, w, ROW);
@@ -143,6 +157,7 @@ public class InvestmentAdminDialog extends StockMarketGuiScreen
             y += ROW + 4;
         }
         if (!warn.getText().isEmpty()) warn.setBounds(P, y + 4, w, ROW);
+        if (!warn2.getText().isEmpty()) warn2.setBounds(P, y + 4 + ROW, w, ROW);
         int by = fh - P - ROW - 4;
         if (cancelBtn.isEnabled())
         {

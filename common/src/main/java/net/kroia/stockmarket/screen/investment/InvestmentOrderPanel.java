@@ -158,7 +158,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         hint.setTextColor(InvestmentUi.TEXT_WARN);
         hint.setEnableBackground(false);
         hint.setEnableOutline(false);
-        InvestmentUi.tip(balLabel, () -> isolated ? "iso" : "main");
+        InvestmentUi.tip(balLabel, () -> isolated ? "iso" : "cross_equity");
         submitBtn = new Button("", this::submit);
         submitBtn.setTextFontScale(0.8f);
 
@@ -444,7 +444,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         }
         else
         {
-            balLabel.setText(InvestmentUi.tr("main_balance"));
+            balLabel.setText(InvestmentUi.tr("cross_equity")); // SM-503: it shows the equity of the cross pool, not the main balance
             balValue.setText(s == null ? "--" : InvestmentUi.tr("value_free", InvestmentUi.money(s.mainBalance() + s.crossUnrealized()),
                     InvestmentUi.money(s.crossAvailable()))); // SM-496: equity of the cross pool, shrinks towards 0 near liquidation
         }

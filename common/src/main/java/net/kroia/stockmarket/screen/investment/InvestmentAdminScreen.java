@@ -85,6 +85,11 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private final Label invLockLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_inv_lock");
     private final Label revisionLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_revision");
     private final Label hintLabel = InvestmentUi.label("");
+    /** SM-503: shown next to the "account changed" notice: drops the queued actions and loads the account again. */
+    private final Button reloadBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.reload"), () -> {
+        queue.clear();
+        poll(true);
+    }), "admin_reload");
 
     private final Label moneyTitle = InvestmentUi.label(InvestmentUi.tr("admin.money"));
     private final SortableListHeader<MoneyRow> moneyHeader = new SortableListHeader<>();
@@ -171,8 +176,8 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                 col("col.entry", 0.8f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::entryPrice), "tip.entry"),
                 col("col.exit", 0.8f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::exitPrice), "tip.exit"),
                 col("pl", 1.6f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::profit), "tip.history_pl"),
-                col("col.ended_by", 1f, GuiElement.Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> InvestmentUi.cause(c.endedBy())), "tip.ended_by"),
-                col("col.closed", 1f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::closedMs), null)));
+                col("col.ended_by", 1.2f, GuiElement.Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> InvestmentUi.cause(c.endedBy())), "tip.ended_by"),
+                col("col.closed", 1.3f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::closedMs), null)));
         historyHeader.setSort(7, false);
         historyHeader.setOnSortChanged(this::refillHistory);
         eventsHeader.setColumns(List.of(
@@ -197,7 +202,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         tabs.addTab(InvestmentUi.tr("tab.history"), new ListTab(historyHeader, historyList));
         tabs.addTab(InvestmentUi.tr("tab.events"), new ListTab(eventsHeader, eventsList));
 
-        for (GuiElement e : new GuiElement[]{backBtn, titleLabel, saveBtn, bankLockLabel, invLockLabel, revisionLabel, hintLabel,
+        for (GuiElement e : new GuiElement[]{backBtn, titleLabel, saveBtn, bankLockLabel, invLockLabel, revisionLabel, hintLabel, reloadBtn,
                 moneyTitle, moneyHeader, moneyList, unrealLabel, unrealValue, equityLabel, equityValue,
                 lockBtn, payOutBtn, clearBtn, pendingTitle, pendingList, tabs, bankTitle, statsBtn, bankHeader, bankList})
             addElement(e);
@@ -251,13 +256,19 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     /** Loads the account; the answer is shown on the client thread. */
     private void poll()
     {
+        poll(false);
+    }
+
+    /** @param reload true = take the loaded revision as the new base (the Reload button) */
+    private void poll(boolean reload)
+    {
         pollTicks = 0;
         if (requestRunning) return;
         requestRunning = true;
         BACKEND_INSTANCES.NETWORKING.INVESTMENT_ADMIN_REQUEST.sendRequestToServer(InvestmentAdminRequest.InputData.get(accountNr))
                 .thenAccept(out -> Minecraft.getInstance().execute(() -> {
                     requestRunning = false;
-                    onData(out, false);
+                    onData(out, reload);
                 }));
     }
 
@@ -466,6 +477,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         saveBtn.setInteractive(!queue.isEmpty());
         saveBtn.setBackgroundColor(queue.isEmpty() ? InvestmentUi.UNSELECTED : InvestmentUi.HIGHLIGHT);
         hintLabel.setText(changedSinceLoad ? InvestmentUi.tr("admin.changed_hint") : "");
+        reloadBtn.setEnabled(changedSinceLoad);
         if (s == null)
         {
             bankLockLabel.setText("");
@@ -587,8 +599,11 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         BankRow total = new BankRow(null, InvestmentUi.tr("admin.all_markets"), lng, sht, realized, shortfall, result);
         rows.add(total);
         bankHeader.setPinnedRow(total);
-        if (rows.equals(bankRows)) return;
+        // SM-503: the header removes its pinned row by identity: bankRows must hold the instance that is pinned now,
+        // else a re-sort (or the next refill) lists the equal-but-old "All markets" row a second time.
+        boolean same = rows.equals(bankRows);
         bankRows = rows;
+        if (same) return;
         refillBank();
     }
 
@@ -741,14 +756,18 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         backBtn.setBounds(P, y, 70, BTN_H + 1);
         int saveW = 90;
         saveBtn.setBounds(w - P - saveW, y, saveW, BTN_H + 1);
-        titleLabel.setBounds(backBtn.getRight() + P, y, saveBtn.getX() - backBtn.getRight() - 2 * P, BTN_H + 1);
+        // SM-503: the market statistics button sits in the top button row, left of Save
+        statsBtn.setBounds(saveBtn.getX() - P - 110, y, 110, BTN_H + 1);
+        titleLabel.setBounds(backBtn.getRight() + P, y, statsBtn.getX() - backBtn.getRight() - 2 * P, BTN_H + 1);
         y += BTN_H + 1 + 2;
         int third = (w - 2 * P) / 3;
         bankLockLabel.setBounds(P, y, third, ROW);
         invLockLabel.setBounds(P + third, y, third, ROW);
         revisionLabel.setBounds(P + 2 * third, y, third, ROW);
         y += ROW;
-        hintLabel.setBounds(P, y, w - 2 * P, ROW);
+        int reloadW = 70;
+        hintLabel.setBounds(P, y, w - 3 * P - reloadW, ROW);
+        reloadBtn.setBounds(w - P - reloadW, y, reloadW, ROW);
         y += ROW + 2;
 
         int bankH = Math.max(70, h / 5);
@@ -779,8 +798,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
         // bottom: virtual bank
         int by2 = midBottom + 2;
-        statsBtn.setBounds(w - P - 110, by2 - 1, 110, ROW + 2);
-        bankTitle.setBounds(P, by2, w - 2 * P - 114, ROW);
+        bankTitle.setBounds(P, by2, w - 2 * P, ROW);
         InvestmentTable.place(bankHeader, bankList, P, by2 + ROW, w - 2 * P, h - P - by2 - ROW);
     }
 

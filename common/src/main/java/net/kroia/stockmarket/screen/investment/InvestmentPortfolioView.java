@@ -226,10 +226,10 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
                 col("size", 0.6f, Alignment.RIGHT, Comparator.comparingLong((ClosedPosition c) -> Math.abs(c.largestSize())), "tip.size"),
                 col("col.entry", 0.8f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::entryPrice), "tip.entry"),
                 col("col.exit", 0.8f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::exitPrice), "tip.exit"),
-                col("pl", 1.6f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::profit), "tip.history_pl"),
+                col("pl", 1.4f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::profit), "tip.history_pl"),
                 col("col.duration", 0.9f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::durationMs), null),
-                col("col.ended_by", 1f, Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> InvestmentUi.cause(c.endedBy())), "tip.ended_by"),
-                col("col.closed", 1f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::closedMs), null)));
+                col("col.ended_by", 1.2f, Alignment.LEFT, Comparator.comparing((ClosedPosition c) -> InvestmentUi.cause(c.endedBy())), "tip.ended_by"),
+                col("col.closed", 1.3f, Alignment.RIGHT, Comparator.comparingLong(ClosedPosition::closedMs), null)));
         historyHeader.setSort(8, false); // newest first
         historyHeader.setOnSortChanged(this::refillHistory);
         eventsHeader.setColumns(List.of(
@@ -680,7 +680,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     private void refillHistory()
     {
         InvestmentTable.refill(historyHeader, historyList, historyRows, c -> {
-            Label endedBy = InvestmentUi.label("  " + InvestmentUi.cause(c.endedBy())); // indent: the duration column right next to it is right-aligned
+            Label endedBy = InvestmentUi.label("   " + InvestmentUi.cause(c.endedBy())); // SM-503: indent so the right-aligned duration before it does not run into it
             if (c.endedBy() == InvestmentHistory.Cause.LIQUIDATION)
                 InvestmentUi.tip(endedBy, "liquidation").setTextColor(InvestmentUi.TEXT_WARN);
             String pct = InvestmentUi.percent(c.fraction());

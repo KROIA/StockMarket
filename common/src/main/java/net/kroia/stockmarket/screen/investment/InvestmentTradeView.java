@@ -53,7 +53,8 @@ public class InvestmentTradeView extends StockMarketGuiElement
     private static final long SUMMARY_REFRESH_MS = 500;
 
     private final Label titleLabel = InvestmentUi.label(InvestmentUi.tr("trade_title"));
-    private final Label mainLabel = InvestmentUi.tip(InvestmentUi.label(""), "main");
+    /** SM-503: the market (or index key) last shown, kept while the client runs and shown again when the tab opens. */
+    private static ItemID lastMarket = null;
     private final Label equityLabel = InvestmentUi.tip(InvestmentUi.label(""), "equity");
     private final Label unrealLabel = InvestmentUi.tip(InvestmentUi.label(""), "unreal");
     private final Label freeLabel = InvestmentUi.tip(InvestmentUi.label(""), "free");
@@ -117,7 +118,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
         positionPanel = new InvestmentPositionPanel(this);
 
         addChild(titleLabel);
-        addChild(mainLabel);
         addChild(equityLabel);
         addChild(unrealLabel);
         addChild(freeLabel);
@@ -147,6 +147,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
     public void start(@Nullable ItemID preselect, int account)
     {
         InvestmentIndices.refresh();
+        if (preselect == null) preselect = lastMarket; // SM-503: no market asked for: the one shown last
         if (preselect != null && InvestmentIndices.isIndex(preselect)) { pendingIndex = preselect; pendingIndexAt = System.currentTimeMillis(); }
         else if (preselect != null && isListed(preselect)) showMarket(preselect);
         if (account >= 0) setAccount(account);
@@ -269,6 +270,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         market.subscribeToMarketPriceUpdate();
         subscribed = market;
         itemID = id;
+        lastMarket = id;
         attachFor = null;
         chart.setMarket(market);
         tagOverlay.setCurrentMarket(id);
@@ -306,6 +308,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         for (ClientMarket m : legs) m.subscribeToMarketPriceUpdate();
         indexProvider = new IndexPriceProvider(info.def(), legs);
         itemID = key;
+        lastMarket = key;
         attachFor = null;
         boolean signed = InvestmentIndices.hasShortLeg(key);
         chart.setAllowNegativePrices(signed);
@@ -669,7 +672,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
         if (s != null)
         {
             long unreal = unrealized(s), equity = equity(s);
-            mainLabel.setText(InvestmentUi.tr("main_balance") + " " + InvestmentUi.money(s.mainBalance()));
             equityLabel.setText(InvestmentUi.tr("equity") + " " + InvestmentUi.money(equity));
             unrealLabel.setText(InvestmentUi.tr("unrealized") + " " + InvestmentUi.profit(unreal, s.paidIn()));
             unrealLabel.setTextColor(unreal < 0 ? InvestmentUi.TEXT_WARN : 0xFFFFFFFF);
@@ -677,8 +679,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         }
         else
         {
-            mainLabel.setText(InvestmentUi.tr("main_balance") + " --");
-            equityLabel.setText("");
+            equityLabel.setText(InvestmentUi.tr("equity") + " --");
             unrealLabel.setText("");
             freeLabel.setText("");
         }
@@ -857,9 +858,9 @@ public class InvestmentTradeView extends StockMarketGuiElement
         titleLabel.setBounds(x, p, 50, HEADER_H);
         x = titleLabel.getRight() + s;
         int btnW = 50;
-        int valW = (w - accW - 2 * btnW - x - 5 * s - p) / 4;
-        mainLabel.setBounds(x, p, valW, HEADER_H);
-        equityLabel.setBounds(mainLabel.getRight() + s, p, valW, HEADER_H);
+        // SM-503: equity (positions + free money) leads the row; the main balance is shown in the portfolio only
+        int valW = (w - accW - 2 * btnW - x - 4 * s - p) / 3;
+        equityLabel.setBounds(x, p, valW, HEADER_H);
         unrealLabel.setBounds(equityLabel.getRight() + s, p, valW, HEADER_H);
         freeLabel.setBounds(unrealLabel.getRight() + s, p, valW, HEADER_H);
         depositBtn.setBounds(freeLabel.getRight() + s, p, btnW, HEADER_H);
