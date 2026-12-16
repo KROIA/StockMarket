@@ -1312,6 +1312,32 @@ public final class IndexTrading
     private long grossAtCurrent(IndexDefinition d, long units)
     {
         long perUnit = 0;
+    /**
+     * SM-502: changes the amount and price of a queued order (limit entry or take profit, e.g. a line dragged in
+     * the chart). Checked like a new order of the same kind: the old one is taken out, the new one placed, and on a
+     * refusal the old one is put back as it was.
+     *
+     * @param units new raw index units, &gt; 0 (the direction stays)
+     * @param price new limit on the index price (signed)
+     */
+    public Result changeOrder(int accountNr, int indexId, long orderId, long units, long price)
+    {
+        InvestmentAccount a = im.getAccount(accountNr);
+        IndexPosition pos = a == null ? null : a.indices.get(indexId);
+        IndexPosition.Resting old = pos == null ? null : pos.orders.stream().filter(o -> o.id == orderId).findFirst().orElse(null);
+        if (old == null) return Result.NO_ORDER;
+        if (pos.pending != null) return Result.ORDER_PENDING; // the order is being filled right now
+        int at = pos.orders.indexOf(old);
+        pos.orders.remove(old);
+        Result r = placeResting(accountNr, indexId, old.takeProfit, Long.signum(old.units) * Math.abs(units), price, pos.isolated, pos.leverage);
+        if (r != Result.SUCCESS)
+        {
+            a.indices.putIfAbsent(indexId, pos); // a refused entry may have dropped the then empty position
+            pos.orders.add(at, old);
+        }
+        return r;
+    }
+
         for (IndexDefinition.Leg l : d.legs())
             perUnit += (long) Math.abs(l.quantity()) * im.market(l.item()).getCurrentMarketPrice();
         return InvestmentMath.mulDiv(perUnit, units, scale());

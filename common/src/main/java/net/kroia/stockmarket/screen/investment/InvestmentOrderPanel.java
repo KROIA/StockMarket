@@ -231,8 +231,13 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     /** Raw price of a price box; an index price may be negative (SM-466), an item price is never below 0. */
     private long priceOf(TextBox box)
     {
-        long raw = MoneyFormat.parseToRaw(box.getText());
-        return view.isIndexShown() ? raw : Math.max(0, raw);
+        String text = box.getText().trim();
+        if (!view.isIndexShown()) return Math.max(0, MoneyFormat.parseToRaw(text));
+        // SM-502: MoneyFormat.parseToRaw rejects a minus sign (returns -1 = -0.01), which made "-600" a price of -0.01:
+        // a buy limit filled at once, a stop loss fired at once. Parse the digits and apply the sign here; 0 = unusable.
+        boolean negative = text.startsWith("-");
+        long raw = MoneyFormat.parseToRaw(negative ? text.substring(1) : text);
+        return raw < 0 ? 0 : negative ? -raw : raw;
     }
 
     private long orderPrice()
@@ -362,8 +367,8 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             amountBox.setText("");
             if (!reducing && limitMode && !index()) // SM-498: the server keeps them with the pending entry
             {
-                if (tp > 0) view.limit(Action.PLACE_TAKE_PROFIT, 0, tpAmount > 0 ? tpAmount : volume, tp, isolated, leverage);
-                if (sl > 0) view.limit(Action.SET_STOP_LOSS, 0, 0, sl, isolated, leverage);
+                if (tp != 0) view.limit(Action.PLACE_TAKE_PROFIT, 0, tpAmount > 0 ? tpAmount : volume, tp, isolated, leverage);
+                if (sl != 0) view.limit(Action.SET_STOP_LOSS, 0, 0, sl, isolated, leverage);
             }
             else if (!reducing) view.attachAfterFill(tp, tpAmount, sl);
             changed();
@@ -374,7 +379,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     {
         long size = size();
         long price = priceOf(tpPriceBox);
-        if (size == 0 || price <= 0) return;
+        if (size == 0 || !priceUsable(price)) return; // SM-502: an index take profit may be negative
         long amount = Math.round(tpAmountBox.getDouble() * InvestmentTradeView.scale());
         view.limit(Action.PLACE_TAKE_PROFIT, 0, amount > 0 ? Math.min(amount, Math.abs(size)) : Math.abs(size), price, false, 0);
     }

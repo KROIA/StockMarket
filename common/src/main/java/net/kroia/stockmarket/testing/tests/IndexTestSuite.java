@@ -77,6 +77,7 @@ public class IndexTestSuite extends TestSuite
         addTest("itemIdMerge_legsAddQuantities_netToZero_retire", () -> scratch(this::test_merge));
         addTest("stopLoss_closesAllLegs", () -> scratch(this::test_stopLoss));
         addTest("maintenance_stopLossClosesAtLastPrices_takeProfitWaits", () -> scratch(this::test_closedStopLoss)); // SM-499
+        addTest("negativePrice_limitEntryWaits_takeProfitAndStopLossAccepted_stopLossFiresOnlyWhenReached", () -> scratch(this::test_negativePrice)); // SM-502
         addTest("limitEntry_queued_reserves_fillsPartially_cancelReleases", () -> scratch(this::test_limitEntry));
         addTest("limitEntry_moneyShortAtFill_restCancelled", () -> scratch(this::test_limitShort));
         addTest("takeProfit_fillsAtLimit_trimmedAfterClose", () -> scratch(this::test_takeProfit));
@@ -544,6 +545,47 @@ public class IndexTestSuite extends TestSuite
         }
         finally { mB.setMaintenance(false); }
         return pass("in maintenance a stop loss closes the index at the last prices without an order, a take profit waits");
+    }
+
+    /**
+     * SM-502: an index with a short leg (A - 3 x B) has a negative price. A buy limit below it waits, a take profit and a
+     * stop loss at negative prices are accepted, a queued order can be changed to another negative price, and the stop
+     * loss fires only once the price has fallen to it.
+     */
+    private TestResult test_negativePrice(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Negative", LEV, new Leg(A, 1), new Leg(B, -3));
+        int nr = account(accounts, 1_000_000);
+        long price = indices.price(d); // PRICE - 3 x PRICE = -2 x PRICE
+        if (price >= 0) return fail("the index price " + price + " is not negative");
+        // a buy limit below the price waits, it must not fill
+        if (indices.placeLimitEntry(nr, d.id, scale, price - 5000, false, 1) != Result.SUCCESS) return fail("a negative limit entry was refused");
+        step(6);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units != 0 || p.orders.size() != 1) return fail("the buy limit below the price did not wait, units " + (p == null ? -1 : p.units));
+        // change it to a price above the index price: it fills
+        if (indices.changeOrder(nr, d.id, p.orders.get(0).id, scale, price + 5000) != Result.SUCCESS) return fail("changing the entry was refused");
+        step(6);
+        p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("the buy limit above the price did not fill");
+        price = indices.price(d);
+        // take profit and stop loss at negative prices
+        long tpPrice = price + 3000;
+        if (indices.placeTakeProfit(nr, d.id, p.units, tpPrice) != Result.SUCCESS) return fail("a negative take profit was refused");
+        IndexPosition.Resting tp = p.orders.get(0);
+        if (indices.changeOrder(nr, d.id, tp.id, p.units, tpPrice + 1000) != Result.SUCCESS) return fail("changing the take profit was refused");
+        if (p.orders.size() != 1 || p.orders.get(0).price != tpPrice + 1000 || p.orders.get(0).price >= 0) return fail("the take profit did not move to the new negative price");
+        long sl = price - 1000;
+        if (indices.setStopLoss(nr, d.id, sl, false) != Result.SUCCESS) return fail("a negative stop loss was refused");
+        step(8);
+        if (p.units <= 0 || !p.stopLossSet) return fail("the stop loss fired before the price reached it, units " + p.units);
+        // the price falls through the stop loss (leg B up): it fires
+        mB.test_setCurrentMarketPrice(PRICE * 11 / 10);
+        mB.test_resetVirtualOrderBookVolume();
+        step(8);
+        if (p.units != 0) return fail("the stop loss did not fire once the price reached it, units " + p.units);
+        return pass("an index with a negative price: a buy limit below waits, take profit and stop loss accept negative prices, the stop loss fires only when reached");
     }
 
     private TestResult test_limitEntry(List<Integer> accounts)

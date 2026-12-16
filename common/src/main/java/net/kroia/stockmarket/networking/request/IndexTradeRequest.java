@@ -25,7 +25,9 @@ public class IndexTradeRequest extends StockMarketGenericRequest<IndexTradeReque
         /** SM-463: queue a take profit ({@code amount} units to close, {@code price}). */
         TAKE_PROFIT,
         /** SM-463: cancel the queued order {@code orderId}. */
-        CANCEL_ORDER }
+        CANCEL_ORDER,
+        /** SM-502: change the queued order {@code orderId} to {@code amount} units at {@code price} (a line dragged in the chart). */
+        CHANGE_ORDER }
 
     /**
      * @param accountNr bank / investment account number
@@ -80,6 +82,7 @@ public class IndexTradeRequest extends StockMarketGenericRequest<IndexTradeReque
                 case LIMIT_ENTRY -> indices.placeLimitEntry(in.accountNr, in.indexId, in.amount, in.price, in.isolated, in.leverage);
                 case TAKE_PROFIT -> indices.placeTakeProfit(in.accountNr, in.indexId, in.amount, in.price);
                 case CANCEL_ORDER -> indices.cancelOrder(in.accountNr, in.indexId, in.orderId);
+                case CHANGE_ORDER -> indices.changeOrder(in.accountNr, in.indexId, in.orderId, in.amount, in.price);
             };
         }
         return CompletableFuture.completedFuture(result);

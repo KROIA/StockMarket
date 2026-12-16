@@ -316,7 +316,8 @@ public class InvestmentTradeView extends StockMarketGuiElement
             hist.add(new OrderbookVolumeHistogram.IndexLeg(legs.get(i), info.def().legs().get(i).quantity(),
                     info.def().legs().get(i).item().getStack().getHoverName().getString()));
         histogram.setIndex(hist);
-        tagOverlay.setCurrentMarket(null);
+        tagOverlay.setCurrentMarket(key); // SM-502: the index's orders and stop loss get their line, drag handle and X like an item's
+        tagOverlay.setSigned(signed);
         approxNote.setEnabled(true);
         orderPanel.onMarketChanged();
         refresh();
@@ -331,6 +332,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         histogram.setIndex(null);
         chart.setAllowNegativePrices(false);
         lineOverlay.setSigned(false);
+        tagOverlay.setSigned(false);
         approxNote.setEnabled(false);
     }
 
@@ -562,8 +564,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
                 case CANCEL -> indexTrade(id, IndexTradeRequest.Kind.CANCEL_ORDER, 0, false, 0, 0, orderId);
                 case SET_STOP_LOSS -> indexTrade(id, price == 0 ? IndexTradeRequest.Kind.CLEAR_STOP_LOSS : IndexTradeRequest.Kind.SET_STOP_LOSS,
                         price, false, 0, 0, 0);
-                // changing a queued order is not offered for indices (no draggable tags): cancel and place again
-                case CHANGE -> CompletableFuture.completedFuture(Result.NOT_ALLOWED);
+                case CHANGE -> indexTrade(id, IndexTradeRequest.Kind.CHANGE_ORDER, volume, false, 0, price, orderId); // SM-502
             };
         return handle(id, BACKEND_INSTANCES.NETWORKING.INVESTMENT_LIMIT_ORDER_REQUEST.sendRequestToServer(
                 new InvestmentLimitOrderRequest.InputData(accountNr, id, action, orderId, volume, price, isolated, leverage)));
@@ -616,7 +617,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
      */
     void attachAfterFill(long tpPrice, long tpAmount, long slPrice)
     {
-        if (tpPrice <= 0 && slPrice <= 0) return;
+        if (tpPrice == 0 && slPrice == 0) return; // SM-502: an index price may be negative, only 0 means none
         attachFor = itemID;
         attachTpPrice = tpPrice;
         attachTpAmount = tpAmount;
@@ -629,11 +630,11 @@ public class InvestmentTradeView extends StockMarketGuiElement
         InvestmentSnapshot.Item i = item();
         if (i == null || i.size() == 0 || i.orderPending()) return;
         attachFor = null;
-        if (attachTpPrice > 0)
+        if (attachTpPrice != 0)
             limit(InvestmentLimitOrderRequest.Action.PLACE_TAKE_PROFIT, 0,
                     Math.min(attachTpAmount > 0 ? attachTpAmount : Math.abs(i.size()), Math.abs(i.size())),
                     attachTpPrice, i.isolated(), i.leverage());
-        if (attachSlPrice > 0)
+        if (attachSlPrice != 0)
             limit(InvestmentLimitOrderRequest.Action.SET_STOP_LOSS, 0, 0, attachSlPrice, i.isolated(), i.leverage());
     }
 
@@ -644,7 +645,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
 
     private void onTagMoved(Order order, Double realPrice)
     {
-        long price = InvestmentUi.raw(Math.max(0, realPrice));
+        long price = InvestmentUi.raw(isIndexShown() ? realPrice : Math.max(0, realPrice)); // SM-502: an index price may be negative
         if (order.getTime() == STOP_LOSS_TAG)
             limit(InvestmentLimitOrderRequest.Action.SET_STOP_LOSS, 0, 0, price, false, 0);
         else
@@ -763,15 +764,15 @@ public class InvestmentTradeView extends StockMarketGuiElement
                         InvestmentChartOverlay.MARGIN_CALL, true, InvestmentUi.tr("line.margin_call")));
                 lines.add(new InvestmentChartOverlay.Line(i.liquidationPrice(), InvestmentChartOverlay.LIQUIDATION, false,
                         InvestmentUi.tr("line.liquidation")));
-                if (i.stopLoss() > 0)
+                if (i.stopLoss() != 0) // SM-502: an index stop loss may be negative
                 {
-                    if (!isIndexShown()) tagOrders.add(Order.createInvestmentOrder(itemID, Order.Type.LIMIT, -i.size(), i.stopLoss(), STOP_LOSS_TAG, accountNr));
+                    tagOrders.add(Order.createInvestmentOrder(itemID, Order.Type.LIMIT, -i.size(), i.stopLoss(), STOP_LOSS_TAG, accountNr));
                     tags.add(new InvestmentChartOverlay.Tag(i.stopLoss(), InvestmentUi.tr("tag.sl"), InvestmentChartOverlay.SL));
                 }
             }
             for (InvestmentSnapshot.Resting r : i.orders())
             {
-                if (!isIndexShown()) tagOrders.add(Order.createInvestmentOrder(itemID, Order.Type.LIMIT, r.volume(), r.price(), r.id(), accountNr)); // no draggable tags on an index
+                tagOrders.add(Order.createInvestmentOrder(itemID, Order.Type.LIMIT, r.volume(), r.price(), r.id(), accountNr)); // SM-502: draggable and cancellable on an index too
                 tags.add(new InvestmentChartOverlay.Tag(r.price(), InvestmentUi.tr(r.takeProfit() ? "tag.tp" : "tag.entry"),
                         r.takeProfit() ? InvestmentChartOverlay.TP : InvestmentChartOverlay.ENTRY));
             }
