@@ -67,7 +67,8 @@ public abstract class StockMarketGenericRequest<IN, OUT> extends GenericRequest<
      */
     protected int getItemFractionScaleFactor()
     {
-        IServerBankManager manager = getServerBankManager().getSync();
+        IBankManager bankManager = getServerBankManager();
+        IServerBankManager manager = bankManager == null ? null : bankManager.getSync(); // SM-509
         if(manager == null)
             return BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
         return manager.getItemFractionScaleFactor();
@@ -158,6 +159,9 @@ public abstract class StockMarketGenericRequest<IN, OUT> extends GenericRequest<
     protected abstract OUT getDefaultResponse();
 
     public CompletableFuture<OUT> handleOnServer(IN input, ServerPlayer sender) {
+        // SM-509: BankSystem nulls its bank manager at server stop; a late request must not NPE.
+        if(!MultiServerUtils.isBankManagerAvailable(BACKEND_INSTANCES.BANK_SYSTEM_API))
+            return CompletableFuture.completedFuture(getDefaultResponse());
         if(needsRoutingToMaster()) {
             if (getServerMarketManager() != null)
                 return handleOnMasterServer(input, "", sender.getUUID());
@@ -171,7 +175,7 @@ public abstract class StockMarketGenericRequest<IN, OUT> extends GenericRequest<
     @Override
     public boolean needsRoutingToMaster()
     {
-        return BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().isSlave();
+        return MultiServerUtils.isSlave(BACKEND_INSTANCES.BANK_SYSTEM_API);
     }
 
 

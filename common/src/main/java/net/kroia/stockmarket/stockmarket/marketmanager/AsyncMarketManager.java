@@ -214,9 +214,12 @@ public class AsyncMarketManager implements IAsyncMarketManager {
 
             if(AsyncForwardingRequest.DEBUG_ENABLE_LOGS)
                 info("Received request to handle on master server for function: "+input.function.toString() + playerInfo);
+            // SM-509: BankSystem dropped its bank manager (server stopping): answer with the default result
+            if(!MultiServerUtils.isBankManagerAvailable(AsyncMarketManager.SERVER_BACKEND_INSTANCES.BANK_SYSTEM_API))
+                return CompletableFuture.completedFuture(OutputData.of(input.function));
             IServerMarketManager manager = AsyncMarketManager.SERVER_BACKEND_INSTANCES.MARKET_MANAGER.getSync();
             if(manager == null) {
-                if(AsyncMarketManager.SERVER_BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().isSlave())
+                if(MultiServerUtils.isSlave(AsyncMarketManager.SERVER_BACKEND_INSTANCES.BANK_SYSTEM_API))
                 {
                     throw new RuntimeException("[]: This server is configured to be a slave server but the slave seems not to be connected to its master.\n" +
                             "This server instance has no IServerMarketManager!");

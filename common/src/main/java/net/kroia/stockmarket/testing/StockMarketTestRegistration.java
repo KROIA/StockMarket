@@ -54,6 +54,7 @@ import net.kroia.stockmarket.testing.tests.RequestFailureTestSuite;
 import net.kroia.stockmarket.testing.tests.ServerMarketTestSuite;
 import net.kroia.stockmarket.testing.tests.PlayerPreferencesTestSuite;
 import net.kroia.stockmarket.testing.tests.AdminFlagSyncTestSuite;
+import net.kroia.stockmarket.testing.tests.BankManagerGoneTestSuite;
 import net.kroia.stockmarket.testing.tests.AdminFlagSyncLuckPermsTests;
 import net.kroia.stockmarket.testing.tests.DiscordIntegrationTestSuite;
 import net.kroia.stockmarket.testing.tests.StockMarketLuckPermsRemovedTests;
@@ -102,6 +103,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new PriceHistoryTestSuite());
         TestRegistry.register(new PriceHistoryCacheTestSuite());
         TestRegistry.register(new UserTestSuite());
+        TestRegistry.register(new BankManagerGoneTestSuite()); // SM-509: null bank manager at server stop
         TestRegistry.register(new AdminFlagSyncTestSuite()); // admin flag / LuckPerms sync decisions
         TestRegistry.register(new PlayerPreferencesTestSuite());
         TestRegistry.register(new MarketSettingsTestSuite());
