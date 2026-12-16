@@ -366,6 +366,113 @@ public class DatabaseManager {
     }
 
 
+    /** Opens {@code file} with the WAL settings described at {@link #connectToDatabase}. */
+    private static Connection open(Path file) throws SQLException {
+        java.util.Properties props = new java.util.Properties(); // sqlite-jdbc SQLiteConfig keys, applied at open
+        props.setProperty("journal_mode", "WAL");
+        props.setProperty("synchronous", "NORMAL");
+        props.setProperty("busy_timeout", Integer.toString(BUSY_TIMEOUT_MS));
+        return DriverManager.getConnection("jdbc:sqlite:" + file, props);
+    }
+
+    /** @return true for SQLITE_CORRUPT (11) and SQLITE_NOTADB (26); BUSY, LOCKED, CANTOPEN etc. are not corruption. */
+    private static boolean isCorrupt(SQLException e) {
+        int code = e.getErrorCode() & 0xff;
+        return code == 11 || code == 26;
+    }
+
+    /**
+     * @return null if {@code PRAGMA quick_check} says "ok", otherwise what it reported (or the message of a corruption error)
+     * @throws SQLException any error that is not corruption
+     */
+    private static String quickCheck(Connection c) throws SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("PRAGMA quick_check")) {
+            String r = rs.next() ? rs.getString(1) : "no result";
+            return "ok".equals(r) ? null : r;
+        } catch (SQLException e) {
+            if (isCorrupt(e))
+                return e.getMessage();
+            throw e;
+        }
+    }
+
+    private static void closeQuietly(Connection c) {
+        try {
+            if (c != null) c.close();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    /**
+     * SM-501: opens {@value #FILE_NAME} in {@code dir} and runs {@code PRAGMA quick_check}. A world restore that
+     * replaces the {@code .db} while a foreign {@code -wal} stays makes SQLite replay it into a malformed file.
+     * If the check fails, the three files move to {@code corrupt-<timestamp>/}; the old {@code .db} alone is
+     * tried again (loses only what was not checkpointed), else an empty database is started. One ERROR block logs it.
+     * Public so the test suite can run it on a temp folder.
+     *
+     * @return an open connection (auto-commit still on) to a database that passes quick_check
+     */
+    public static Connection openVerified(Path dir) throws SQLException, IOException {
+        Path db = dir.resolve(FILE_NAME);
+        Connection c = null;
+        String problem;
+        try {
+            c = open(db);
+            problem = quickCheck(c);
+        } catch (SQLException e) {
+            closeQuietly(c);
+            if (!isCorrupt(e))
+                throw e; // not corruption: connectToDatabase logs it, no file is touched
+            problem = e.getMessage();
+            c = null;
+        }
+        if (problem == null)
+            return c;
+        closeQuietly(c);
+
+        Path corrupt = dir.resolve("corrupt-" + java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
+        Files.createDirectories(corrupt);
+        for (String suffix : new String[]{"", "-wal", "-shm"})
+            if (Files.exists(dir.resolve(FILE_NAME + suffix)))
+                Files.move(dir.resolve(FILE_NAME + suffix), corrupt.resolve(FILE_NAME + suffix));
+
+        String recovery;
+        c = null;
+        if (Files.exists(corrupt.resolve(FILE_NAME))) {
+            Files.copy(corrupt.resolve(FILE_NAME), db);
+            try {
+                c = open(db);
+                if (quickCheck(c) != null) {
+                    closeQuietly(c);
+                    c = null;
+                }
+            } catch (SQLException e) {
+                closeQuietly(c);
+                if (!isCorrupt(e))
+                    throw e;
+                c = null;
+            }
+        }
+        if (c != null) {
+            recovery = "kept the main file " + FILE_NAME + " without its -wal/-shm (writes that were not checkpointed are lost)";
+        } else {
+            for (String suffix : new String[]{"", "-wal", "-shm"})
+                Files.deleteIfExists(dir.resolve(FILE_NAME + suffix));
+            c = open(db);
+            recovery = "the main file was unusable too, started with an EMPTY database";
+        }
+        StockMarketMod.LOGGER.error("""
+                [StockMarket] ==========================================================
+                [StockMarket] DATABASE CORRUPT: {} failed PRAGMA quick_check: {}
+                [StockMarket] Typical cause: a world restore replaced the .db while an old -wal stayed.
+                [StockMarket] The broken files were moved to: {}
+                [StockMarket] Recovery: {}
+                [StockMarket] =========================================================="""
+                , FILE_NAME, problem, corrupt, recovery);
+        return c;
+    }
+
     /**
      * Shuts down the db-worker executor and then commits and closes the connection.
      * Should be called when the server stops or this instance is no longer needed.
@@ -419,10 +526,21 @@ public class DatabaseManager {
 
         try{
             if(connection != null && !connection.isClosed()) {
-                connection.commit();
-                if (workerDone)
-                    checkpointWal("at close");
-                connection.close();
+                try {
+                    connection.commit();
+                } catch (SQLException e) { // SM-501: e.g. "no transaction is active"; still checkpoint and close below
+                    StockMarketMod.LOGGER.error("[StockMarket] Commit at close failed, rolling back: {}", e.getMessage());
+                    try {
+                        connection.rollback();
+                    } catch (SQLException ignored) {
+                    }
+                }
+                try {
+                    if (workerDone)
+                        checkpointWal("at close");
+                } finally {
+                    connection.close();
+                }
                 StockMarketMod.LOGGER.info("Successfully closed database connection");
             }
         }
