@@ -60,6 +60,9 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         @Override public DisplayDrawing drawing() { return drawing; }
         @Override public int[] canvasSize() { return new int[]{512, 256}; }
         @Override public void sendFrame(DrawFrame frame) { sent = frame; }
+        boolean placeholder = true;
+        @Override public boolean isPlaceholderEnabled() { return placeholder; }
+        @Override public void setPlaceholderEnabled(boolean enabled) { placeholder = enabled; }
         @Override public void applyFrame(DrawFrame frame) { drawing.setShown(frame); }
     }
 
