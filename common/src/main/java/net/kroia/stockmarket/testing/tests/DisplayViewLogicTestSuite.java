@@ -82,6 +82,7 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         addTest("set_view_tag_and_validation", () -> guard(this::viewTag));
         addTest("set_view_keeps_timeframe", () -> guard(this::keepsTimeframe));
         addTest("market_and_pair_rules", () -> guard(this::marketRules));
+        addTest("index_key_roundtrip", () -> guard(this::indexKeyRoundtrip)); // SM-500
         addTest("auto_scale_and_get_view", () -> guard(this::autoScaleAndGetView));
         addTest("draw_render_stores_frame", () -> guard(this::drawRenderStoresFrame));
         addTest("shown_frame_nbt_round_trip", () -> guard(this::frameNbtRoundTrip));
@@ -214,6 +215,20 @@ public class DisplayViewLogicTestSuite extends TestSuite {
             return fail("setMarket dropped the pair: " + java.util.Arrays.toString(r) + " market=" + host.market + " pair=" + host.pair);
         await(logic.clearPair());
         return host.pair == null && host.market != null ? pass("market and pair rules ok") : fail("clearPair left the pair");
+    }
+
+    /** SM-500: an index key survives the stored short (NBT/packet form), and getMarket reports it as "index". */
+    @SuppressWarnings("unchecked")
+    private TestResult indexKeyRoundtrip() throws Exception {
+        ItemID key = net.kroia.stockmarket.investment.IndexTrading.key(7);
+        ItemID back = net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity.idFromShort(key.getShort());
+        if (back.getShort() != key.getShort() || !net.kroia.stockmarket.investment.IndexTrading.isIndexKey(back))
+            return fail("index key lost in the short round trip: " + back.getShort());
+        StubHost host = new StubHost();
+        host.market = key;
+        Map<String, Object> row = (Map<String, Object>) await(new DisplayViewLogic(host).getMarket())[0];
+        return Integer.valueOf(7).equals(row.get("index")) && !row.containsKey("item")
+                ? pass("index key round trip and getMarket index") : fail("getMarket row: " + row);
     }
 
     @SuppressWarnings("unchecked")

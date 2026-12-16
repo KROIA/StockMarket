@@ -32,6 +32,8 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     private static long loadedAt;
     /** Counts every change of the list, so screens can rebuild what shows names. */
     private static int version;
+    /** SM-500: true once a list answer arrived (an empty {@link #list()} before that does not mean "no indices"). */
+    private static boolean loaded;
 
     private InvestmentIndices() {}
 
@@ -40,11 +42,14 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     /** @return the indices as the server last reported them */
     static List<IndexTrading.Info> list() { return infos; }
 
+    /** SM-500: @return true once the server answered the list request at least once */
+    public static boolean loaded() { return loaded; }
+
     /** @return a counter that grows with every change of the list */
-    static int version() { return version; }
+    public static int version() { return version; }
 
     /** Reloads the list when the last load is older than {@link #RELOAD_MS}. */
-    static void refreshIfStale()
+    public static void refreshIfStale()
     {
         if (System.currentTimeMillis() - loadedAt < RELOAD_MS) return;
         refresh();
@@ -56,7 +61,9 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
         loadedAt = System.currentTimeMillis();
         BACKEND_INSTANCES.NETWORKING.INDEX_LIST_REQUEST.sendRequestToServer(ItemID.INVALID_ID)
                 .thenAccept(list -> Minecraft.getInstance().execute(() -> {
-                    if (list == null || list.equals(infos)) return;
+                    if (list == null) return;
+                    loaded = true;
+                    if (list.equals(infos)) return;
                     infos = List.copyOf(list);
                     version++;
                 }));
@@ -71,7 +78,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     }
 
     /** @return the index of a position / history key, or null when it is not an index key or unknown */
-    static @Nullable IndexTrading.Info infoOf(@Nullable ItemID key)
+    public static @Nullable IndexTrading.Info infoOf(@Nullable ItemID key)
     {
         return key != null && IndexTrading.isIndexKey(key) ? info(IndexTrading.indexIdOf(key)) : null;
     }
@@ -85,7 +92,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     // ── names and icons ──────────────────────────────────────────────────────
 
     /** @return the display name of an item or an index key */
-    static String name(ItemID id)
+    public static String name(ItemID id)
     {
         if (!isIndex(id)) return id.getStack().getHoverName().getString();
         IndexTrading.Info i = infoOf(id);
@@ -93,7 +100,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     }
 
     /** @return the icon stack of an item or an index key (see {@link #iconStack}) */
-    static ItemStack stack(ItemID id)
+    public static ItemStack stack(ItemID id)
     {
         if (!isIndex(id)) return id.getStack();
         IndexTrading.Info i = infoOf(id);

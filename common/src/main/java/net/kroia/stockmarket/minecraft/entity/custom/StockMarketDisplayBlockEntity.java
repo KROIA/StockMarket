@@ -18,6 +18,7 @@ import net.kroia.modutilities.gui.display.DisplayConfig;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.minecraft.entity.StockMarketEntities;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.screen.widgets.DisplayCandlestickChart;
@@ -301,6 +302,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
      * @param secondItemID optional second market item for cross-rate (Item/Item) display; null for Item/Money
      */
     public void setConfig(DisplayType type, ItemID itemID, ItemID secondItemID) {
+        if (itemID != null && IndexTrading.isIndexKey(itemID)) secondItemID = null; // SM-500: an index has no pair mode
         DisplayType oldType = this.displayType;
         String oldChannel = getChannelId();
         boolean changed = oldType != type || !itemIDEquals(this.selectedItemID, itemID)
@@ -478,7 +480,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
             displayType = DisplayType.fromId(NbtCompat.getString(tag, "displayType"));
         }
         if (tag.contains("selectedItemID")) {
-            selectedItemID = new ItemID(NbtCompat.getShort(tag, "selectedItemID"));
+            selectedItemID = idFromShort(NbtCompat.getShort(tag, "selectedItemID")); // SM-500: negative = index
         } else {
             selectedItemID = null;
         }
@@ -587,7 +589,13 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
 
         // Show market icon(s) on the right edge
         if (itemID != null) {
-            if (secondItemID != null) {
+            if (IndexTrading.isIndexKey(itemID)) {
+                // SM-500: an index has no item stack; the chart fills the icon in once the index list is loaded
+                ItemView icon = new ItemView(w - margin - iconSize, (h - iconSize) / 2, iconSize, iconSize);
+                icon.setShowTooltip(true);
+                gui.addElement(icon);
+                chart.setIconView(icon);
+            } else if (secondItemID != null) {
                 // Pair mode: show both icons vertically centered
                 int totalHeight = iconSize * 2 + 2;
                 int iconX = w - margin - iconSize;
@@ -622,6 +630,17 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     }
 
     // ── Utility ──
+
+    /**
+     * SM-500: the market id stored as a short: a positive number is an item market, a negative one an index
+     * ({@link IndexTrading#key}), so old saves (item ids only) load unchanged and the NBT key stays the same.
+     *
+     * @param id the stored short
+     * @return the item id, or the index key
+     */
+    public static ItemID idFromShort(short id) {
+        return id < 0 ? IndexTrading.key(-id) : new ItemID(id);
+    }
 
     private static boolean itemIDEquals(ItemID a, ItemID b) {
         if (a == null && b == null) return true;
