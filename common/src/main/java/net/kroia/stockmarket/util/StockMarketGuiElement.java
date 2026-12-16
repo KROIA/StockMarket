@@ -70,6 +70,14 @@ public abstract class StockMarketGuiElement extends GuiElement {
         return sb.toString();
     }
 
+    /**
+     * BS-339: how often (in client ticks, 100 = 5 s) a screen re-fetches a log / history / order list that no
+     * stream pushes. Screens poll only while open. Elements without a tick() use {@link #REFRESH_MS}.
+     */
+    public static final int REFRESH_TICKS = 100;
+    /** {@link #REFRESH_TICKS} in milliseconds (one tick = 50 ms), for render-driven elements. */
+    public static final long REFRESH_MS = REFRESH_TICKS * 50L;
+
     public final static float hoverToolTipFontSize = 0.8f;
     public final static int padding = 4;
     public final static int spacing = 4;

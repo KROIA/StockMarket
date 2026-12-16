@@ -306,7 +306,9 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         if (tabs.getSelectedTab() != 2 || s == null || id == null) return;
         String key = view.accountNr() + "/" + id + "/" + s.revision();
         long now = System.currentTimeMillis();
-        if (key.equals(fillsKey) || now - fillsRequested < FILLS_RELOAD_MS) return;
+        // BS-339: reload when the snapshot changed (throttled) or when REFRESH_MS passed (timer poll)
+        boolean timer = now - fillsRequested >= net.kroia.stockmarket.util.StockMarketGuiElement.REFRESH_MS;
+        if (!timer && (key.equals(fillsKey) || now - fillsRequested < FILLS_RELOAD_MS)) return;
         fillsKey = key;
         fillsRequested = now;
         int nr = view.accountNr();
@@ -318,6 +320,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
                     List<FillRow> rows = new ArrayList<>();
                     for (InvestmentHistory.Fill f : page.fills())
                         rows.add(new FillRow(f.time(), f.volume(), f.price(), f.realized(), InvestmentUi.cause(f.cause())));
+                    if (rows.equals(fillRows)) return; // unchanged -> keep scroll position
                     fillRows = rows;
                     refillFills();
                 }));

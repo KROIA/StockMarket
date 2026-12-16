@@ -145,7 +145,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     // reload bookkeeping
     private int shownAccount = -2;
     private @Nullable InvestmentSnapshot shownSnapshot;
-    private long loadedRevision = Long.MIN_VALUE, lastReload, lastStats;
+    private long loadedRevision = Long.MIN_VALUE, lastReload, lastStats, lastTabLoad;
 
     /**
      * @param trade the trade view that holds the account, its snapshot and the requests
@@ -371,6 +371,9 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
             loadTab();
         }
         if (now - lastStats > STATS_REFRESH_MS) loadStatistics();
+        // BS-339: the history / events list also re-fetches on a timer (a new close or event need not change the
+        // snapshot revision); the open tab only, page 1 only, so nothing but the rows is replaced
+        if (now - lastTabLoad > REFRESH_MS) loadTab();
     }
 
     /** Loads the history list of the selected tab (Pending orders come from the snapshot). */
@@ -381,6 +384,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         InvestmentHistory.PageKind kind = shownTab == TAB_HISTORY ? InvestmentHistory.PageKind.CLOSED
                 : shownTab == TAB_EVENTS ? InvestmentHistory.PageKind.EVENTS : null;
         if (kind == null) return;
+        lastTabLoad = System.currentTimeMillis();
         BACKEND_INSTANCES.NETWORKING.INVESTMENT_HISTORY_REQUEST.sendRequestToServer(new InvestmentHistoryRequest.InputData(
                         nr, kind, 0, InvestmentHistory.MAX_PAGE, kind == InvestmentHistory.PageKind.EVENTS))
                 .thenAccept(page -> Minecraft.getInstance().execute(() -> onPage(nr, page)));
@@ -391,6 +395,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         if (page == null || nr != shownAccount) return;
         if (page.kind() == InvestmentHistory.PageKind.CLOSED)
         {
+            if (page.closed().equals(historyRows)) return; // BS-339: unchanged -> keep scroll position and rows
             historyRows = page.closed();
             refillHistory();
         }
@@ -402,6 +407,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
                 if (page.isUnread(e)) unreadSeen.add(e.id());
                 rows.add(new EventRow(e.id(), e.time(), e.describe().getString(), unreadSeen.contains(e.id())));
             }
+            if (rows.equals(eventRows)) return; // BS-339: unchanged -> keep scroll position and rows
             eventRows = rows;
             refillEvents();
         }
