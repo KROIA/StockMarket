@@ -55,6 +55,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     private final StockMarketGuiScreen screen;
     private @Nullable Runnable onIndicesChanged;
+    private @Nullable Runnable onPresetsChanged;
 
     // data
     private final List<Leg> legs = new ArrayList<>();
@@ -152,6 +153,9 @@ public class CreateIndexTab extends StockMarketGuiElement {
     /** @param callback called when an index was created (the overview refreshes its index list) */
     public void setOnIndicesChanged(@Nullable Runnable callback) { this.onIndicesChanged = callback; }
 
+    /** SM-504: @param callback called after "Create manually" (it may have saved a market preset; other tabs reload theirs) */
+    public void setOnPresetsChanged(@Nullable Runnable callback) { this.onPresetsChanged = callback; }
+
     /** Drops the price subscriptions of the leg markets; call when the screen closes. */
     public void release() {
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
@@ -160,16 +164,21 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     // ---- loading ----
 
-    /** Reloads templates, market presets, index names and the global leverage default. */
-    private void loadAll() {
-        IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.LIST, new IndexPreset()), out -> {
-            if (out != null) { templates = out.presets(); rebuildTemplates(); }
-        });
+    /** SM-504: re-reads the market presets (after one was saved elsewhere). */
+    public void reloadMarketPresets() {
         IndexClient.onMain(IndexClient.presetManager().getCategoriesAsync(), cats -> {
             marketPresets.clear();
             if (cats != null) for (MarketPresetCategory c : cats) for (MarketPreset p : c.getPresets()) marketPresets.putIfAbsent(p.getItemId(), p);
             refreshLive();
         });
+    }
+
+    /** Reloads templates, market presets, index names and the global leverage default. */
+    private void loadAll() {
+        IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.LIST, new IndexPreset()), out -> {
+            if (out != null) { templates = out.presets(); rebuildTemplates(); }
+        });
+        reloadMarketPresets();
         reloadIndexNames();
         IndexClient.onMain(IndexClient.globalLeverageText(), text -> {
             if (text != null && !text.isBlank()) {
@@ -370,6 +379,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         for (RowView r : rowViews) r.refresh();
         String problem = firstProblem();
         createIndex.setClickable(problem == null);
+        createIndex.setInteractive(problem == null); // SM-504: grey out while the banner shows a problem
         if (!bannerIsInfo) { banner.setText(problem == null ? "" : problem); banner.setTextColor(0xFFFF6060); }
         String name = nameBox.getText().trim();
         boolean taken = indexNames.contains(name.toLowerCase(Locale.ROOT));
@@ -426,7 +436,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private void onDeleteTemplate() {
         if (selectedTemplate == null) return;
         IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.DELETE, selectedTemplate), out -> {
-            if (out != null && out.success()) { templates = out.presets(); loadTemplate(null); }
+            // SM-504: loadTemplate only recolours; the list itself must be rebuilt, else the deleted template stays listed
+            if (out != null && out.success()) { templates = out.presets(); loadTemplate(null); rebuildTemplates(); }
             else setBanner(IndexClient.tr("create.template_failed"), false);
         });
     }
@@ -444,7 +455,10 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     private void createManually(Leg l) {
         StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, l.item, ok ->
-                getMarketManager().requestMarkets().whenComplete((v, e) -> Minecraft.getInstance().execute(this::loadAll))));
+                getMarketManager().requestMarkets().whenComplete((v, e) -> Minecraft.getInstance().execute(() -> {
+                    loadAll();
+                    if (onPresetsChanged != null) onPresetsChanged.run(); // SM-504: the dialog may have saved a market preset
+                }))));
     }
 
     // ---- layout ----
@@ -583,9 +597,9 @@ public class CreateIndexTab extends StockMarketGuiElement {
             ClientMarket m = id == null ? null : getMarket(id);
             price.setText(m == null ? "-" : String.format(Locale.ROOT, "%.2f", m.getCurrentMarketRealPrice()));
             shortTag.setText(leg.quantity < 0 ? IndexClient.tr("composition.short") : "");
-            fromPreset.setEnabled(!exists);
+            // SM-504: no preset for this item -> no "Create from preset" button, the market has to be set up manually
+            fromPreset.setEnabled(!exists && marketPresets.containsKey(leg.item));
             manual.setEnabled(!exists);
-            fromPreset.setClickable(marketPresets.containsKey(leg.item));
             name.setTextColor(leg.included ? 0xFFFFFFFF : 0xFF777777);
         }
 

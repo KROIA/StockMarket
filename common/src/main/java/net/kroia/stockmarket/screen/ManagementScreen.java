@@ -842,17 +842,20 @@ public class ManagementScreen extends StockMarketGuiScreen {
         tabElement.addTab(TAB_OVERVIEW, overviewTab);
 
         // Create Markets tab -- category-based preset browser
-        createMarketTab = new CreateMarketTab();
+        createMarketTab = new CreateMarketTab(this);
         createMarketTab.setOnMarketsChanged(overviewTab::refreshMarketList);
         tabElement.addTab(TAB_CREATE_MARKETS, createMarketTab);
 
         // Create Index tab (SM-465) -- templates, leg editor and live composition
         createIndexTab = new CreateIndexTab(this);
         createIndexTab.setOnIndicesChanged(overviewTab::refreshIndexList);
+        createIndexTab.setOnPresetsChanged(createMarketTab::loadCategoriesFromServer); // SM-504
         tabElement.addTab(TAB_CREATE_INDEX, createIndexTab);
 
         // Presets tab -- edit preset prices and abundance values
         presetEditorTab = new PresetEditorTab();
+        // SM-504: a saved preset shows up in the Create Markets and Create Index tabs without reopening the screen
+        presetEditorTab.setOnPresetsChanged(() -> { createMarketTab.loadCategoriesFromServer(); createIndexTab.reloadMarketPresets(); });
         tabElement.addTab(TAB_PRESETS, presetEditorTab);
 
         // T-125: the T-123 red info banner has been removed. See the

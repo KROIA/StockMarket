@@ -16,7 +16,7 @@ import java.util.function.Predicate;
  */
 public class ItemPickerDialog extends IndexDialog {
     private final ItemSelectionView picker;
-    private final Label note = new Label(IndexClient.tr("picker.note"));
+    private final Label note;
     private final Button close;
 
     /**
@@ -25,9 +25,22 @@ public class ItemPickerDialog extends IndexDialog {
      * @param onPick    called on the render thread with the chosen item; the dialog closes first
      */
     public ItemPickerDialog(StockMarketGuiScreen parent, Predicate<String> alreadyIn, Consumer<ItemStack> onPick) {
-        super(IndexClient.tr("picker.title"), parent, 640, 460);
+        this(parent, alreadyIn, onPick, IndexClient.tr("picker.title"), IndexClient.tr("picker.note"), IndexClient.tr("picker.already"));
+    }
+
+    /**
+     * SM-504: same picker with its own texts (the Create Markets tab reuses it to pick an item for "Create manually").
+     *
+     * @param title      dialog title
+     * @param noteText   hint under the picker
+     * @param alreadyText shown instead of picking when {@code alreadyIn} refuses the item
+     */
+    public ItemPickerDialog(StockMarketGuiScreen parent, Predicate<String> alreadyIn, Consumer<ItemStack> onPick,
+                            String title, String noteText, String alreadyText) {
+        super(title, parent, 640, 460);
+        note = new Label(noteText);
         picker = IndexClient.tip(new ItemSelectionView(stack -> {
-            if (alreadyIn.test(IndexClient.nameOf(stack))) { note.setText(IndexClient.tr("picker.already")); return; }
+            if (alreadyIn.test(IndexClient.nameOf(stack))) { note.setText(alreadyText); return; }
             onClose();
             onPick.accept(stack);
         }), "picker.search.tooltip");

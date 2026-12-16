@@ -121,6 +121,11 @@ public class PresetEditorTab extends StockMarketGuiElement {
     // Track whether the current category has been modified (items added/removed)
     private boolean categoryModified = false;
 
+    // SM-504: told after every successful preset save so the other tabs reload their preset lists
+    private @Nullable Runnable onPresetsChanged;
+    public void setOnPresetsChanged(@Nullable Runnable callback) { this.onPresetsChanged = callback; }
+    private void presetsChanged() { if (onPresetsChanged != null) onPresetsChanged.run(); }
+
     public PresetEditorTab() {
         super();
         setEnableBackground(false);
@@ -411,6 +416,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                 runNextTick(() -> {
                     if (success) {
                         cachedCategories.add(newCat);
+                        presetsChanged();
                         selectedCategory = name;
                         editedPresets.clear();
                         categoryModified = false;
@@ -749,6 +755,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                 if (success) {
                     editedPresets.clear();
                     categoryModified = false;
+                    presetsChanged();
                 } else {
                     warn(Texts.SAVE_FAILED.getString());
                 }
