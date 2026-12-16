@@ -1,38 +1,43 @@
 package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.banksystem.util.ItemID;
-import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.TabElement;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * SM-486: content of the "Investments" root tab of the trade screen: the {@link InvestmentTradeView} (market list,
- * chart, order panel) and the {@link InvestmentPortfolioView}, switched by two buttons. Replaces the standalone
+ * chart, order panel) and the {@link InvestmentPortfolioView}, switched by a {@link TabElement} (like the root tabs). Replaces the standalone
  * investment screen. Its account stream and price subscription run only between {@link #activate} and
  * {@link #deactivate}; the host calls them when the root tab is selected / left / the screen closes.
  */
 public class InvestmentTab extends StockMarketGuiElement
 {
-    private static final int SWITCH_H = 14, SWITCH_W = 60;
+    private static final int SWITCH_H = 16;
 
     private final InvestmentTradeView view = new InvestmentTradeView();
     private final InvestmentPortfolioView portfolio = new InvestmentPortfolioView(view);
-    private final Button portfolioBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("tab.portfolio"), () -> pick(true)), "tab_portfolio");
-    private final Button tradeBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("tab.trade"), () -> pick(false)), "tab_trade");
+    /** SM-507: tab 0 = Portfolio, tab 1 = Trade (a real tab element; the unselected view is removed from the tree). */
+    private final TabElement tabs = new TabElement();
     /** SM-497: the reason of the last refused request, shown for a few seconds next to the sub-tab buttons. */
     private final Label status = InvestmentUi.label("");
     /** SM-497: the sub-tab the player last picked with the buttons, kept while the client runs. */
     private static boolean rememberedPortfolio = false;
     private boolean active = false;
+    /** SM-507: the tab last seen by {@link #render}; a change not caused by {@link #showPortfolio} is the player's pick. */
+    private int lastTab = -1;
+    private boolean programmaticSelect = false;
 
     public InvestmentTab()
     {
         super();
-        addChild(view);
-        addChild(portfolio);
-        addChild(portfolioBtn);
-        addChild(tradeBtn);
+        tabs.setTitleHeight(SWITCH_H);
+        tabs.setSelectedTitleHeight(SWITCH_H);
+        tabs.setUnselectedTitleHeight(SWITCH_H - 3);
+        tabs.addTab(InvestmentUi.tip(new Label(InvestmentUi.tr("tab.portfolio")), "tab_portfolio"), portfolio);
+        tabs.addTab(InvestmentUi.tip(new Label(InvestmentUi.tr("tab.trade")), "tab_trade"), view);
+        addChild(tabs);
         status.setTextColor(InvestmentUi.TEXT_WARN);
         addChild(status);
         portfolio.setOnTrade(id -> {
@@ -40,12 +45,6 @@ public class InvestmentTab extends StockMarketGuiElement
             view.showMarket(id);
         });
         showPortfolio(rememberedPortfolio);
-    }
-
-    private void pick(boolean portfolio)
-    {
-        rememberedPortfolio = portfolio;
-        showPortfolio(portfolio);
     }
 
     /**
@@ -83,16 +82,16 @@ public class InvestmentTab extends StockMarketGuiElement
     /** Shows the Portfolio (true) or the Trade view. */
     public void showPortfolio(boolean show)
     {
-        portfolio.setEnabled(show);
-        view.setEnabled(!show);
-        InvestmentUi.select(portfolioBtn, show);
-        InvestmentUi.select(tradeBtn, !show);
+        programmaticSelect = true; // SM-497: only the player's own pick is remembered
+        tabs.selectTab(show ? 0 : 1);
+        lastTab = tabs.getSelectedTab();
+        programmaticSelect = false;
     }
 
     /** @return true while the Portfolio view is shown (GUI tests) */
     public boolean isPortfolioShown()
     {
-        return portfolio.isEnabled();
+        return tabs.getSelectedTab() == 0;
     }
 
     /** @return the hosted portfolio view (GUI tests) */
@@ -116,6 +115,12 @@ public class InvestmentTab extends StockMarketGuiElement
     @Override
     protected void render()
     {
+        int sel = tabs.getSelectedTab();
+        if (sel != lastTab) // the player clicked a tab title
+        {
+            lastTab = sel;
+            if (!programmaticSelect && sel >= 0) rememberedPortfolio = sel == 0;
+        }
         String m = InvestmentUi.activeMessage();
         if (!m.equals(status.getText())) status.setText(m);
     }
@@ -123,11 +128,8 @@ public class InvestmentTab extends StockMarketGuiElement
     @Override
     protected void layoutChanged()
     {
-        portfolioBtn.setBounds(4, 2, SWITCH_W, SWITCH_H);
-        tradeBtn.setBounds(portfolioBtn.getRight() + 2, 2, SWITCH_W, SWITCH_H);
-        status.setBounds(tradeBtn.getRight() + 6, 2, Math.max(0, getWidth() - tradeBtn.getRight() - 10), SWITCH_H);
-        int top = SWITCH_H + 2;
-        view.setBounds(0, top, getWidth(), getHeight() - top);
-        portfolio.setBounds(0, top, getWidth(), getHeight() - top);
+        tabs.setBounds(0, 0, getWidth(), getHeight()); // the tab element sizes the shown view below its titles
+        int statusX = tabs.getTabTitleElement(1).getRight() + 6; // the status line sits right of the titles
+        status.setBounds(statusX, 2, Math.max(0, getWidth() - statusX - 4), SWITCH_H);
     }
 }

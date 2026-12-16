@@ -68,8 +68,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
     private final OrderbookVolumeHistogram histogram;
     private final OrderMarkerOverlay tagOverlay = new OrderMarkerOverlay();
     private final InvestmentChartOverlay lineOverlay = new InvestmentChartOverlay();
-    /** SM-466: the note on an index chart: high and low are approximated (I16). */
-    private final Label approxNote = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("index.approx_note")), "index_approx");
     private final InvestmentMarketList marketList;
     private final InvestmentOrderPanel orderPanel;
     private final InvestmentPositionPanel positionPanel;
@@ -127,10 +125,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
         addChild(banner);
         addChild(chart);
         addChild(histogram);
-        approxNote.setTextColor(InvestmentUi.TEXT_DIM);
-        approxNote.setTextFontScale(0.6f);
-        approxNote.setEnabled(false);
-        addChild(approxNote);
         addChild(marketList);
         addChild(orderPanel);
         addChild(positionPanel);
@@ -321,7 +315,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
         histogram.setIndex(hist);
         tagOverlay.setCurrentMarket(key); // SM-502: the index's orders and stop loss get their line, drag handle and X like an item's
         tagOverlay.setSigned(signed);
-        approxNote.setEnabled(true);
         orderPanel.onMarketChanged();
         refresh();
     }
@@ -336,7 +329,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
         chart.setAllowNegativePrices(false);
         lineOverlay.setSigned(false);
         tagOverlay.setSigned(false);
-        approxNote.setEnabled(false);
     }
 
     /** @return true while an index (not an item) is shown */
@@ -878,7 +870,6 @@ public class InvestmentTradeView extends StockMarketGuiElement
         int histW = leftW / 10;
         int chartH = restH * 11 / 20; // the position panel needs the height for its take profit / stop loss list
         chart.setBounds(p, y, leftW - histW, chartH);
-        approxNote.setBounds(p + 4, y + 14, Math.max(0, leftW - histW - 8), 8);
         histogram.setBounds(chart.getRight(), y, histW, chartH);
         positionPanel.setBounds(p, chart.getBottom() + s, leftW, restH - chartH - s);
         int rightX = p + leftW + s;

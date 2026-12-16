@@ -89,11 +89,24 @@ public final class IndexPriceProvider implements IPriceDataProvider
     @Override
     public @NotNull String getViewportKey() { return "index:" + def.id; }
 
+    /**
+     * SM-507: whether a leg still has to load older candles for this index. False once the leg's loaded history starts at or
+     * before the creation of the index (older candles are cut off in {@link #compute}), or when the server has no more.
+     * Without this the chart saw "more data" forever (a leg always has older data than the index) and refetched on every
+     * drag event: "Loading data" flashed and the candle list was rebuilt while the legs' lists changed.
+     */
+    private boolean legNeedsOlder(ClientMarket m, long candleDeltaMs)
+    {
+        if (!m.hasMoreOlderData(candleDeltaMs)) return false;
+        PriceHistoryData d = m.getPriceHistoryData(candleDeltaMs);
+        return d == null || d.getCandles().isEmpty() || d.getCandles().getFirst().openTimestamp > def.createdMs;
+    }
+
     @Override
     public boolean hasMoreOlderData(long candleDeltaMs)
     {
         // the history starts at the creation of the index: no use paging before it, whatever the legs have
-        for (ClientMarket m : legs) if (m.hasMoreOlderData(candleDeltaMs)) return true;
+        for (ClientMarket m : legs) if (legNeedsOlder(m, candleDeltaMs)) return true;
         return false;
     }
 
@@ -101,7 +114,7 @@ public final class IndexPriceProvider implements IPriceDataProvider
     public @NotNull CompletableFuture<Boolean> requestOlderData(long candleDeltaMs, long beforeTimestamp)
     {
         List<CompletableFuture<Boolean>> futures = new ArrayList<>();
-        for (ClientMarket m : legs) futures.add(m.requestOlderData(candleDeltaMs, beforeTimestamp));
+        for (ClientMarket m : legs) if (legNeedsOlder(m, candleDeltaMs)) futures.add(m.requestOlderData(candleDeltaMs, beforeTimestamp));
         return CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).handle((v, err) -> {
             if (err != null) return false;
             for (CompletableFuture<Boolean> f : futures) if (f.join()) return true;

@@ -536,7 +536,8 @@ public class CandlestickChart extends StockMarketGuiElement {
         if (!loadingOlder.get()) return;
         String label = Component.translatable(KEY_LOADING_OLDER).getString();
         int textX = canvasRect.x + 4;
-        int textY = canvasRect.y + 4;
+        // SM-507: bottom left; the top left of the chart is covered by the time-range buttons
+        int textY = canvasRect.y + canvasRect.height - getTextHeight() - 4;
         drawText(label, textX, textY);
     }
 
