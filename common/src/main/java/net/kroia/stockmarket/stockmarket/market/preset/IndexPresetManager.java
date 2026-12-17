@@ -52,6 +52,7 @@ public final class IndexPresetManager {
                         IndexPreset p = GSON.fromJson(Files.readString(file), IndexPreset.class);
                         if (p != null && p.name != null && !p.name.isBlank() && p.legs != null) {
                             if (p.icon == null) p.icon = "";
+                            migrateIcon(dir, file, p);
                             if (p.leverages == null) p.leverages = new ArrayList<>();
                             out.add(p);
                         }
@@ -105,16 +106,16 @@ public final class IndexPresetManager {
 
     // ---- shipped defaults (design 17.6) ----
 
-    private static IndexPreset preset(String name, String icon, Object... legs) {
-        IndexPreset p = new IndexPreset();
-        p.name = name;
-        p.icon = icon;
-        for (int i = 0; i < legs.length; i += 2) p.legs.add(new IndexPreset.Leg("minecraft:" + legs[i], (Integer) legs[i + 1]));
-        return p;
-    }
+    // SM-516: the old default icons (layered symbols); a stored preset that still has one gets the new item icon.
+    private static final java.util.Map<String, String> OLD_DEFAULT_ICONS = java.util.Map.of(
+            "Metals", oldIcon("square", 0xFF8A94A0, "bars", 0xFFFFF4C0),
+            "Gems", oldIcon("square", 0xFF3A6FD8, "gem", 0xFFB8F4F0),
+            "Farming", oldIcon("square", 0xFF4E9A3A, "wheat", 0xFFF0E070),
+            "Foods", oldIcon("square", 0xFFD86A3A, "chart_line", 0xFFFFF4C0, "circle", 0xFF2A2A2A),
+            "Wood", oldIcon("square", 0xFF7A5230, "leaf", 0xFFA8E070),
+            "Mob drops", oldIcon("square", 0xFF5A3A6A, "flame", 0xFFE8901C));
 
-    /** Icon data (layers of symbol and ARGB tint) in the {@code LayeredLook} JSON format. */
-    private static String icon(Object... symbolTint) {
+    private static String oldIcon(Object... symbolTint) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < symbolTint.length; i += 2) {
             if (i > 0) sb.append(',');
@@ -123,16 +124,35 @@ public final class IndexPresetManager {
         return sb.append(']').toString();
     }
 
+    /** SM-516: replaces an untouched old default icon of a shipped preset by the new default and rewrites the file. */
+    private static void migrateIcon(Path dir, Path file, IndexPreset p) {
+        if (!p.icon.equals(OLD_DEFAULT_ICONS.get(p.name))) return;
+        for (IndexPreset d : defaults()) {
+            if (!d.name.equals(p.name)) continue;
+            p.icon = d.icon;
+            try { Files.writeString(file, GSON.toJson(p)); }
+            catch (IOException e) { StockMarketMod.LOGGER.error("Failed to migrate index preset icon {}", p.name, e); }
+        }
+    }
+
+    private static IndexPreset preset(String name, String icon, Object... legs) {
+        IndexPreset p = new IndexPreset();
+        p.name = name;
+        p.icon = icon;
+        for (int i = 0; i < legs.length; i += 2) p.legs.add(new IndexPreset.Leg("minecraft:" + legs[i], (Integer) legs[i + 1]));
+        return p;
+    }
+
     private static List<IndexPreset> defaults() {
         List<IndexPreset> l = new ArrayList<>();
-        l.add(preset("Metals", icon("square", 0xFF8A94A0, "bars", 0xFFFFF4C0), "iron_ingot", 1, "gold_ingot", 1, "copper_ingot", 1));
-        l.add(preset("Gems", icon("square", 0xFF3A6FD8, "gem", 0xFFB8F4F0), "diamond", 1, "emerald", 1, "lapis_lazuli", 4));
-        l.add(preset("Farming", icon("square", 0xFF4E9A3A, "wheat", 0xFFF0E070), "wheat", 1, "carrot", 1, "potato", 1, "beetroot", 1));
-        l.add(preset("Foods", icon("square", 0xFFD86A3A, "chart_line", 0xFFFFF4C0, "circle", 0xFF2A2A2A),
+        l.add(preset("Metals", "item:minecraft:iron_ingot", "iron_ingot", 1, "gold_ingot", 1, "copper_ingot", 1));
+        l.add(preset("Gems", "item:minecraft:diamond", "diamond", 1, "emerald", 1, "lapis_lazuli", 4));
+        l.add(preset("Farming", "item:minecraft:wheat", "wheat", 1, "carrot", 1, "potato", 1, "beetroot", 1));
+        l.add(preset("Foods", "item:minecraft:bread",
                 "bread", 1, "cooked_beef", 1, "cooked_porkchop", 1, "baked_potato", 1, "cooked_chicken", 1));
-        l.add(preset("Wood", icon("square", 0xFF7A5230, "leaf", 0xFFA8E070),
+        l.add(preset("Wood", "item:minecraft:oak_log",
                 "oak_log", 1, "spruce_log", 1, "birch_log", 1, "jungle_log", 1, "acacia_log", 1, "dark_oak_log", 1, "mangrove_log", 1, "cherry_log", 1));
-        l.add(preset("Mob drops", icon("square", 0xFF5A3A6A, "flame", 0xFFE8901C), "bone", 1, "string", 1, "gunpowder", 1, "rotten_flesh", 1));
+        l.add(preset("Mob drops", "item:minecraft:bone", "bone", 1, "string", 1, "gunpowder", 1, "rotten_flesh", 1));
         return l;
     }
 }
