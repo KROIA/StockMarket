@@ -96,6 +96,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
     public InvestmentTradeView()
     {
         super();
+        chart.setViewportKeyPrefix("invest:"); // SM-514: own saved chart views, separate from the Trading tab
         histogram = new OrderbookVolumeHistogram(chart);
         chart.addOverlay(lineOverlay);
         chart.addOverlay(tagOverlay);
@@ -141,7 +142,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
     public void start(@Nullable ItemID preselect, int account)
     {
         InvestmentIndices.refresh();
-        if (preselect == null) preselect = lastMarket; // SM-503: no market asked for: the one shown last
+        if (lastMarket != null) preselect = lastMarket; // SM-503/SM-514: this tab's own last market wins over the Trading tab's market the host passes
         if (preselect != null && InvestmentIndices.isIndex(preselect)) { pendingIndex = preselect; pendingIndexAt = System.currentTimeMillis(); }
         else if (preselect != null && isListed(preselect)) showMarket(preselect);
         if (account >= 0) setAccount(account);

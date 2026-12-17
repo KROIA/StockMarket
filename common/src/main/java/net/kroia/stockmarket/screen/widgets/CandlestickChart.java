@@ -77,6 +77,12 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     private static final Map<String, ViewportState> savedViewports = new HashMap<>();
 
+    /** SM-514: prefix of the saved-viewport key, so charts of different screens (Trading, Investment) keep separate views. Empty = the Trading tab's keys. */
+    private String viewportKeyPrefix = "";
+
+    /** SM-514: sets the prefix that separates this chart's saved views from other screens' charts. */
+    public void setViewportKeyPrefix(String prefix) { viewportKeyPrefix = prefix == null ? "" : prefix; }
+
     private final List<Overlay> overlays = new ArrayList<>();
 
     // The data source for candle/price information (ClientMarket, CrossRateMarket, etc.)
@@ -248,7 +254,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         deltasEverFitted.clear();
 
         if (provider != null) {
-            if (!restoreViewportState(provider.getViewportKey())) {
+            if (!restoreViewportState(viewportKeyPrefix + provider.getViewportKey())) {
                 skipAutoCenterOnce = true;
                 selectCandleTimeDeltaByIndex(currentCandleTimeIdx);
                 if (data != null && !data.getCandles().isEmpty()) {
@@ -1163,7 +1169,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         if (firstDraw || pendingAutoFitDeltas.contains(currentDelta))
             return;
         if (this.priceDataProvider != null) {
-            savedViewports.put(this.priceDataProvider.getViewportKey(), new ViewportState(
+            savedViewports.put(viewportKeyPrefix + this.priceDataProvider.getViewportKey(), new ViewportState(
                     chartviewRect.x, chartviewRect.y,
                     chartviewRect.width, chartviewRect.height,
                     zoomLevel, currentDelta, autoWidenVertical));
