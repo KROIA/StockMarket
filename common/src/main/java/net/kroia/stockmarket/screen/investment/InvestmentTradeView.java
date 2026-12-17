@@ -142,7 +142,9 @@ public class InvestmentTradeView extends StockMarketGuiElement
     public void start(@Nullable ItemID preselect, int account)
     {
         InvestmentIndices.refresh();
-        if (lastMarket != null) preselect = lastMarket; // SM-503/SM-514: this tab's own last market wins over the Trading tab's market the host passes
+        var memPrefs = getPlayerPreferences();
+        ItemID remembered = lastMarket != null ? lastMarket : memPrefs.getLastInvestmentMarketID(); // SM-514: after a client restart the saved one
+        if (remembered != null) preselect = remembered; // SM-503/SM-514: this tab's own last market wins over the Trading tab's market the host passes
         if (preselect != null && InvestmentIndices.isIndex(preselect)) { pendingIndex = preselect; pendingIndexAt = System.currentTimeMillis(); }
         else if (preselect != null && isListed(preselect)) showMarket(preselect);
         if (account >= 0) setAccount(account);
@@ -243,6 +245,16 @@ public class InvestmentTradeView extends StockMarketGuiElement
     // ── market selection ─────────────────────────────────────────────────────
 
     /** @return true if the market can be shown here: it exists and is not a company share */
+    /** SM-514: stores the shown market or index key in the player's preferences (own field, not the Trading view's), only when it changed. */
+    private void rememberMarket(ItemID id)
+    {
+        var prefs = getPlayerPreferences();
+        ItemID saved = prefs.getLastInvestmentMarketID();
+        if (saved != null && saved.getShort() == id.getShort()) return;
+        prefs.setLastInvestmentMarketID(id);
+        updatePlayerPreferences(prefs);
+    }
+
     boolean isListed(ItemID id)
     {
         if (InvestmentIndices.isIndex(id)) return InvestmentIndices.info(IndexTrading.indexIdOf(id)) != null; // SM-466
@@ -266,6 +278,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         subscribed = market;
         itemID = id;
         lastMarket = id;
+        rememberMarket(id);
         attachFor = null;
         chart.setMarket(market);
         tagOverlay.setCurrentMarket(id);
@@ -304,6 +317,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         indexProvider = new IndexPriceProvider(info.def(), legs);
         itemID = key;
         lastMarket = key;
+        rememberMarket(key);
         attachFor = null;
         boolean signed = InvestmentIndices.hasShortLeg(key);
         chart.setAllowNegativePrices(signed);

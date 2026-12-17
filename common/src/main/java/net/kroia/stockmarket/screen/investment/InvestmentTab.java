@@ -23,7 +23,7 @@ public class InvestmentTab extends StockMarketGuiElement
     /** SM-497: the reason of the last refused request, shown for a few seconds next to the sub-tab buttons. */
     private final Label status = InvestmentUi.label("");
     /** SM-497: the sub-tab the player last picked with the buttons, kept while the client runs. */
-    private static boolean rememberedPortfolio = false;
+    private static Boolean rememberedPortfolio = null; // SM-514: null = none this session, the saved preference decides
     private boolean active = false;
     /** SM-507: the tab last seen by {@link #render}; a change not caused by {@link #showPortfolio} is the player's pick. */
     private int lastTab = -1;
@@ -44,7 +44,7 @@ public class InvestmentTab extends StockMarketGuiElement
             showPortfolio(false);
             view.showMarket(id);
         });
-        showPortfolio(rememberedPortfolio);
+        showPortfolio(rememberedPortfolio != null ? rememberedPortfolio : getPlayerPreferences().isLastInvestmentPortfolio()); // SM-514
     }
 
     /**
@@ -119,7 +119,16 @@ public class InvestmentTab extends StockMarketGuiElement
         if (sel != lastTab) // the player clicked a tab title
         {
             lastTab = sel;
-            if (!programmaticSelect && sel >= 0) rememberedPortfolio = sel == 0;
+            if (!programmaticSelect && sel >= 0)
+            {
+                rememberedPortfolio = sel == 0;
+                var prefs = getPlayerPreferences(); // SM-514: survives a client restart
+                if (prefs.isLastInvestmentPortfolio() != rememberedPortfolio)
+                {
+                    prefs.setLastInvestmentPortfolio(rememberedPortfolio);
+                    updatePlayerPreferences(prefs);
+                }
+            }
         }
         String m = InvestmentUi.activeMessage();
         if (!m.equals(status.getText())) status.setText(m);

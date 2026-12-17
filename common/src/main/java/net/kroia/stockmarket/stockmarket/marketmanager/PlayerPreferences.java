@@ -41,6 +41,8 @@ public class PlayerPreferences implements ServerSaveable {
             // agree on this ordering — see the matching decode below).
             buf.writeInt(prefs.lastTradingBankAccountNr);
             buf.writeInt(prefs.lastInvestmentAccountNr); // SM-497
+            ExtraCodecUtils.nullable(ItemID.STREAM_CODEC).encode(buf, prefs.lastInvestmentMarketID); // SM-514
+            buf.writeBoolean(prefs.lastInvestmentPortfolio); // SM-514
         }
 
         @Override
@@ -56,6 +58,8 @@ public class PlayerPreferences implements ServerSaveable {
             // T-131: decode the last trading bank account (matches the encode order).
             prefs.lastTradingBankAccountNr = buf.readInt();
             prefs.lastInvestmentAccountNr = buf.readInt();
+            prefs.lastInvestmentMarketID = ExtraCodecUtils.nullable(ItemID.STREAM_CODEC).decode(buf); // SM-514
+            prefs.lastInvestmentPortfolio = buf.readBoolean(); // SM-514
             return prefs;
         }
     };
@@ -109,6 +113,16 @@ public class PlayerPreferences implements ServerSaveable {
     private int lastInvestmentAccountNr = -1;
 
     /**
+     * SM-514: the market or index last shown in the Investments tab, null = none. Separate from {@link #lastMarketID}.
+     * An index is stored as its synthetic key (negative id, see IndexTrading#key), which is not a valid item.
+     */
+    @Nullable
+    private ItemID lastInvestmentMarketID = null;
+
+    /** SM-514: true when the Investments tab last showed the Portfolio sub-tab, false for Trade. */
+    private boolean lastInvestmentPortfolio = false;
+
+    /**
      * Creates empty default preferences (no last market, no favorites, no clear timestamp,
      * news toasts off, news never cleared, no trading account selected).
      */
@@ -122,6 +136,8 @@ public class PlayerPreferences implements ServerSaveable {
         this.newsClearedBeforeMs = 0;
         this.lastTradingBankAccountNr = -1;
         this.lastInvestmentAccountNr = -1;
+        this.lastInvestmentMarketID = null;
+        this.lastInvestmentPortfolio = false;
     }
 
     // --- Getters / Setters ---
@@ -261,6 +277,26 @@ public class PlayerPreferences implements ServerSaveable {
         this.lastInvestmentAccountNr = accountNr;
     }
 
+    /** @return the market or index key last shown in the Investments tab, or null (SM-514) */
+    public @Nullable ItemID getLastInvestmentMarketID() {
+        return lastInvestmentMarketID;
+    }
+
+    /** @param id the market (or index key) to remember for the Investments tab, null to clear (SM-514) */
+    public void setLastInvestmentMarketID(@Nullable ItemID id) {
+        this.lastInvestmentMarketID = id;
+    }
+
+    /** @return true if the Investments tab last showed the Portfolio sub-tab (SM-514) */
+    public boolean isLastInvestmentPortfolio() {
+        return lastInvestmentPortfolio;
+    }
+
+    /** @param portfolio true to remember the Portfolio sub-tab, false for Trade (SM-514) */
+    public void setLastInvestmentPortfolio(boolean portfolio) {
+        this.lastInvestmentPortfolio = portfolio;
+    }
+
     // --- Favorite management ---
 
     /**
@@ -340,6 +376,14 @@ public class PlayerPreferences implements ServerSaveable {
         // T-131: save the last trading bank account number (-1 = none/personal).
         tag.putInt("lastTradingBankAccountNr", lastTradingBankAccountNr);
         tag.putInt("lastInvestmentAccountNr", lastInvestmentAccountNr); // SM-497
+        // SM-514: own keys, never lastMarket
+        tag.putBoolean("hasLastInvestmentMarket", lastInvestmentMarketID != null);
+        if (lastInvestmentMarketID != null) {
+            CompoundTag t = new CompoundTag();
+            lastInvestmentMarketID.save(t);
+            tag.put("lastInvestmentMarket", t);
+        }
+        tag.putBoolean("lastInvestmentPortfolio", lastInvestmentPortfolio);
         return true;
     }
 
@@ -403,6 +447,13 @@ public class PlayerPreferences implements ServerSaveable {
                 ? NbtCompat.getInt(tag, "lastTradingBankAccountNr") : -1;
         lastInvestmentAccountNr = tag.contains("lastInvestmentAccountNr")
                 ? NbtCompat.getInt(tag, "lastInvestmentAccountNr") : -1;
+        // SM-514: an index key has a negative id and is no valid item, so only the invalid id (0) is dropped.
+        lastInvestmentMarketID = null;
+        if (NbtCompat.getBoolean(tag, "hasLastInvestmentMarket") && tag.contains("lastInvestmentMarket")) {
+            ItemID id = ItemID.createFromTag(NbtCompat.getCompound(tag, "lastInvestmentMarket"));
+            if (id.getShort() < 0 || id.isValid()) lastInvestmentMarketID = id;
+        }
+        lastInvestmentPortfolio = NbtCompat.getBoolean(tag, "lastInvestmentPortfolio");
         return true;
     }
 }
