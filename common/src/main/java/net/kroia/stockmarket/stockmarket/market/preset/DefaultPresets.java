@@ -871,20 +871,26 @@ public class DefaultPresets {
     // ── 28. EnchantedBook (requires RegistryAccess) ────────────────────
 
     /**
-     * Generates enchanted book presets for all enchantments at max level.
-     * Price scales with max level: base 30 + 40 per level.
+     * SM-515: one single-enchantment book preset per registered enchantment (vanilla and modded) and level 1..maxLevel.
+     * Price = rarity factor * (30 + 40 * level), rarity factor 1.0 (weight 10, common) to 2.35 (weight 1, very rare);
+     * abundance = 3 * weight / 10 / level (at least 0.3), so rarer enchantments and higher levels are thinner markets.
      */
-    private static MarketPresetCategory enchantedBooks(RegistryAccess registries) {
+    public static MarketPresetCategory enchantedBooks(RegistryAccess registries) {
         // lookupOrThrow/listElements: identical API on 1.21.1 and 1.21.2 (registryOrThrow was removed in 1.21.2)
         HolderLookup.RegistryLookup<Enchantment> reg = registries.lookupOrThrow(Registries.ENCHANTMENT);
         List<MarketPreset> presets = new ArrayList<>();
 
         for (Holder.Reference<Enchantment> ref : reg.listElements().toList()) {
             try {
-                int maxLevel = ref.value().getMaxLevel();
-                float price = 30 + maxLevel * 40;
-                MarketPreset preset = enchantedBook(reg, ref.key(), maxLevel, price, 3f);
-                if (preset != null) presets.add(preset);
+                Enchantment e = ref.value();
+                int weight = Math.max(1, Math.min(10, e.getWeight()));
+                float rarity = 1f + (10 - weight) * 0.15f;
+                for (int level = 1; level <= e.getMaxLevel(); level++) {
+                    float price = Math.round(rarity * (30 + 40 * level));
+                    float abundance = Math.max(0.3f, 3f * weight / 10f / level);
+                    MarketPreset preset = enchantedBook(reg, ref.key(), level, price, abundance);
+                    if (preset != null) presets.add(preset);
+                }
             } catch (Exception ignored) {
                 // Skip enchantments that fail to resolve
             }

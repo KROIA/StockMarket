@@ -72,7 +72,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private String iconText = "";
     private String globalLeverages = "1, 2, 3, 5, 10";
     private Set<String> indexNames = new HashSet<>();
-    private final Map<String, MarketPreset> marketPresets = new HashMap<>();
+    private final Map<String, List<MarketPreset>> marketPresets = new HashMap<>(); // by registry name; several per name for components
     private final Map<ItemID, int[]> hours = new HashMap<>();
     private final Set<ItemID> hoursRequested = new HashSet<>();
     private final List<ClientMarket> subscribed = new ArrayList<>();
@@ -178,7 +178,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     public void reloadMarketPresets() {
         IndexClient.onMain(IndexClient.presetManager().getCategoriesAsync(), cats -> {
             marketPresets.clear();
-            if (cats != null) for (MarketPresetCategory c : cats) for (MarketPreset p : c.getPresets()) marketPresets.putIfAbsent(p.getItemId(), p);
+            if (cats != null) for (MarketPresetCategory c : cats) for (MarketPreset p : c.getPresets()) marketPresets.computeIfAbsent(p.getItemId(), k -> new ArrayList<>()).add(p);
             refreshLive();
         });
     }
@@ -298,7 +298,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     /** SM-506: market preset of a leg; only plain items have one (presets know no components). */
     private @Nullable MarketPreset presetOf(Leg l) {
-        return l.stack.getComponentsPatch().isEmpty() ? marketPresets.get(l.item) : null;
+        // SM-515: match item + components (enchanted books), not the registry name alone
+        return MarketPreset.findFor(marketPresets.getOrDefault(l.item, List.of()), l.stack);
     }
 
     private void onAddItem() {
@@ -469,7 +470,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         MarketPreset mp = presetOf(l);
         if (mp == null) return;
         CompletableFuture<ItemID> id = mp.hasRegisteredItemID() ? CompletableFuture.completedFuture(new ItemID(mp.getRegisteredItemIDShort()))
-                : IndexClient.itemIdOf(l.item);
+                : ItemID.getOrRegisterFromItemStackClientSide(mp.toItemStack()); // SM-515: with components
         id.thenCompose(i -> getMarketManager().requestCreateMarket(i))
                 .thenCompose(ok -> getMarketManager().requestMarkets())
                 .whenComplete((v, e) -> Minecraft.getInstance().execute(this::refreshLive));
