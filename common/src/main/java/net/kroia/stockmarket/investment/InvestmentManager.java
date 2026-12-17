@@ -779,7 +779,9 @@ public final class InvestmentManager implements IInvestmentFillListener
 
         Order order = Order.createInvestmentOrder(itemID, Order.Type.LIMIT, volume, price, System.currentTimeMillis(), accountNr);
         m.setInvestmentFillListener(this);
-        Result placed = toResult(m.placeInvestmentOrder(order, player, player == null));
+        // SM-513: a take profit is placed right after the market order that opened the position, which just started the
+        // player's trade cooldown; it would be refused TRADING_TOO_FAST. It only reduces the position, so no cooldown (owner null).
+        Result placed = toResult(m.placeInvestmentOrder(order, takeProfit ? null : player, player == null));
         if (placed != Result.SUCCESS)
         {
             if (s.isEmpty()) a.items.remove(itemID);

@@ -80,6 +80,7 @@ public class InvestmentTestSuite extends TestSuite
         addTest("takeProfit_fills_trimmedAfterPartialClose", () -> scratch(this::test_takeProfit));
         addTest("stopLoss_rangeChecked_triggersClose", () -> scratch(this::test_stopLoss));
         addTest("pendingEntry_slAndTp_survivesSaveLoad_placedOnFill", () -> scratch(this::test_pendingAttachments)); // SM-498
+        addTest("marketOrder_withSlAndTp_bothPlacedDespiteCooldown", () -> scratch(this::test_marketOrderSlTp)); // SM-513
         addTest("stopLoss_pastThePrice_closesAtOnce", () -> scratch(this::test_stopLossPastPrice)); // SM-498
         addTest("maintenance_stopLossAndLiquidationStillClose_tpAndEntryWait", () -> scratch(this::test_closedTriggers)); // SM-499
         addTest("closeOnly_onlyReducingOrders", () -> scratch(this::test_closeOnly));
@@ -570,6 +571,36 @@ public class InvestmentTestSuite extends TestSuite
         manager.cancelOrder(nr2, item, state(nr2).orders.get(0).id);
         if (state(nr2) != null) return fail("cancelled entry left state behind: " + state(nr2).entrySl);
         return pass("a pending entry keeps its stop loss and take profit across a save/load and places both when it fills");
+    }
+
+    /**
+     * SM-513: the screen places a take profit and a stop loss right after a market order opened the position. The
+     * market order starts the player's trade cooldown, which used to refuse the take profit (TRADING_TOO_FAST).
+     */
+    private TestResult test_marketOrderSlTp(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        var cooldown = backend.SERVER_SETTINGS.MARKET.TRADE_COOLDOWN_MS;
+        Long before = cooldown.get();
+        cooldown.set(60_000L);
+        try {
+            java.util.UUID player = java.util.UUID.randomUUID();
+            if (manager.placeMarketOrder(nr, item, 2L * scale, false, 1, player) != Result.SUCCESS) return fail("market order refused");
+            step(2);
+            InvestmentAccount.ItemState s = state(nr);
+            if (s == null || s.size != 2L * scale) return fail("position not opened");
+            Result tpResult = manager.placeTakeProfit(nr, item, scale, 11000, player);
+            if (tpResult != Result.SUCCESS) return fail("take profit refused right after the market order: " + tpResult);
+            if (manager.setStopLoss(nr, item, 9000) != Result.SUCCESS) return fail("stop loss refused");
+            InvestmentAccount.RestingOrder tp = s.orders.stream().filter(r -> r.takeProfit).findFirst().orElse(null);
+            if (tp == null || tp.price != 11000 || tp.volume != -scale) return fail("take profit not on the position");
+            if (s.stopLoss != 9000) return fail("stop loss not on the position: " + s.stopLoss);
+        } finally {
+            cooldown.set(before);
+        }
+        return pass("a take profit placed right after a market order is not blocked by the trade cooldown, stop loss and take profit both exist");
     }
 
     /** SM-498: a stop loss set past the price (above for a long) closes the position at once. */
