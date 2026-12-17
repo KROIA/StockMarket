@@ -27,7 +27,9 @@ import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * SM-433: investment accounts on a fixture market: transfers (with ledger rows and the lock), market orders (cap, no
@@ -211,9 +213,17 @@ public class InvestmentTestSuite extends TestSuite
         }
     }
 
+    // SM-512: pump instead of blocking the server thread (client keepalive timeout in mp)
+    private <T> T awaitPumped(CompletableFuture<T> f) throws Exception
+    {
+        if (!pumpUntil(f::isDone, 30_000))
+            throw new TimeoutException("future not done after 30 s");
+        return f.get();
+    }
+
     private List<TransactionLogRecord> rows(int nr) throws Exception
     {
-        return BankSystemModBackend.getTransactionLogManager().getByAccount(nr, 0).get(30, TimeUnit.SECONDS);
+        return awaitPumped(BankSystemModBackend.getTransactionLogManager().getByAccount(nr, 0));
     }
 
     // ── tests ────────────────────────────────────────────────────────────────
@@ -701,12 +711,12 @@ public class InvestmentTestSuite extends TestSuite
     /** A history page, waited for (the rows are read on the db-worker). */
     private InvestmentHistory.Page page(int nr, InvestmentHistory.PageKind kind, int offset, int limit, boolean markRead) throws Exception
     {
-        return manager.historyPage(nr, kind, offset, limit, markRead).get(30, TimeUnit.SECONDS);
+        return awaitPumped(manager.historyPage(nr, kind, offset, limit, markRead));
     }
 
     private InvestmentStatistics stats(int nr) throws Exception
     {
-        return manager.statistics(nr, 0, Long.MAX_VALUE).get(30, TimeUnit.SECONDS);
+        return awaitPumped(manager.statistics(nr, 0, Long.MAX_VALUE));
     }
 
     private List<InvestmentHistory.ClosedPosition> closed(int nr) throws Exception
