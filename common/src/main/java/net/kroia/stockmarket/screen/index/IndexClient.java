@@ -130,9 +130,10 @@ public abstract class IndexClient extends StockMarketGuiElement {
 
     /** @return a stack of the item with this registry name; the empty stack when the name is unknown */
     public static net.minecraft.world.item.ItemStack stackOf(String itemName) {
-        var rl = net.minecraft.resources.ResourceLocation.tryParse(itemName);
+        //var rl = net.minecraft.resources.ResourceLocation.tryParse(itemName); // mc<=1.21.10
+        var rl = net.minecraft.resources.Identifier.tryParse(itemName); // mc>=1.21.11
         return rl == null ? net.minecraft.world.item.ItemStack.EMPTY
-                : new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(rl));
+                : new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(rl).orElse(net.minecraft.world.item.Items.AIR));
     }
 
     /** @return the registry name of a stack's item */
@@ -156,6 +157,7 @@ public abstract class IndexClient extends StockMarketGuiElement {
     public static void openWiki(String anchor) {
         String lang = net.minecraft.client.Minecraft.getInstance().options.languageCode;
         String base = lang != null && lang.startsWith("de") ? WIKI_URL_DE : WIKI_URL;
-        net.minecraft.Util.getPlatform().openUri(base + "#" + anchor);
+        //net.minecraft.Util.getPlatform().openUri(base + "#" + anchor); // mc<=1.21.10
+        net.minecraft.util.Util.getPlatform().openUri(base + "#" + anchor); // mc>=1.21.11
     }
 }
