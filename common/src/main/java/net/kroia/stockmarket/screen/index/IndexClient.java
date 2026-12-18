@@ -158,6 +158,7 @@ public abstract class IndexClient extends StockMarketGuiElement {
         String lang = net.minecraft.client.Minecraft.getInstance().options.languageCode;
         String base = lang != null && lang.startsWith("de") ? WIKI_URL_DE : WIKI_URL;
         //net.minecraft.Util.getPlatform().openUri(base + "#" + anchor); // mc<=1.21.10
-        net.minecraft.util.Util.getPlatform().openUri(base + "#" + anchor); // mc>=1.21.11
+        //net.minecraft.util.Util.getPlatform().openUri(base + "#" + anchor); // mc>=1.21.11 mc<=26.2
+        com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(base + "#" + anchor)); // mc>=26.3
     }
 }
