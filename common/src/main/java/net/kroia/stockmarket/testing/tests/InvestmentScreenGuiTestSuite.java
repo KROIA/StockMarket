@@ -996,7 +996,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     /** The Market statistics button of the manage screen opens the stats screen. */
     private TestResult test_manageButton(Ctx2 c) {
         Gui.onClient(net.kroia.stockmarket.screen.ManagementScreen::openScreen);
-        if (!Gui.waitUntil(() -> Minecraft.getInstance().screen instanceof net.kroia.stockmarket.screen.ManagementScreen, OPEN_TICKS))
+        if (!Gui.waitUntil(() -> net.kroia.modutilities.gui.client.ClientCompat.screen() instanceof net.kroia.stockmarket.screen.ManagementScreen, OPEN_TICKS))
             return skip("the manage screen did not open (needs the admin flag)");
         if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
         String text = Gui.onClient(() -> net.minecraft.network.chat.Component.translatable("gui.stockmarket.investment.stats.open").getString());
