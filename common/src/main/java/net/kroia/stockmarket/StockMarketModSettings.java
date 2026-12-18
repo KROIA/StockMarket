@@ -50,6 +50,7 @@ public class StockMarketModSettings extends ModSettings {
     public final Market MARKET = createGroup(new Market());
     public final VillagerTrading VILLAGER_TRADING = createGroup(new VillagerTrading());
     public final Integrations INTEGRATIONS = createGroup(new Integrations());
+    public final Investment INVESTMENT = createGroup(new Investment());
     //public final Networking NETWORKING = createGroup(new Networking());
 
     public StockMarketModSettings() {
@@ -457,6 +458,71 @@ public class StockMarketModSettings extends ModSettings {
         public Integrations() { super("Integrations"); }
     }
 
+    /**
+     * SM-433: leveraged investment accounts ({@code InvestmentManager}). All read live by the master on every
+     * request and engine step (not restart-required). Master only, never propagated: slaves forward every
+     * investment request to the master.
+     */
+    public static final class Investment extends SettingsGroup
+    {
+        /**
+         * Feature on/off. Turning it off closes every open position at the last price and pays every
+         * investment account back into its bank account.
+         */
+        public final Setting<Boolean> ENABLED = registerSetting("ENABLED", true, Boolean.class);
+
+        /** Selectable leverages, comma-separated whole numbers 1..100 (sanitized: sorted, duplicates dropped). */
+        public final Setting<String> LEVERAGE_LIST = registerSetting("LEVERAGE_LIST", "1,2,3,5,10", String.class);
+
+        /**
+         * Margin call when the loss reaches this percentage of the covering balance (positive number,
+         * 75 = a loss of -75 %). Sanitized to below {@link #LIQUIDATION_LOSS_PERCENT}.
+         */
+        public final Setting<Float> MARGIN_CALL_LOSS_PERCENT = registerSetting("MARGIN_CALL_LOSS_PERCENT", 75f, Float.class);
+
+        /** Liquidation when the loss reaches this percentage of the covering balance (positive, 10..100). */
+        public final Setting<Float> LIQUIDATION_LOSS_PERCENT = registerSetting("LIQUIDATION_LOSS_PERCENT", 95f, Float.class);
+
+        /**
+         * SM-436: default open-interest cap per market and side, as a multiple of the market's max order volume
+         * (0 = unlimited). A market can override it with an absolute amount.
+         */
+        public final Setting<Long> MAX_OPEN_INTEREST_FACTOR = registerSetting("MAX_OPEN_INTEREST_FACTOR", 1000L, Long.class);
+
+        public Investment() { super("Investment"); }
+
+        /**
+         * Parses {@link #LEVERAGE_LIST} leniently.
+         *
+         * @return the leverages, ascending, without duplicates; {@code [1]} when nothing valid is left
+         */
+        public int[] getLeverages()
+        {
+            return parseLeverages(LEVERAGE_LIST.get());
+        }
+
+        /**
+         * SM-436: parses a comma-separated leverage list leniently (also the per-market lists).
+         *
+         * @param raw the text, may be null
+         * @return the whole numbers 1..100, ascending, without duplicates; {@code [1]} when nothing valid is left
+         */
+        public static int[] parseLeverages(@org.jetbrains.annotations.Nullable String raw)
+        {
+            java.util.TreeSet<Integer> set = new java.util.TreeSet<>();
+            if (raw != null)
+                for (String part : raw.split(","))
+                {
+                    try {
+                        int v = Integer.parseInt(part.trim());
+                        if (v >= 1 && v <= 100) set.add(v);
+                    } catch (NumberFormatException ignored) {}
+                }
+            if (set.isEmpty()) set.add(1);
+            return set.stream().mapToInt(Integer::intValue).toArray();
+        }
+    }
+
 
 
     /*public static final class Networking extends SettingsGroup
@@ -478,7 +544,7 @@ public class StockMarketModSettings extends ModSettings {
      * "Mod Settings" screen and the {@code ModSettingsRequest} GET/SET payloads.
      * <p>
      * This is exactly the set of groups registered via {@code createGroup(...)}
-     * (Utilities, ServerMarket, VillagerTrading, Integrations). The {@link Player} group is
+     * (Utilities, ServerMarket, VillagerTrading, Integrations, Investment). The {@link Player} group is
      * intentionally EXCLUDED: it is never registered, never serialized to
      * settings.json and therefore dead — do not expose it in the UI.
      *
@@ -486,7 +552,7 @@ public class StockMarketModSettings extends ModSettings {
      */
     public List<SettingsGroup> getEditableGroups()
     {
-        return List.of(UTILITIES, MARKET, VILLAGER_TRADING, INTEGRATIONS);
+        return List.of(UTILITIES, MARKET, VILLAGER_TRADING, INTEGRATIONS, INVESTMENT);
     }
 
     /**

@@ -1,0 +1,40 @@
+{
+  "id": "sweet_berry_jam_fad",
+  "picture": "sweet_berry_jam_fad.png",
+  "headline": {
+    "en_us": "Berry jam is the taste of the season",
+    "zh_cn": "浆果果酱成为本季风味",
+    "de_de": "Beerenmarmelade ist der Geschmack der Saison"
+  },
+  "text": {
+    "en_us": "A taiga innkeeper's sweet berry jam has become the talk of the town, and every tavern now serves it with bread. Berry pickers are combing the spruce forests, and glow berries are being sold as the luxury variety.",
+    "zh_cn": "一位针叶林旅店老板做的甜浆果果酱成了全城话题，如今每家酒馆都配着面包供应。采浆果的人在云杉林里翻了个遍，发光浆果则被当作奢华款出售。",
+    "de_de": "Die Süßbeerenmarmelade eines Taiga-Wirts ist das Stadtgespräch, und jede Taverne serviert sie jetzt zum Brot. Beerenpflücker durchkämmen die Fichtenwälder, und Leuchtbeeren werden als Luxussorte verkauft."
+  },
+  "category": "cultural",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.28,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:sweet_berries",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:glow_berries",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:bread",
+      "weightFactor": 0.15
+    }
+  ]
+}

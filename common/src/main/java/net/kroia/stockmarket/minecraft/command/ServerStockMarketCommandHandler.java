@@ -128,7 +128,7 @@ public class ServerStockMarketCommandHandler implements IServerStockMarketComman
     }
 
     private static void info(String msg) {
-        BACKEND_INSTANCES.LOGGER.info("[ServerStockMarketCommandHandler] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("[ServerStockMarketCommandHandler] " + msg);
     }
 
     private static void error(String msg) {

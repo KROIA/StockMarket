@@ -52,6 +52,7 @@ public class StockMarketNetworking extends NetworkPacketManager {
      */
     public final PluginPerformanceStream PLUGIN_PERFORMANCE_STREAM = (PluginPerformanceStream) StreamSystem.register(new PluginPerformanceStream());
     public final ActiveOrdersStream ACTIVE_ORDERS_STREAM = (ActiveOrdersStream) StreamSystem.register(new ActiveOrdersStream());
+    public final net.kroia.stockmarket.networking.stream.InvestmentAccountStream INVESTMENT_ACCOUNT_STREAM = (net.kroia.stockmarket.networking.stream.InvestmentAccountStream) StreamSystem.register(new net.kroia.stockmarket.networking.stream.InvestmentAccountStream()); // SM-433
 
     public final MarketPriceHistoryRequest MARKET_PRICE_HISTORY_REQUEST = (MarketPriceHistoryRequest) AsynchronousRequestResponseSystem.register(new MarketPriceHistoryRequest());
     public final MarketsRequest MARKETS_REQUEST = (MarketsRequest) AsynchronousRequestResponseSystem.register(new MarketsRequest());
@@ -67,9 +68,27 @@ public class StockMarketNetworking extends NetworkPacketManager {
     public final PlayerPreferencesGetRequest PLAYER_PREFERENCES_GET_REQUEST = (PlayerPreferencesGetRequest) AsynchronousRequestResponseSystem.register(new PlayerPreferencesGetRequest());
     public final PlayerPreferencesUpdateRequest PLAYER_PREFERENCES_UPDATE_REQUEST = (PlayerPreferencesUpdateRequest) AsynchronousRequestResponseSystem.register(new PlayerPreferencesUpdateRequest());
     public final CancelOrderRequest CANCEL_ORDER_REQUEST = (CancelOrderRequest) AsynchronousRequestResponseSystem.register(new CancelOrderRequest());
+    // SM-433: investment accounts
+    public final InvestmentTransferRequest INVESTMENT_TRANSFER_REQUEST = (InvestmentTransferRequest) AsynchronousRequestResponseSystem.register(new InvestmentTransferRequest());
+    public final InvestmentOrderRequest INVESTMENT_ORDER_REQUEST = (InvestmentOrderRequest) AsynchronousRequestResponseSystem.register(new InvestmentOrderRequest());
+    public final InvestmentSnapshotRequest INVESTMENT_SNAPSHOT_REQUEST = (InvestmentSnapshotRequest) AsynchronousRequestResponseSystem.register(new InvestmentSnapshotRequest());
+    public final net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest INVESTMENT_LIMIT_ORDER_REQUEST = (net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.InvestmentLimitOrderRequest()); // SM-434
+    public final net.kroia.stockmarket.networking.request.InvestmentHistoryRequest INVESTMENT_HISTORY_REQUEST = (net.kroia.stockmarket.networking.request.InvestmentHistoryRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.InvestmentHistoryRequest()); // SM-435
+    public final net.kroia.stockmarket.networking.request.InvestmentStatisticsRequest INVESTMENT_STATISTICS_REQUEST = (net.kroia.stockmarket.networking.request.InvestmentStatisticsRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.InvestmentStatisticsRequest()); // SM-435
+    public final net.kroia.stockmarket.networking.request.InvestmentSettingsRequest INVESTMENT_SETTINGS_REQUEST = (net.kroia.stockmarket.networking.request.InvestmentSettingsRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.InvestmentSettingsRequest()); // SM-436
+    public final net.kroia.stockmarket.networking.request.InvestmentAdminRequest INVESTMENT_ADMIN_REQUEST = (net.kroia.stockmarket.networking.request.InvestmentAdminRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.InvestmentAdminRequest()); // SM-443
+    // SM-462: indices
+    public final net.kroia.stockmarket.networking.request.IndexListRequest INDEX_LIST_REQUEST = (net.kroia.stockmarket.networking.request.IndexListRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexListRequest());
+    public final net.kroia.stockmarket.networking.request.IndexAdminRequest INDEX_ADMIN_REQUEST = (net.kroia.stockmarket.networking.request.IndexAdminRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexAdminRequest());
+    public final net.kroia.stockmarket.networking.request.IndexTradeRequest INDEX_TRADE_REQUEST = (net.kroia.stockmarket.networking.request.IndexTradeRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexTradeRequest());
+    public final net.kroia.stockmarket.networking.request.MarketSeriesRequest MARKET_SERIES_REQUEST = (net.kroia.stockmarket.networking.request.MarketSeriesRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.MarketSeriesRequest()); // SM-450
     public final OrderHistoryRequest ORDER_HISTORY_REQUEST = (OrderHistoryRequest) AsynchronousRequestResponseSystem.register(new OrderHistoryRequest());
     public final TransactionHistoryRequest TRANSACTION_HISTORY_REQUEST = (TransactionHistoryRequest) AsynchronousRequestResponseSystem.register(new TransactionHistoryRequest());
     public final PresetUpdateRequest PRESET_UPDATE_REQUEST = (PresetUpdateRequest) AsynchronousRequestResponseSystem.register(new PresetUpdateRequest());
+    /** SM-470: counts and open interest of the indices (admin screens). */
+    public final net.kroia.stockmarket.networking.request.IndexStatsRequest INDEX_STATS_REQUEST = (net.kroia.stockmarket.networking.request.IndexStatsRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexStatsRequest());
+    /** SM-465: preset indices (templates of the Create Index tab). */
+    public final net.kroia.stockmarket.networking.request.IndexPresetRequest INDEX_PRESET_REQUEST = (net.kroia.stockmarket.networking.request.IndexPresetRequest) AsynchronousRequestResponseSystem.register(new net.kroia.stockmarket.networking.request.IndexPresetRequest());
     public final PluginCreateRequest PLUGIN_CREATE_REQUEST = (PluginCreateRequest) AsynchronousRequestResponseSystem.register(new PluginCreateRequest());
     public final PluginDeleteRequest PLUGIN_DELETE_REQUEST = (PluginDeleteRequest) AsynchronousRequestResponseSystem.register(new PluginDeleteRequest());
     /** SM-329: reads/sets the master's plugin manager logger switch (checkbox on the Plugin management screen). */
@@ -131,6 +150,8 @@ public class StockMarketNetworking extends NetworkPacketManager {
         // T-140: master-owned client settings pushed after an admin SET. The default
         // registerS2C also registers the master→slave relay, so slave players get it too.
         registerS2C(ClientSettingsSyncPacket.TYPE, ClientSettingsSyncPacket.STREAM_CODEC);
+        // SM-435: investment chat lines; registerS2C also registers the master->slave relay (never sent to a client)
+        registerS2C(net.kroia.stockmarket.investment.InvestmentMessagePacket.TYPE, net.kroia.stockmarket.investment.InvestmentMessagePacket.STREAM_CODEC);
     }
 
     @Override

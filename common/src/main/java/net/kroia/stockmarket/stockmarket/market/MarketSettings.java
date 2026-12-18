@@ -22,6 +22,12 @@ public class MarketSettings {
             ByteBufCodecs.VAR_INT.encode(buf, s.tradingCloseMinute);
             ByteBufCodecs.VAR_LONG.encode(buf, s.maxOrderVolume);
             ByteBufCodecs.VAR_LONG.encode(buf, s.fadedNetPlayerItemFlow);
+            // SM-436: per-market investment overrides
+            buf.writeByte(s.investmentAllowed == null ? -1 : s.investmentAllowed ? 1 : 0);
+            buf.writeVarInt(s.investmentLeverages == null ? 0 : s.investmentLeverages.length);
+            if (s.investmentLeverages != null)
+                for (int l : s.investmentLeverages) buf.writeVarInt(l);
+            buf.writeLong(s.investmentMaxOpenInterest);
         }
 
         @Override
@@ -38,6 +44,15 @@ public class MarketSettings {
             s.tradingCloseMinute = ByteBufCodecs.VAR_INT.decode(buf);
             s.maxOrderVolume = ByteBufCodecs.VAR_LONG.decode(buf);
             s.fadedNetPlayerItemFlow = ByteBufCodecs.VAR_LONG.decode(buf);
+            byte allowed = buf.readByte();
+            s.investmentAllowed = allowed < 0 ? null : allowed == 1;
+            int n = buf.readVarInt();
+            if (n > 0)
+            {
+                s.investmentLeverages = new int[n];
+                for (int i = 0; i < n; i++) s.investmentLeverages[i] = buf.readVarInt();
+            }
+            s.investmentMaxOpenInterest = buf.readLong();
             return s;
         }
     };
@@ -78,6 +93,23 @@ public class MarketSettings {
      * natural abundance; markets loaded from saves that predate this field derive it the same way.
      */
     public long maxOrderVolume;
+
+    /**
+     * SM-436: per-market investment overrides, each optional ("missing = use the default", design section 9). Set
+     * only through {@code InvestmentManager.setMarketSettings}; {@code ServerMarket.setSettings} leaves them alone,
+     * so the market settings panel never overwrites them. Persisted in the market's NBT when set.
+     * <ul>
+     *   <li>{@code investmentAllowed}: null = allowed; false = close-only.</li>
+     *   <li>{@code investmentLeverages}: null = the global leverage list; else ascending, 1..100, no duplicates.</li>
+     *   <li>{@code investmentMaxOpenInterest}: open-interest cap per side in real items; -1 = the global factor ×
+     *       {@link #maxOrderVolume}, 0 = unlimited.</li>
+     * </ul>
+     */
+    @org.jetbrains.annotations.Nullable public Boolean investmentAllowed;
+    /** See {@link #investmentAllowed}. */
+    @org.jetbrains.annotations.Nullable public int[] investmentLeverages;
+    /** See {@link #investmentAllowed}. */
+    public long investmentMaxOpenInterest = -1;
 
     /** Compile-time default of the {@code MARKET.MAX_ORDER_VOLUME_FACTOR} mod setting (one stack). */
     public static final long DEFAULT_MAX_ORDER_VOLUME_FACTOR = 64L;

@@ -67,7 +67,7 @@ public class ClientPlugin implements IClientPlugin {
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[ClientPlugin]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[ClientPlugin]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[ClientPlugin]: "+message);

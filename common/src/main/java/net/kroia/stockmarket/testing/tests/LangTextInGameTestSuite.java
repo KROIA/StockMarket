@@ -56,12 +56,12 @@ public class LangTextInGameTestSuite extends TestSuite {
     }
 
     /**
-     * SM-372: the tooltip claims, at the default scale 0.3: usually about +-10%, 90% within +-23%, practically never
-     * beyond +-42%, about +-2% per hour. The simulated walk must bear that out, and every language must say it.
+     * SM-372: the tooltip claims, at the default scale 0.1: usually about +-3%, 90% within +-8%, practically never
+     * beyond +-14%, about +-0.7% per hour. The simulated walk must bear that out, and every language must say it.
      */
     private TestResult test_scaleTooltip() {
         float scale = VolatilityPlugin.Settings.createDefault().volatilityScale();
-        TestResult r = assertEquals("default scale the tooltip describes", 0.3f, scale);
+        TestResult r = assertEquals("default scale the tooltip describes", 0.1f, scale);
         if (!r.passed()) return r;
 
         // 32 seeded walks, 2 years of hourly samples each after a 15-day warm-up (the slowest trend has tau 60 h).
@@ -85,17 +85,17 @@ public class LangTextInGameTestSuite extends TestSuite {
         Arrays.sort(hourlyChanges);
         double median = 100 * deviations[n / 2];
         double p90 = 100 * deviations[n * 9 / 10];
-        double beyond42 = 100.0 * Arrays.stream(deviations).filter(d -> d > 0.42).count() / n;
+        double beyond14 = 100.0 * Arrays.stream(deviations).filter(d -> d > 0.14).count() / n;
         double hourly = 100 * hourlyChanges[n / 2];
-        String stats = String.format(Locale.ROOT, "median %.1f%%, p90 %.1f%%, beyond 42%%: %.2f%% of the time, hourly %.1f%%",
-                median, p90, beyond42, hourly);
-        r = assertTrue("simulated walk fits 'about +-10%, 90% within +-23%, practically never beyond +-42%, about +-2% per hour': "
-                + stats, median >= 8.5 && median <= 11.5 && p90 >= 21 && p90 <= 25 && beyond42 < 1 && hourly >= 1.5 && hourly <= 3);
+        String stats = String.format(Locale.ROOT, "median %.1f%%, p90 %.1f%%, beyond 14%%: %.2f%% of the time, hourly %.1f%%",
+                median, p90, beyond14, hourly);
+        r = assertTrue("simulated walk fits 'about +-3%, 90% within +-8%, practically never beyond +-14%, about +-0.7% per hour': "
+                + stats, median >= 2.8 && median <= 3.8 && p90 >= 7 && p90 <= 8.3 && beyond14 < 1 && hourly >= 0.5 && hourly <= 1);
         if (!r.passed()) return r;
 
         for (String lang : LANGUAGES) {
             String tooltip = withLanguage(lang, () -> Component.translatable(SCALE_TOOLTIP).getString());
-            for (String number : List.of("+-10%", "+-23%", "+-42%", "+-2%", "0.3")) {
+            for (String number : List.of("+-3%", "+-8%", "+-14%", "+-0.7%", "0.1")) {
                 r = assertTrue(lang + " Scale tooltip says " + number + ": " + tooltip, tooltip.contains(number));
                 if (!r.passed()) return r;
             }

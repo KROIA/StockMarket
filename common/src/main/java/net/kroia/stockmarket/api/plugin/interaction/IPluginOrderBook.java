@@ -243,6 +243,20 @@ public interface IPluginOrderBook {
         return getDefaultRealVolume(pickPrice);
     }
 
+    /**
+     * SM-437: the sum of the registered calculators' {@link IVolumeDistributionCalculator#getRevision() revisions}.
+     * A change means the default book's static profile changed and measures of it (the NetFlowPlugin's book
+     * depth) must be refreshed.
+     * <p>
+     * Default: 0 (never changes).
+     *
+     * @return the revision sum
+     */
+    default long getDefaultVolumeRevision()
+    {
+        return 0;
+    }
+
     float getDefaultRawVolume(double pickPrice);
 
     /**
