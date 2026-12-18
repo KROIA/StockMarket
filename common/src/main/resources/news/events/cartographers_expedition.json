@@ -1,0 +1,44 @@
+{
+  "id": "cartographers_expedition",
+  "picture": "cartographers_expedition.png",
+  "headline": {
+    "en_us": "Cartographers' guild maps the far frontier",
+    "zh_cn": "制图师公会绘制遥远边疆",
+    "de_de": "Die Kartographengilde vermisst die ferne Grenze"
+  },
+  "text": {
+    "en_us": "The cartographers' guild has sent fifty surveyors to map the unexplored frontier. Maps, compasses and spyglasses are sold out at every outfitter, and paper mills are running day and night.",
+    "zh_cn": "制图师公会派出五十名测绘员去绘制未开发的边疆。每家装备店的地图、指南针和望远镜都卖光了，造纸坊日夜运转。",
+    "de_de": "Die Kartographengilde hat fünfzig Landvermesser ausgesandt, um die unerforschte Grenze zu kartieren. Karten, Kompasse und Fernrohre sind bei jedem Ausrüster ausverkauft, und die Papiermühlen laufen Tag und Nacht."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.28,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:map",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:compass",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:spyglass",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:paper",
+      "weightFactor": 0.3
+    }
+  ]
+}

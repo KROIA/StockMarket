@@ -1,0 +1,40 @@
+{
+  "id": "slime_chunk_discovered",
+  "picture": "slime_chunk_discovered.png",
+  "headline": {
+    "en_us": "Slime-rich swamp cave discovered",
+    "zh_cn": "发现盛产史莱姆的沼泽洞穴",
+    "de_de": "Schleimreiche Sumpfhöhle entdeckt"
+  },
+  "text": {
+    "en_us": "Hunters have found a cave beneath the swamp where slimes never stop bouncing out of the walls. Slimeballs are piling up in the market halls, and sticky pistons are getting cheaper with every barrel that arrives.",
+    "zh_cn": "猎人在沼泽下发现了一个洞穴，史莱姆源源不断地从洞壁里蹦出来。黏液球在市场大厅里堆积如山，每到一桶，黏性活塞就便宜一些。",
+    "de_de": "Jäger haben unter dem Sumpf eine Höhle gefunden, in der ständig Schleime aus den Wänden hüpfen. Schleimbälle stapeln sich in den Markthallen, und klebrige Kolben werden mit jedem ankommenden Fass billiger."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.28,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:slime_ball",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:slime_block",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:sticky_piston",
+      "weightFactor": 0.3
+    }
+  ]
+}

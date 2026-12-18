@@ -18,6 +18,7 @@ import net.kroia.modutilities.gui.display.DisplayConfig;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.minecraft.entity.StockMarketEntities;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.screen.widgets.DisplayCandlestickChart;
@@ -160,6 +161,35 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
         return c != null && !c.isRemoved() ? c : this;
     }
 
+    // ── BS-338: the "Right-click to configure" hint of an unconfigured screen can be switched off by a script ──
+
+    private static final String PLACEHOLDER_KEY = "placeholderEnabled";
+    private boolean placeholderEnabled = true;
+    /** Client: the flag changed in the last loaded tag, so afterLoad rebuilds the screen. */
+    private boolean placeholderChanged;
+
+    /** @return whether the unconfigured screen shows its hint (state of the screen's controller) */
+    @Override public boolean isPlaceholderEnabled() { return target().placeholderEnabled; }
+
+    /**
+     * Switches the unconfigured screen's hint on or off. May be called off the server thread, so the change is applied
+     * there: stored in the controller, passed to the group's members, rebuilt (unconfigured) or synced to the clients.
+     *
+     * @param enabled false = no hint, only the script's drawing layer
+     */
+    @Override
+    public void setPlaceholderEnabled(boolean enabled) {
+        StockMarketDisplayBlockEntity t = target();
+        onServerThread(() -> {
+            if (t.placeholderEnabled == enabled) return;
+            t.placeholderEnabled = enabled;
+            t.setChanged();
+            t.propagateConfigToGroup(); // a later controller of the group keeps it
+            if (t.displayType == DisplayType.NONE) t.rebuildGui(); // rebuilds and syncs
+            else t.syncToClientPublic();
+        });
+    }
+
     @Override public BlockEntity blockEntity() { return this; }
     @Override public DisplayDrawing drawing() { return target().drawing; }
 
@@ -272,6 +302,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
      * @param secondItemID optional second market item for cross-rate (Item/Item) display; null for Item/Money
      */
     public void setConfig(DisplayType type, ItemID itemID, ItemID secondItemID) {
+        if (itemID != null && IndexTrading.isIndexKey(itemID)) secondItemID = null; // SM-500: an index has no pair mode
         DisplayType oldType = this.displayType;
         String oldChannel = getChannelId();
         boolean changed = oldType != type || !itemIDEquals(this.selectedItemID, itemID)
@@ -312,6 +343,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
                     other.displayType = this.displayType;
                     other.selectedItemID = this.selectedItemID;
                     other.secondItemID = this.secondItemID;
+                    other.placeholderEnabled = this.placeholderEnabled;
                     other.setChanged();
                 }
             }
@@ -328,7 +360,10 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     @Override
     public ContentBuilder getContentBuilder() {
         return switch (displayType) {
-            case NONE -> (gui, w, h) -> { buildUnconfiguredUI(gui, w, h); addDrawingLayer(gui, w, h); };
+            case NONE -> {
+                final boolean placeholder = placeholderEnabled;
+                yield (gui, w, h) -> { if (placeholder) buildUnconfiguredUI(gui, w, h); addDrawingLayer(gui, w, h); };
+            }
             case PRICE_CHART -> {
                 final ItemID itemID = selectedItemID;
                 final ItemID secondID = secondItemID;
@@ -434,6 +469,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
             tag.put("viewport", pendingViewport);
         }
         if (autoScaleY) tag.putBoolean("autoScaleY", true); // SM-420
+        if (!placeholderEnabled) tag.putBoolean(PLACEHOLDER_KEY, false); // BS-338: missing = on
         if (viewRevision != 0) tag.putInt("viewRev", viewRevision); // SM-447
         drawing.shown().save(tag); // SM-447: the script's frame survives a reload and reaches joining clients
     }
@@ -444,7 +480,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
             displayType = DisplayType.fromId(NbtCompat.getString(tag, "displayType"));
         }
         if (tag.contains("selectedItemID")) {
-            selectedItemID = new ItemID(NbtCompat.getShort(tag, "selectedItemID"));
+            selectedItemID = idFromShort(NbtCompat.getShort(tag, "selectedItemID")); // SM-500: negative = index
         } else {
             selectedItemID = null;
         }
@@ -460,6 +496,9 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
         pendingViewport = view != null && CandlestickChart.isUntouchedDefaultViewport(view) ? null : view;
         // SM-420: own key, missing = off; keep the view tag consistent with it
         autoScaleY = tag.contains("autoScaleY") && NbtCompat.getBoolean(tag, "autoScaleY");
+        boolean placeholder = !tag.contains(PLACEHOLDER_KEY) || NbtCompat.getBoolean(tag, PLACEHOLDER_KEY); // BS-338
+        placeholderChanged = placeholder != placeholderEnabled;
+        placeholderEnabled = placeholder;
         viewRevision = tag.contains("viewRev") ? NbtCompat.getInt(tag, "viewRev") : 0; // SM-447
         if (drawing.setShown(DrawFrame.load(tag)) && drawingLayer != null) drawingLayer.invalidate(); // SM-447
         // keep the view's entry in step with the field, but never add "off" or drop the key, so stored views load unchanged
@@ -484,7 +523,7 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
      */
     private void afterLoad(DisplayType oldType, ItemID oldItemID, ItemID oldSecondID, int oldViewRev) {
         if (level != null && level.isClientSide() && isController()) {
-            if (oldType != this.displayType || !itemIDEquals(oldItemID, this.selectedItemID) || !itemIDEquals(oldSecondID, this.secondItemID)) {
+            if (oldType != this.displayType || !itemIDEquals(oldItemID, this.selectedItemID) || !itemIDEquals(oldSecondID, this.secondItemID) || placeholderChanged) {
                 // Disconnect old chart before rebuilding
                 if (chart instanceof DisplayCandlestickChart dcc) {
                     dcc.disconnect();
@@ -550,7 +589,13 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
 
         // Show market icon(s) on the right edge
         if (itemID != null) {
-            if (secondItemID != null) {
+            if (IndexTrading.isIndexKey(itemID)) {
+                // SM-500: an index has no item stack; the chart fills the icon in once the index list is loaded
+                ItemView icon = new ItemView(w - margin - iconSize, (h - iconSize) / 2, iconSize, iconSize);
+                icon.setShowTooltip(true);
+                gui.addElement(icon);
+                chart.setIconView(icon);
+            } else if (secondItemID != null) {
                 // Pair mode: show both icons vertically centered
                 int totalHeight = iconSize * 2 + 2;
                 int iconX = w - margin - iconSize;
@@ -585,6 +630,17 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     }
 
     // ── Utility ──
+
+    /**
+     * SM-500: the market id stored as a short: a positive number is an item market, a negative one an index
+     * ({@link IndexTrading#key}), so old saves (item ids only) load unchanged and the NBT key stays the same.
+     *
+     * @param id the stored short
+     * @return the item id, or the index key
+     */
+    public static ItemID idFromShort(short id) {
+        return id < 0 ? IndexTrading.key(-id) : new ItemID(id);
+    }
 
     private static boolean itemIDEquals(ItemID a, ItemID b) {
         if (a == null && b == null) return true;

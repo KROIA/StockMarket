@@ -1,0 +1,44 @@
+{
+  "id": "skeleton_horde_bone_glut",
+  "picture": "skeleton_horde_bone_glut.png",
+  "headline": {
+    "en_us": "Skeleton hordes leave a mountain of bones",
+    "zh_cn": "骷髅大军留下堆积如山的骨头",
+    "de_de": "Skeletthorden hinterlassen einen Berg aus Knochen"
+  },
+  "text": {
+    "en_us": "A month of foggy nights brought skeleton hordes to every hillside, and the bone carts never stop. Bone meal is dirt cheap, and farmers spreading it on their fields expect a bumper wheat harvest.",
+    "zh_cn": "一个月的雾夜让骷髅大军涌上每一处山坡，运骨头的车从未停歇。骨粉便宜得像泥土，在田里撒骨粉的农民预计小麦会大丰收。",
+    "de_de": "Ein Monat nebliger Nächte brachte Skeletthorden auf jeden Hang, und die Knochenkarren stehen nie still. Knochenmehl ist spottbillig, und die Bauern, die es auf ihre Felder streuen, erwarten eine Rekordernte beim Weizen."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 7200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:bone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:bone_meal",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:bone_block",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:wheat",
+      "weightFactor": 0.15
+    }
+  ]
+}

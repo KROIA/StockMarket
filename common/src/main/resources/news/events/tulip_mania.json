@@ -1,0 +1,112 @@
+{
+  "id": "tulip_mania",
+  "picture": "tulip_mania.png",
+  "headline": {
+    "en_us": "Tulip mania! Bulbs trade for more than diamonds",
+    "zh_cn": "郁金香狂热！花球价格超过钻石",
+    "de_de": "Tulpenwahn! Zwiebeln kosten mehr als Diamanten"
+  },
+  "text": {
+    "en_us": "Merchants are trading single tulips for more than a diamond, convinced the next buyer will pay even more. Gardeners are dumbfounded, and old traders whisper that they have seen this kind of madness end badly before.",
+    "zh_cn": "商人们用超过一颗钻石的价格交易单株郁金香，坚信下一个买家会出更高价。园丁们目瞪口呆，老练的商人则低声说，他们以前就见过这种疯狂收场惨淡。",
+    "de_de": "Händler tauschen einzelne Tulpen gegen mehr als einen Diamanten, überzeugt, dass der nächste Käufer noch mehr zahlt. Die Gärtner sind fassungslos, und alte Händler flüstern, dass sie solchen Wahnsinn schon böse enden sahen."
+  },
+  "category": "rumors",
+  "weight": 3,
+  "cooldownSeconds": 28800,
+  "sequences": [
+    {
+      "name": "bubble",
+      "weight": 3,
+      "steps": [
+        {
+          "name": "whispers",
+          "durationSeconds": {
+            "min": 450,
+            "max": 900
+          },
+          "targetFactor": 0.15,
+          "curve": "linear",
+          "noise": 0.04
+        },
+        {
+          "name": "frenzy",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.6,
+          "curve": "linear",
+          "noise": 0.08
+        },
+        {
+          "name": "top",
+          "durationSeconds": {
+            "min": 200,
+            "max": 400
+          },
+          "curve": "hold",
+          "noise": 0.1
+        },
+        {
+          "name": "burst",
+          "durationSeconds": {
+            "min": 100,
+            "max": 300
+          },
+          "targetFactor": -0.3,
+          "curve": "exponential",
+          "noise": 0.06
+        },
+        {
+          "name": "settle",
+          "durationSeconds": 1800,
+          "targetFactor": 0.0,
+          "curve": "linear"
+        }
+      ]
+    },
+    {
+      "name": "fizzle",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "whispers",
+          "durationSeconds": {
+            "min": 450,
+            "max": 900
+          },
+          "targetFactor": 0.15,
+          "curve": "linear",
+          "noise": 0.04
+        },
+        {
+          "name": "fade",
+          "durationSeconds": {
+            "min": 900,
+            "max": 1500
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential"
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:*_tulip",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:bone_meal",
+      "weightFactor": 0.2
+    }
+  ],
+  "requires": [
+    {
+      "type": "notFiredWithin",
+      "eventId": "speculation_mania",
+      "seconds": 21600
+    }
+  ]
+}

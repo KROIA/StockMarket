@@ -1,0 +1,44 @@
+{
+  "id": "pig_farm_expansion",
+  "picture": "pig_farm_expansion.png",
+  "headline": {
+    "en_us": "Giant pig farm opens in the lowlands",
+    "zh_cn": "低地开设巨型养猪场",
+    "de_de": "Riesige Schweinefarm im Tiefland eröffnet"
+  },
+  "text": {
+    "en_us": "A merchant family has fenced off half the lowland meadows for an enormous pig farm. The first herds are going to the butchers this week, and porkchop prices are expected to slide for some time.",
+    "zh_cn": "一个商人家族圈起了低地一半的草场，建起一座巨型养猪场。首批猪群本周送往屠户，猪排价格预计会下滑一段时间。",
+    "de_de": "Eine Kaufmannsfamilie hat die Hälfte der Tieflandwiesen für eine riesige Schweinefarm eingezäunt. Die ersten Herden gehen diese Woche zum Metzger, und die Preise für Schweinekoteletts dürften eine Weile nachgeben."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:porkchop",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:cooked_porkchop",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:carrot",
+      "weightFactor": -0.2
+    },
+    {
+      "item": "minecraft:beef",
+      "weightFactor": 0.1
+    }
+  ]
+}

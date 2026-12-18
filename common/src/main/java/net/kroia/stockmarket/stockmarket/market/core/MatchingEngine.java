@@ -155,6 +155,7 @@ public class MatchingEngine
                 // Bot order — no bank operations and no player flow
                 long cost = Math.round((double) fillPotential * price / SF);
                 buyOrder.edit(fillPotential, -cost);
+                if (buyOrder.isInvestmentOrder()) market.reportInvestmentFill(buyOrder, fillPotential, -cost);
 
                 totalConsumed += fillPotential;
                 totalDollars  += cost;
@@ -311,6 +312,7 @@ public class MatchingEngine
 
                 long cost = Math.round((double) fillPotential * price / SF);
                 sellOrder.edit(fillPotential, -cost);
+                if (sellOrder.isInvestmentOrder()) market.reportInvestmentFill(sellOrder, fillPotential, -cost);
 
                 long absConsumed = -fillPotential;
                 long absCost     = -cost;
@@ -771,6 +773,10 @@ public class MatchingEngine
 
     private final @NotNull Consumer<Long> priceChanged;
 
+    // SM-432: receiver of the investment fill reports and the reports queued during the current update
+    private @Nullable IInvestmentFillListener investmentFillListener;
+    private final List<InvestmentFill> pendingInvestmentFills = new ArrayList<>();
+
 
     private final Orderbook.LongPair pair_cache =  new Orderbook.LongPair();
     private long currentMarketPrice;
@@ -809,6 +815,25 @@ public class MatchingEngine
     // Net raw volume filled by player orders during the last update() call (buys positive, sells negative).
     // Counted per fill so the player's market impact is known while a large order is still filling.
     public long getLastPlayerFilledVolume() { return playerFilledVolumeSinceLastReset; }
+
+    /**
+     * SM-432: sets the receiver of the investment fill reports (see {@link IInvestmentFillListener}).
+     *
+     * @param listener the investment manager, or null for none
+     */
+    public void setInvestmentFillListener(@Nullable IInvestmentFillListener listener)
+    {
+        this.investmentFillListener = listener;
+    }
+
+    /** SM-432: queues a fill report; it is delivered at the end of {@link #update(long)}. */
+    public void reportInvestmentFill(Order order, long filledVolume, long money)
+    {
+        if (investmentFillListener != null && filledVolume != 0)
+            pendingInvestmentFills.add(new InvestmentFill(order, filledVolume, money));
+    }
+
+    private record InvestmentFill(Order order, long filledVolume, long money) {}
 
     public void update(long currentMarketPrice)
     {
@@ -858,6 +883,17 @@ public class MatchingEngine
         }
 
         priceChanged.accept(this.currentMarketPrice);
+
+        // SM-432: deliver the investment fill reports after the pass, so a listener can place orders safely
+        if (!pendingInvestmentFills.isEmpty())
+        {
+            List<InvestmentFill> fills = new ArrayList<>(pendingInvestmentFills);
+            pendingInvestmentFills.clear();
+            IInvestmentFillListener listener = investmentFillListener;
+            if (listener != null)
+                for (InvestmentFill fill : fills)
+                    listener.onInvestmentFill(fill.order(), fill.filledVolume(), fill.money());
+        }
     }
 
     /**
@@ -903,9 +939,21 @@ public class MatchingEngine
      */
     private boolean processMarketOrder(Order order, long minAcceptedPrice, long maxAcceptedPrice)
     {
+        // SM-432: an investment taker is reported once with everything this walk filled
+        long filledBefore = order.getFilledVolume();
+        long moneyBefore = order.getTransferredMoney();
+        boolean walked = walkMarketOrder(order, minAcceptedPrice, maxAcceptedPrice);
+        if (order.isInvestmentOrder())
+            reportInvestmentFill(order, order.getFilledVolume() - filledBefore, order.getTransferredMoney() - moneyBefore);
+        return walked;
+    }
+
+    private boolean walkMarketOrder(Order order, long minAcceptedPrice, long maxAcceptedPrice)
+    {
         walkReachedLimit = false;
         // ── Resolve the submitting player's bank accounts ──────────────────────
-        IServerBankAccount account = getBankAccount(order.getBankAccountNr());
+        // SM-432: an investment order never touches a bank account, whatever its bankAccountNr is
+        IServerBankAccount account = order.isInvestmentOrder() ? null : getBankAccount(order.getBankAccountNr());
         long orderVolume = order.getRemainingVolume();
         if (account == null)
         {
@@ -1042,6 +1090,7 @@ public class MatchingEngine
                 long cost = Math.round((double)fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
+                if (buyOrder.isInvestmentOrder()) reportInvestmentFill(buyOrder, fillPotential, -cost);
                 orderVolume += fillPotential;
                 itemDelta   -= fillPotential;
                 moneyDelta  += cost;
@@ -1217,6 +1266,7 @@ public class MatchingEngine
                 long cost = Math.round((double)fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
+                if (sellOrder.isInvestmentOrder()) reportInvestmentFill(sellOrder, fillPotential, -cost);
                 orderVolume    += fillPotential;
                 itemDelta      -= fillPotential;
                 moneyDelta     += cost;
@@ -1588,7 +1638,7 @@ public class MatchingEngine
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[MatchingEngine:"+itemID+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[MatchingEngine:"+itemID+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[MatchingEngine:"+itemID+"]: "+message);

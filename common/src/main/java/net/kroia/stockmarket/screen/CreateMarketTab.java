@@ -10,7 +10,11 @@ import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.api.preset.IAsyncPresetManager;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
+import net.kroia.stockmarket.screen.index.IndexClient;
+import net.kroia.stockmarket.screen.index.ItemPickerDialog;
+import net.kroia.stockmarket.screen.index.ManualMarketDialog;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
+import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -54,6 +58,11 @@ public class CreateMarketTab extends StockMarketGuiElement {
         public static final Component CLEAR_SELECTION = Component.translatable(PREFIX + "clear_selection");
         public static final Component SELECT_ALL = Component.translatable(PREFIX + "select_all");
         public static final Component CATEGORY_SEARCH_TOOLTIP = Component.translatable(PREFIX + "category_search.tooltip");
+        public static final Component CREATE_MANUALLY = Component.translatable(PREFIX + "create_manually");
+        public static final Component CREATE_MANUALLY_TOOLTIP = Component.translatable(PREFIX + "create_manually.tooltip");
+        public static final Component PICK_TITLE = Component.translatable(PREFIX + "pick_title");
+        public static final Component PICK_NOTE = Component.translatable(PREFIX + "pick_note");
+        public static final Component PICK_EXISTS = Component.translatable(PREFIX + "pick_exists");
         public static final Component DESELECT_ALL = Component.translatable(PREFIX + "deselect_all");
     }
 
@@ -80,6 +89,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
     private final ListView selectedItemsView;
     private final Button createButton;
     private final Button clearButton;
+    // SM-504: create a market for an item that is in no preset category (same dialog as "Create manually" in the Create Index tab)
+    private final Button manualButton;
+    private final StockMarketGuiScreen screen;
 
     // Currently selected category name (null = none)
     private @Nullable String selectedCategory;
@@ -98,8 +110,10 @@ public class CreateMarketTab extends StockMarketGuiElement {
         this.onMarketsChanged = callback;
     }
 
-    public CreateMarketTab() {
+    /** @param screen the management screen this tab lives in (the manual-creation dialogs return to it) */
+    public CreateMarketTab(StockMarketGuiScreen screen) {
         super();
+        this.screen = screen;
         setEnableBackground(false);
 
         // Category list (scrollable vertical list on the left)
@@ -158,6 +172,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
 
         clearButton = new Button(Texts.CLEAR_SELECTION.getString(), this::onClearSelectionClicked);
 
+        manualButton = new Button(Texts.CREATE_MANUALLY.getString(), this::onCreateManuallyClicked);
+        manualButton.setHoverTooltipSupplier(() -> Texts.CREATE_MANUALLY_TOOLTIP.getString());
+
         // Add children
         addChild(categorySearchLabel);
         addChild(categorySearchField);
@@ -171,6 +188,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         addChild(selectedItemsView);
         addChild(createButton);
         addChild(clearButton);
+        addChild(manualButton);
 
         // T-123 (untrusted slave gate): the "Create All" button is the only
         // mutating action on this tab. Users can still browse categories and
@@ -178,6 +196,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         // button just resets the client-side selection, so it stays enabled.)
         if (isUntrustedSlave()) {
             createButton.setEnabled(false);
+            manualButton.setEnabled(false);
         }
 
         // Fetch categories from server asynchronously
@@ -190,7 +209,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
     /**
      * Fetches categories from the server asynchronously and builds the UI when data arrives.
      */
-    private void loadCategoriesFromServer() {
+    public void loadCategoriesFromServer() {
         IAsyncPresetManager pm = getPresetManager();
         if (pm == null) return;
         pm.getCategoriesAsync().thenAccept(categories -> {
@@ -414,6 +433,25 @@ public class CreateMarketTab extends StockMarketGuiElement {
                 });
             }
         });
+    }
+
+    /**
+     * SM-504: pick an item, then open the manual market dialog of the Create Index tab. Items that already have a market
+     * are refused in the picker. Afterwards the categories are reloaded (the dialog may have saved a preset) and the
+     * market list refreshed.
+     */
+    private void onCreateManuallyClicked() {
+        refreshExistingMarkets();
+        StockMarketGuiScreen.setScreen(new ItemPickerDialog(screen,
+                picked -> existingMarketStacks.stream().anyMatch(e -> ItemStack.isSameItemSameComponents(e, picked)), // SM-506: picker hands over the stack
+                stack -> StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, IndexClient.nameOf(stack), ok ->
+                        getMarketManager().requestMarkets().whenComplete((v, e) -> Minecraft.getInstance().execute(() -> {
+                            loadCategoriesFromServer();
+                            refreshExistingMarkets();
+                            itemGridDirty = true;
+                            if (onMarketsChanged != null) onMarketsChanged.run();
+                        })))),
+                Texts.PICK_TITLE.getString(), Texts.PICK_NOTE.getString(), Texts.PICK_EXISTS.getString()));
     }
 
     /**
@@ -689,13 +727,14 @@ public class CreateMarketTab extends StockMarketGuiElement {
         selectedLabel.setBounds(rightX, padding, rightWidth, eh);
 
         int btnHeight = eh;
-        int bottomBtnsHeight = btnHeight * 2 + spacing;
+        int bottomBtnsHeight = btnHeight * 3 + 2 * spacing;
         int listTop = selectedLabel.getBottom() + spacing;
         int listHeight = height - eh - spacing - bottomBtnsHeight - spacing;
         selectedItemsView.setBounds(rightX, listTop, rightWidth, listHeight);
 
         clearButton.setBounds(rightX, selectedItemsView.getBottom() + spacing, rightWidth, btnHeight);
-        createButton.setBounds(rightX, clearButton.getBottom() + spacing, rightWidth, btnHeight);
+        manualButton.setBounds(rightX, clearButton.getBottom() + spacing, rightWidth, btnHeight);
+        createButton.setBounds(rightX, manualButton.getBottom() + spacing, rightWidth, btnHeight);
     }
 
     // ---- Inner classes ----

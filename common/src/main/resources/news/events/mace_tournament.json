@@ -1,0 +1,40 @@
+{
+  "id": "mace_tournament",
+  "picture": "mace_tournament.png",
+  "headline": {
+    "en_us": "Grand mace tournament announced - heavy weapons in demand",
+    "zh_cn": "盛大重锤锦标赛开幕——重型武器需求旺盛",
+    "de_de": "Großes Streitkolben-Turnier angekündigt - schwere Waffen gefragt"
+  },
+  "text": {
+    "en_us": "Knights from every village are training for the grand mace tournament, and smiths cannot forge maces fast enough. Breeze rods for the hafts change hands at a hefty premium.",
+    "zh_cn": "各村骑士都在为盛大的重锤锦标赛训练，铁匠打造重锤的速度远远跟不上。用于锤柄的旋风棒以高昂的溢价成交。",
+    "de_de": "Ritter aus allen Dörfern trainieren für das große Streitkolben-Turnier, und die Schmiede kommen mit dem Schmieden nicht hinterher. Böenruten für die Griffe wechseln zu einem saftigen Aufpreis den Besitzer."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:mace",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:breeze_rod",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:shield",
+      "weightFactor": 0.3
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "id": "smithing_apprentice_strike",
+  "picture": "smithing_apprentice_strike.png",
+  "headline": {
+    "en_us": "Smithing apprentices strike - anvils go silent",
+    "zh_cn": "铁匠学徒罢工——铁砧沉寂",
+    "de_de": "Schmiedelehrlinge streiken - die Ambosse schweigen"
+  },
+  "text": {
+    "en_us": "The smithing apprentices have walked out over sixteen-hour days at the forge. Anvils, grindstones and smithing tables are on back order, and the iron that would have been worked into them is piling up in the yards.",
+    "zh_cn": "铁匠学徒因每天要在锻炉前干十六个小时而集体罢工。铁砧、砂轮和锻造台需要排队预订，本该被打造成它们的铁在院子里越堆越多。",
+    "de_de": "Die Schmiedelehrlinge haben wegen Sechzehn-Stunden-Tagen an der Esse die Arbeit niedergelegt. Ambosse, Schleifsteine und Schmiedetische gibt es nur noch auf Bestellung, und das Eisen, das dafür verarbeitet worden wäre, stapelt sich in den Höfen."
+  },
+  "category": "labor",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:anvil",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:grindstone",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:smithing_table",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:iron_ingot",
+      "weightFactor": -0.15
+    }
+  ]
+}

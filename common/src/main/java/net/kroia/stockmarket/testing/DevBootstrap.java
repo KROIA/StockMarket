@@ -31,6 +31,7 @@ public final class DevBootstrap {
         // TK-3: GUI suites run on the game client only; a dedicated server must never load their client classes.
         if (dev.architectury.platform.Platform.getEnvironment() == dev.architectury.utils.Env.CLIENT) {
             TestRegistry.register(new TradeScreenGuiTestSuite());
+            TestRegistry.register(new InvestmentScreenGuiTestSuite()); // SM-440: investment trade view
             TestRegistry.register(new ScreenTradeClientScenarioSuite()); // SM-352: client part of the two-client trade scenario
             // documentation pictures (opt-in, --only); 1.21.1 only, see registerIfPresent
             registerIfPresent("DocsScreenshotSuite"); // SM-358: documentation screenshots
@@ -77,6 +78,9 @@ public final class DevBootstrap {
         StockMarketTestRegistration.register();
         if (isMaster) {
             MatchingEngineTestSuite.setBackend(instances);
+            net.kroia.stockmarket.testing.tests.InvestmentTestSuite.setBackend(instances); // SM-433
+            net.kroia.stockmarket.testing.tests.IndexTestSuite.setBackend(instances); // SM-462
+            net.kroia.stockmarket.testing.tests.MarketSeriesTestSuite.setBackend(instances); // SM-450
             OrderbookTestSuite.setBackend(instances);
             CreateOrderRequestTestSuite.setBackend(instances);
             net.kroia.stockmarket.testing.tests.MarketInterfaceLogicTestSuite.setBackend(instances);

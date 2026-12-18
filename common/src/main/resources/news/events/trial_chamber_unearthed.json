@@ -1,0 +1,123 @@
+{
+  "id": "trial_chamber_unearthed",
+  "picture": "trial_chamber_unearthed.png",
+  "headline": {
+    "en_us": "Vast trial chamber unearthed beneath the hills!",
+    "zh_cn": "山丘下发掘出巨大的试炼密室！",
+    "de_de": "Riesige Prüfungskammer unter den Hügeln freigelegt!"
+  },
+  "text": {
+    "en_us": "Miners have broken into a sprawling trial chamber full of copper halls and spawners. Adventurers are queuing at the entrance, and the first haul of breeze rods and wind charges is expected on the market within the hour.",
+    "zh_cn": "矿工们闯入了一座布满铜制大厅与刷怪笼的庞大试炼密室。冒险者在入口排起长队，第一批旋风棒和风弹预计一小时内就会流入市场。",
+    "de_de": "Bergleute sind in eine weitläufige Prüfungskammer voller Kupferhallen und Spawner durchgebrochen. Abenteurer stehen am Eingang Schlange, und die erste Ladung Böenruten und Windkugeln wird binnen einer Stunde auf dem Markt erwartet."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "sequences": [
+    {
+      "name": "loot_flood",
+      "weight": 2,
+      "steps": [
+        {
+          "name": "first_haul",
+          "durationSeconds": {
+            "min": 450,
+            "max": 900
+          },
+          "targetFactor": -0.25,
+          "curve": "linear",
+          "noise": 0.05
+        },
+        {
+          "name": "cleared_out",
+          "durationSeconds": {
+            "min": 900,
+            "max": 1800
+          },
+          "curve": "hold",
+          "noise": 0.04
+        },
+        {
+          "name": "recover",
+          "durationSeconds": {
+            "min": 1800,
+            "max": 3000
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential"
+        }
+      ]
+    },
+    {
+      "name": "cursed_chamber",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "first_haul",
+          "durationSeconds": {
+            "min": 300,
+            "max": 600
+          },
+          "targetFactor": -0.15,
+          "curve": "linear",
+          "noise": 0.05
+        },
+        {
+          "name": "ominous_rumors",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.2,
+          "curve": "linear",
+          "noise": 0.07,
+          "markets": [
+            {
+              "item": "minecraft:ominous_trial_key",
+              "weightFactor": 1.0
+            },
+            {
+              "item": "minecraft:trial_key",
+              "weightFactor": 0.6
+            }
+          ]
+        },
+        {
+          "name": "recover",
+          "durationSeconds": 1500,
+          "targetFactor": 0.0,
+          "curve": "exponential",
+          "markets": [
+            {
+              "item": "minecraft:ominous_trial_key",
+              "weightFactor": 1.0
+            },
+            {
+              "item": "minecraft:trial_key",
+              "weightFactor": 0.6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:breeze_rod",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:wind_charge",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:trial_key",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:ominous_trial_key",
+      "weightFactor": 0.5
+    }
+  ]
+}
