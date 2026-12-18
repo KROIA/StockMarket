@@ -22,5 +22,6 @@ public final class NeoForgeComputerCraft {
                 PeripheralCapability.get(),
                 (BlockEntityType<net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity>) (BlockEntityType<?>) StockMarketEntities.STOCKMARKET_DISPLAY_BLOCK_ENTITY.get(),
                 (be, side) -> new net.kroia.stockmarket.integration.computercraft.cc.MarketDisplayPeripheral(be));
+        net.kroia.stockmarket.StockMarketMod.LOGGER.info("[ComputerCraft] integration active: Market Interface and Market Display peripherals registered");
     }
 }

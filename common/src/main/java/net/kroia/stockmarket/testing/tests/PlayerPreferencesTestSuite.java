@@ -6,7 +6,9 @@ import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 import net.kroia.stockmarket.stockmarket.marketmanager.PlayerPreferences;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 
 import java.util.List;
 
@@ -44,6 +46,9 @@ public class PlayerPreferencesTestSuite extends TestSuite {
         addTest("news_toast_default_off", this::test_newsToast_defaultOff);
         addTest("news_toast_nbt_round_trip", this::test_newsToast_nbtRoundTrip);
         addTest("news_toast_missing_key_stays_off", this::test_newsToast_missingKeyStaysOff);
+        addTest("investment_last_market_nbt_round_trip", this::test_investmentLast_nbtRoundTrip);
+        addTest("investment_last_market_codec_round_trip", this::test_investmentLast_codecRoundTrip);
+        addTest("investment_last_market_missing_keys_default", this::test_investmentLast_missingKeysDefault);
     }
 
     // -----------------------------------------------------------------------
@@ -341,5 +346,65 @@ public class PlayerPreferencesTestSuite extends TestSuite {
                 loaded.isNewsToastEnabled());
         if (!r.passed()) return r;
         return pass("Pre-T-074 tags load with the news toast off");
+    }
+
+    /** SM-514: the Investments tab's market (also an index key, negative id) and sub-tab survive NBT and stay independent of lastMarketID. */
+    private TestResult test_investmentLast_nbtRoundTrip() {
+        ItemID indexKey = new ItemID((short) -7, null); // like IndexTrading.key(7)
+        for (ItemID inv : new ItemID[]{ITEM_B, indexKey}) {
+            PlayerPreferences p = new PlayerPreferences();
+            p.setLastMarketID(ITEM_A);
+            p.setLastInvestmentMarketID(inv);
+            p.setLastInvestmentPortfolio(true);
+            CompoundTag tag = new CompoundTag();
+            p.save(tag);
+            PlayerPreferences l = new PlayerPreferences();
+            l.load(tag);
+            TestResult r = assertTrue("investment market kept", l.getLastInvestmentMarketID() != null
+                    && l.getLastInvestmentMarketID().getShort() == inv.getShort());
+            if (!r.passed()) return r;
+            r = assertTrue("portfolio flag kept", l.isLastInvestmentPortfolio());
+            if (!r.passed()) return r;
+            r = assertEquals("trading lastMarketID untouched", ITEM_A.getShort(), l.getLastMarketID().getShort());
+            if (!r.passed()) return r;
+        }
+        return pass("Investment market (item and index key) and sub-tab round-trip through NBT");
+    }
+
+    /** SM-514: the two fields round-trip through STREAM_CODEC, including an index key and null. */
+    private TestResult test_investmentLast_codecRoundTrip() {
+        PlayerPreferences p = new PlayerPreferences();
+        p.setLastInvestmentMarketID(new ItemID((short) -3, null));
+        p.setLastInvestmentPortfolio(true);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        PlayerPreferences.STREAM_CODEC.encode(buf, p);
+        PlayerPreferences d = PlayerPreferences.STREAM_CODEC.decode(buf);
+        TestResult r = assertTrue("index key kept", d.getLastInvestmentMarketID() != null
+                && d.getLastInvestmentMarketID().getShort() == -3);
+        if (!r.passed()) return r;
+        r = assertTrue("portfolio flag kept", d.isLastInvestmentPortfolio());
+        if (!r.passed()) return r;
+        r = assertTrue("lastMarketID stays null", d.getLastMarketID() == null);
+        if (!r.passed()) return r;
+        PlayerPreferences empty = new PlayerPreferences();
+        RegistryFriendlyByteBuf buf2 = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        PlayerPreferences.STREAM_CODEC.encode(buf2, empty);
+        PlayerPreferences d2 = PlayerPreferences.STREAM_CODEC.decode(buf2);
+        r = assertTrue("null market stays null", d2.getLastInvestmentMarketID() == null);
+        if (!r.passed()) return r;
+        return pass("Investment fields round-trip through STREAM_CODEC");
+    }
+
+    /** SM-514: a tag from before the fields existed loads with null / false, overwriting in-memory values. */
+    private TestResult test_investmentLast_missingKeysDefault() {
+        PlayerPreferences l = new PlayerPreferences();
+        l.setLastInvestmentMarketID(ITEM_C);
+        l.setLastInvestmentPortfolio(true);
+        l.load(new CompoundTag());
+        TestResult r = assertTrue("market defaults to null", l.getLastInvestmentMarketID() == null);
+        if (!r.passed()) return r;
+        r = assertFalse("portfolio defaults to false", l.isLastInvestmentPortfolio());
+        if (!r.passed()) return r;
+        return pass("Old tags load the investment fields as null / false");
     }
 }

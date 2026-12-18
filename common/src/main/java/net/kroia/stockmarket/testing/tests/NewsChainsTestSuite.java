@@ -1410,7 +1410,7 @@ public class NewsChainsTestSuite extends TestSuite {
             r = assertEquals("luxury_tax_repealed reverts the luxury tax", "luxury_goods_tax",
                     library.getDefinition("luxury_tax_repealed").getUndoesEventId());
             if (!r.passed()) return r;
-            return assertEquals("11 shipped permanent events", 11, permanent);
+            return assertEquals("14 shipped permanent events", 14, permanent);
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {

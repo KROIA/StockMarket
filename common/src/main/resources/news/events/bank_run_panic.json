@@ -1,0 +1,117 @@
+{
+  "id": "bank_run_panic",
+  "picture": "bank_run_panic.png",
+  "headline": {
+    "en_us": "Run on the merchant bank - savers flee into gold",
+    "zh_cn": "商人银行遭挤兑——储户逃向黄金",
+    "de_de": "Ansturm auf die Handelsbank - Sparer flüchten ins Gold"
+  },
+  "text": {
+    "en_us": "Rumors that the merchant bank lent out more than it holds have sent savers queuing around the block. Whoever gets their money out buys gold, diamonds and emeralds - anything that cannot vanish from a ledger.",
+    "zh_cn": "有传言说商人银行贷出的钱比它持有的还多，储户在街区外排起了长队。取出钱的人都去买黄金、钻石和绿宝石——任何不会从账本上消失的东西。",
+    "de_de": "Gerüchte, dass die Handelsbank mehr verliehen hat, als sie besitzt, lassen die Sparer um den Block Schlange stehen. Wer sein Geld herausbekommt, kauft Gold, Diamanten und Smaragde - alles, was nicht aus einem Kontobuch verschwinden kann."
+  },
+  "category": "markets",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "sequences": [
+    {
+      "name": "panic",
+      "weight": 2,
+      "steps": [
+        {
+          "name": "queues_form",
+          "durationSeconds": {
+            "min": 300,
+            "max": 600
+          },
+          "targetFactor": 0.2,
+          "curve": "linear",
+          "noise": 0.06
+        },
+        {
+          "name": "stampede",
+          "durationSeconds": {
+            "min": 450,
+            "max": 900
+          },
+          "targetFactor": 0.4,
+          "curve": "linear",
+          "noise": 0.09
+        },
+        {
+          "name": "bank_holds",
+          "durationSeconds": {
+            "min": 1200,
+            "max": 2400
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential",
+          "noise": 0.04
+        }
+      ]
+    },
+    {
+      "name": "false_alarm",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "queues_form",
+          "durationSeconds": {
+            "min": 300,
+            "max": 600
+          },
+          "targetFactor": 0.15,
+          "curve": "linear",
+          "noise": 0.05
+        },
+        {
+          "name": "all_clear",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": -0.05,
+          "curve": "exponential",
+          "noise": 0.03
+        },
+        {
+          "name": "settle",
+          "durationSeconds": 900,
+          "targetFactor": 0.0,
+          "curve": "linear"
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:gold_ingot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:diamond",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:emerald",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:netherite_ingot",
+      "weightFactor": 0.4
+    }
+  ],
+  "chains": [
+    {
+      "eventId": "guild_credit_crunch",
+      "on": "step",
+      "step": "stampede",
+      "chance": 0.4,
+      "delaySeconds": {
+        "min": 600,
+        "max": 1800
+      }
+    }
+  ]
+}

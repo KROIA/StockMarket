@@ -1,0 +1,50 @@
+{
+  "id": "guild_credit_crunch",
+  "picture": "guild_credit_crunch.png",
+  "headline": {
+    "en_us": "Credit crunch - builders' guild halts new projects",
+    "zh_cn": "信贷紧缩——建造者公会叫停新项目",
+    "de_de": "Kreditklemme - die Baugilde stoppt neue Projekte"
+  },
+  "text": {
+    "en_us": "After the bank scare, lenders are refusing to finance new buildings. The builders' guild has stopped every project that is not already roofed, and stone, bricks and planks are piling up unsold.",
+    "zh_cn": "银行恐慌之后，放贷人拒绝为新建筑提供资金。建造者公会叫停了所有尚未封顶的项目，石头、砖块和木板堆积如山，无人问津。",
+    "de_de": "Nach dem Bankschreck weigern sich die Geldgeber, neue Bauten zu finanzieren. Die Baugilde hat jedes Projekt gestoppt, das noch kein Dach hat, und Stein, Ziegel und Bretter stapeln sich unverkauft."
+  },
+  "category": "economy",
+  "weight": 0,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.25,
+    "durationSeconds": 1200,
+    "reversal": "exponential",
+    "reversalSeconds": 5000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:stone_bricks",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:bricks",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "#minecraft:planks",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:glass",
+      "weightFactor": 0.4
+    }
+  ],
+  "requires": [
+    {
+      "type": "firedBefore",
+      "eventId": "bank_run_panic",
+      "minSecondsAgo": 60
+    }
+  ]
+}

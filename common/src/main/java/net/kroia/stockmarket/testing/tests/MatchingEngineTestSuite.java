@@ -14,6 +14,7 @@ import net.kroia.stockmarket.api.plugin.interaction.IVolumeDistributionCalculato
 import net.kroia.stockmarket.pluginsystem.plugins.DefaultOrderbookVolumeDistributionPlugin;
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.DepthMemory;
+import net.kroia.stockmarket.stockmarket.market.core.IInvestmentFillListener;
 import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
 import net.kroia.stockmarket.stockmarket.market.core.VirtualOrderbook;
 import net.kroia.stockmarket.stockmarket.market.core.order.InterMarketOrder;
@@ -22,6 +23,10 @@ import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
 
+import net.kroia.modutilities.NbtCompat;
+import net.minecraft.nbt.CompoundTag;
+
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -137,6 +142,15 @@ public class MatchingEngineTestSuite extends TestSuite {
         addTest("marketSell_thinBook_countsOnlyFilled", this::test_marketSell_thinBook_countsOnlyFilled);
         addTest("candleTradedVolume_keepsSmallFillsAfterHugeFill", this::test_candleTradedVolume_keepsSmallFillsAfterHugeFill);
         addTest("affordableVolume_hugeFunds_saturates", this::test_affordableVolume_hugeFunds_saturates);
+
+        // SM-432: investment orders (settle outside the bank, no player flow, fills reported to a listener)
+        addTest("investment_virtualDepth_noBankNoFlow_reported", this::test_investment_virtualDepth);
+        addTest("investment_takerVsPlayerResting_playerBookedAndCounted", this::test_investment_takerVsPlayerResting);
+        addTest("investment_restingVsPlayerTaker_reportsRestingSide", this::test_investment_restingVsPlayerTaker);
+        addTest("investment_vsInvestment_bothReported_nothingRealMoves", this::test_investment_vsInvestment);
+        addTest("investment_notSavedWithMarket", this::test_investment_notSaved);
+        addTest("investment_maintenanceCancels_noRefund", this::test_investment_maintenanceCancels);
+        addTest("investment_limits_volumeCooldownClosed_exemption", this::test_investment_limits);
     }
 
     @Override
@@ -1792,5 +1806,215 @@ public class MatchingEngineTestSuite extends TestSuite {
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
         }
+    }
+
+    // ── SM-432: investment orders ─────────────────────────────────────────────
+
+    /** One report of the investment fill listener. */
+    private record InvFill(Order order, long volume, long money) {}
+
+    private ServerMarket sm() {
+        return (ServerMarket) serverMarket;
+    }
+
+    private List<InvFill> listenFills() {
+        List<InvFill> fills = new ArrayList<>();
+        sm().setInvestmentFillListener((IInvestmentFillListener) (o, v, m) -> fills.add(new InvFill(o, v, m)));
+        return fills;
+    }
+
+    private Order investmentOrder(Order.Type type, long volume, long price) {
+        return Order.createInvestmentOrder(serverMarket.getItemID(), type, volume, price, 0, 7);
+    }
+
+    /** Runs a body with a fresh scratch book and a listener, and always removes the listener again. */
+    private interface InvBody { TestResult run(List<InvFill> fills) throws Exception; }
+
+    private TestResult withInvestment(boolean uniformDepth, long price, InvBody body) {
+        try {
+            resetMarketState(uniformDepth, price);
+            serverMarket.test_clearIncomingOrderBuffers();
+            serverMarket.resetNetPlayerItemFlow();
+            return body.run(listenFills());
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            sm().setInvestmentFillListener(null);
+            serverMarket.test_clearOrderbook();
+            serverMarket.test_clearIncomingOrderBuffers();
+        }
+    }
+
+    private long balance(IServerBankAccount account, ItemID id) {
+        return account.getBank(id).getTotalBalance();
+    }
+
+    private TestResult test_investment_virtualDepth() {
+        return withInvestment(true, 1000, fills -> {
+            ItemID item = serverMarket.getItemID();
+            long i1 = balance(bankAccount1, item), m1 = balance(bankAccount1, moneyID);
+            long i2 = balance(bankAccount2, item), m2 = balance(bankAccount2, moneyID);
+            Order buy = investmentOrder(Order.Type.MARKET, 50, 0);
+            serverMarket.putOrder(buy);
+            serverMarket.update();
+            if (!buy.isFilled())
+                return fail("Investment market buy should fill against the virtual depth, filled=" + buy.getFilledVolume());
+            if (buy.getTransferredMoney() >= 0)
+                return fail("Expected a negative transferred money, got " + buy.getTransferredMoney());
+            if (i1 != balance(bankAccount1, item) || m1 != balance(bankAccount1, moneyID)
+                    || i2 != balance(bankAccount2, item) || m2 != balance(bankAccount2, moneyID))
+                return fail("An investment order must not move any bank balance");
+            if (serverMarket.getNetPlayerItemFlow() != 0)
+                return fail("An investment order must not count as player flow, got " + serverMarket.getNetPlayerItemFlow());
+            if (fills.size() != 1 || fills.get(0).order() != buy || fills.get(0).volume() != 50
+                    || fills.get(0).money() != buy.getTransferredMoney())
+                return fail("Expected exactly one report (50, " + buy.getTransferredMoney() + "), got " + fills);
+            return pass("Investment fill against virtual depth: no bank, no flow, one report");
+        });
+    }
+
+    private TestResult test_investment_takerVsPlayerResting() {
+        return withInvestment(false, 1000, fills -> {
+            ItemID item = serverMarket.getItemID();
+            long i1 = balance(bankAccount1, item), m1 = balance(bankAccount1, moneyID);
+            Order playerBuy = new Order(item, Order.Type.LIMIT, 1000, 800, 0, UUID.randomUUID(), bankAccountNr1);
+            serverMarket.putOrder(playerBuy);
+            serverMarket.update();
+            Order sell = investmentOrder(Order.Type.MARKET, -400, 0);
+            serverMarket.putOrder(sell);
+            serverMarket.update();
+            if (playerBuy.getFilledVolume() != 400)
+                return fail("Player buy should be filled 400, got " + playerBuy.getFilledVolume());
+            if (balance(bankAccount1, item) != i1 + 400 || balance(bankAccount1, moneyID) != m1 - 3200)
+                return fail("Player side not booked: items " + (balance(bankAccount1, item) - i1)
+                        + ", money " + (balance(bankAccount1, moneyID) - m1));
+            if (serverMarket.getNetPlayerItemFlow() != -400)
+                return fail("Player side must count as flow -400, got " + serverMarket.getNetPlayerItemFlow());
+            if (fills.size() != 1 || fills.get(0).order() != sell || fills.get(0).volume() != -400 || fills.get(0).money() != 3200)
+                return fail("Expected one taker report (-400, 3200), got " + fills);
+            return pass("Investment taker against a player order: player booked and counted, investment side reported");
+        });
+    }
+
+    private TestResult test_investment_restingVsPlayerTaker() {
+        return withInvestment(false, 1000, fills -> {
+            ItemID item = serverMarket.getItemID();
+            long i1 = balance(bankAccount1, item), m1 = balance(bankAccount1, moneyID);
+            Order invBuy = investmentOrder(Order.Type.LIMIT, 500, 800);
+            serverMarket.putOrder(invBuy);
+            serverMarket.update();
+            if (!fills.isEmpty())
+                return fail("A resting order must not be reported before a fill: " + fills);
+            Order playerSell = new Order(item, Order.Type.MARKET, -100, 0, 0, UUID.randomUUID(), bankAccountNr1);
+            serverMarket.putOrder(playerSell);
+            serverMarket.update();
+            if (balance(bankAccount1, item) != i1 - 100 || balance(bankAccount1, moneyID) != m1 + 800)
+                return fail("Player side not booked: items " + (balance(bankAccount1, item) - i1)
+                        + ", money " + (balance(bankAccount1, moneyID) - m1));
+            if (serverMarket.getNetPlayerItemFlow() != 100)
+                return fail("Player sell must count as flow +100, got " + serverMarket.getNetPlayerItemFlow());
+            if (fills.size() != 1 || fills.get(0).order() != invBuy || fills.get(0).volume() != 100 || fills.get(0).money() != -800)
+                return fail("Expected one resting report (100, -800), got " + fills);
+            return pass("Resting investment limit order reports its fill; the player taker is booked and counted");
+        });
+    }
+
+    private TestResult test_investment_vsInvestment() {
+        return withInvestment(false, 1000, fills -> {
+            ItemID item = serverMarket.getItemID();
+            long i1 = balance(bankAccount1, item), m1 = balance(bankAccount1, moneyID);
+            Order invSell = investmentOrder(Order.Type.LIMIT, -300, 1200);
+            serverMarket.putOrder(invSell);
+            serverMarket.update();
+            Order invBuy = investmentOrder(Order.Type.MARKET, 300, 0);
+            serverMarket.putOrder(invBuy);
+            serverMarket.update();
+            if (!invSell.isFilled() || !invBuy.isFilled())
+                return fail("Both investment orders should be filled: " + invSell.getFilledVolume() + " / " + invBuy.getFilledVolume());
+            if (i1 != balance(bankAccount1, item) || m1 != balance(bankAccount1, moneyID))
+                return fail("Nothing real may move between two investment orders");
+            if (serverMarket.getNetPlayerItemFlow() != 0)
+                return fail("No flow expected, got " + serverMarket.getNetPlayerItemFlow());
+            boolean sellReported = false, buyReported = false;
+            for (InvFill f : fills) {
+                if (f.order() == invSell && f.volume() == -300 && f.money() == 3600) sellReported = true;
+                if (f.order() == invBuy && f.volume() == 300 && f.money() == -3600) buyReported = true;
+            }
+            if (fills.size() != 2 || !sellReported || !buyReported)
+                return fail("Expected a report for each side, got " + fills);
+            return pass("Investment vs investment: both sides reported, nothing real moved");
+        });
+    }
+
+    private TestResult test_investment_notSaved() {
+        return withInvestment(false, 1000, fills -> {
+            Order invBuy = investmentOrder(Order.Type.LIMIT, 500, 800);
+            Order playerBuy = new Order(serverMarket.getItemID(), Order.Type.LIMIT, 100, 700, 0, UUID.randomUUID(), bankAccountNr1);
+            serverMarket.putOrder(invBuy);
+            serverMarket.putOrder(playerBuy);
+            serverMarket.update();
+            if (sm().getLimitOrders().size() != 2)
+                return fail("Both orders should rest in the book, got " + sm().getLimitOrders().size());
+            CompoundTag tag = new CompoundTag();
+            sm().getOrderbook().save(tag);
+            int saved = NbtCompat.getList(tag, "buyLimitOrders", CompoundTag.TAG_COMPOUND).size();
+            if (saved != 1)
+                return fail("Only the player order may be saved, saved buy orders: " + saved);
+            return pass("Investment orders are skipped when the market is saved");
+        });
+    }
+
+    private TestResult test_investment_maintenanceCancels() {
+        return withInvestment(false, 1000, fills -> {
+            ItemID item = serverMarket.getItemID();
+            long i1 = balance(bankAccount1, item), m1 = balance(bankAccount1, moneyID);
+            try {
+                serverMarket.putOrder(investmentOrder(Order.Type.LIMIT, 500, 800));
+                serverMarket.update();
+                serverMarket.putOrder(investmentOrder(Order.Type.LIMIT, 500, 700));   // still buffered
+                serverMarket.setMaintenance(true);
+                if (!serverMarket.getLimitOrders().isEmpty() || !sm().getIncomingOrders().isEmpty())
+                    return fail("Maintenance must cancel resting and buffered investment orders");
+                if (i1 != balance(bankAccount1, item) || m1 != balance(bankAccount1, moneyID))
+                    return fail("Cancelling an investment order must not refund anything");
+                if (serverMarket.putOrder(investmentOrder(Order.Type.LIMIT, 500, 700)))
+                    return fail("An investment order must be rejected during maintenance");
+                return pass("Maintenance cancels investment orders without a bank refund");
+            } finally {
+                serverMarket.setMaintenance(false);
+            }
+        });
+    }
+
+    private TestResult test_investment_limits() {
+        return withInvestment(false, 1000, fills -> {
+            Long oldCooldown = backend.SERVER_SETTINGS.MARKET.TRADE_COOLDOWN_MS.get();
+            long oldMax = sm().getSettings().maxOrderVolume;
+            UUID owner = UUID.randomUUID();
+            try {
+                backend.SERVER_SETTINGS.MARKET.TRADE_COOLDOWN_MS.set(60000L);
+                sm().getSettings().maxOrderVolume = 2;   // real items
+                long big = 3L * scaleFactor;
+                if (sm().placeInvestmentOrder(investmentOrder(Order.Type.LIMIT, big, 800), owner, false) != ServerMarket.InvestmentPlacement.ORDER_TOO_LARGE)
+                    return fail("Volume above maxOrderVolume must be rejected");
+                if (sm().placeInvestmentOrder(investmentOrder(Order.Type.LIMIT, big, 800), owner, true) != ServerMarket.InvestmentPlacement.PLACED)
+                    return fail("An exempt order ignores maxOrderVolume");
+                if (sm().placeInvestmentOrder(investmentOrder(Order.Type.LIMIT, scaleFactor, 800), owner, false) != ServerMarket.InvestmentPlacement.PLACED)
+                    return fail("An order within the limit must be placed");
+                if (sm().placeInvestmentOrder(investmentOrder(Order.Type.LIMIT, scaleFactor, 800), owner, false) != ServerMarket.InvestmentPlacement.TRADING_TOO_FAST)
+                    return fail("A second order inside the cooldown must be rejected");
+                if (sm().placeInvestmentOrder(investmentOrder(Order.Type.LIMIT, scaleFactor, 800), owner, true) != ServerMarket.InvestmentPlacement.PLACED)
+                    return fail("An exempt order ignores the cooldown");
+                serverMarket.test_clearIncomingOrderBuffers();
+                serverMarket.setMaintenance(true);
+                if (sm().placeInvestmentOrder(investmentOrder(Order.Type.LIMIT, scaleFactor, 800), null, true) != ServerMarket.InvestmentPlacement.MARKET_CLOSED)
+                    return fail("A closed market rejects even an exempt order");
+                return pass("Investment orders obey volume limit, cooldown and market state; exempt skips volume and cooldown");
+            } finally {
+                serverMarket.setMaintenance(false);
+                sm().getSettings().maxOrderVolume = oldMax;
+                backend.SERVER_SETTINGS.MARKET.TRADE_COOLDOWN_MS.set(oldCooldown);
+            }
+        });
     }
 }

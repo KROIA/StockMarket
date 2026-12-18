@@ -1,0 +1,39 @@
+{
+  "id": "thunderstorm_week",
+  "picture": "thunderstorm_week.png",
+  "headline": {
+    "en_us": "A week of thunderstorms - lightning rods on every roof",
+    "zh_cn": "雷暴肆虐一周——家家屋顶装避雷针",
+    "de_de": "Eine Woche Gewitter - Blitzableiter auf jedem Dach"
+  },
+  "text": {
+    "en_us": "Lightning has set three barns on fire this week, and every householder wants a lightning rod. Copper is in demand, and storm-chasing adventurers are hunting channeling tridents.",
+    "zh_cn": "本周闪电已点燃了三座谷仓，每户人家都想装一根避雷针。铜的需求随之上升，追逐风暴的冒险者也在四处搜寻带引雷附魔的三叉戟。",
+    "de_de": "Blitze haben diese Woche drei Scheunen in Brand gesetzt, und jeder Hausbesitzer will einen Blitzableiter. Kupfer ist gefragt, und sturmjagende Abenteurer suchen Dreizacke mit Entladung."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.06
+  },
+  "markets": [
+    {
+      "item": "minecraft:lightning_rod",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:copper_ingot",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:trident",
+      "weightFactor": 0.15
+    }
+  ]
+}

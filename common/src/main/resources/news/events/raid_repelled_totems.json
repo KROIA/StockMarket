@@ -1,0 +1,47 @@
+{
+  "id": "raid_repelled_totems",
+  "picture": "raid_repelled_totems.png",
+  "headline": {
+    "en_us": "Raid repelled - victorious guards sell their totems",
+    "zh_cn": "击退袭击——凯旋的卫兵出售图腾",
+    "de_de": "Überfall abgewehrt - siegreiche Wachen verkaufen ihre Totems"
+  },
+  "text": {
+    "en_us": "The village guard has broken the pillager raid and taken the evokers' totems as spoils. With a sack of totems of undying for sale, the price of a second life has rarely been this low.",
+    "zh_cn": "村庄卫队击溃了掠夺者的袭击，并缴获了唤魔者的图腾作为战利品。一大袋不死图腾待售，第二条命的价格很少这么便宜过。",
+    "de_de": "Die Dorfwache hat den Plündererangriff zerschlagen und die Totems der Magier als Beute genommen. Mit einem ganzen Sack Totems der Unsterblichkeit im Angebot war ein zweites Leben selten so billig."
+  },
+  "category": "conflict",
+  "weight": 0,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 600,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:totem_of_undying",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:emerald",
+      "weightFactor": 0.15
+    },
+    {
+      "item": "minecraft:crossbow",
+      "weightFactor": 0.3
+    }
+  ],
+  "requires": [
+    {
+      "type": "firedBefore",
+      "eventId": "pillager_raid_trade_road",
+      "minSecondsAgo": 60
+    }
+  ]
+}

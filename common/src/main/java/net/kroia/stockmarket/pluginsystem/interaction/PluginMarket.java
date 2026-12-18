@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.pluginsystem.interaction;
 
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.api.plugin.interaction.IPluginMarket;
 import net.kroia.stockmarket.pluginsystem.plugin.core.cache.MarketCache;
@@ -148,6 +149,25 @@ public class PluginMarket implements IPluginMarket
     public void setNetPlayerItemFlow(double netPlayerItemFlow) {
         if (Double.isNaN(netPlayerItemFlow) || Double.isInfinite(netPlayerItemFlow)) return;
         serverMarket.setNetPlayerItemFlow(MarketManager.convertToRawAmountStatic(netPlayerItemFlow));
+    }
+
+    /** {@inheritDoc} Summed by the master's InvestmentManager; 0 where it does not exist (slaves, offline). */
+    @Override
+    public double getOpenInterestLong() {
+        return MarketManager.convertToRealAmountStatic(openInterest()[0]);
+    }
+
+    /** {@inheritDoc} Summed by the master's InvestmentManager; 0 where it does not exist (slaves, offline). */
+    @Override
+    public double getOpenInterestShort() {
+        return MarketManager.convertToRealAmountStatic(openInterest()[1]);
+    }
+
+    /** @return {@code {long, short}} raw open interest of this market, zeros without an InvestmentManager */
+    private long[] openInterest() {
+        StockMarketModBackend.ServerInstances backend = StockMarketModBackend.getServerInstances();
+        if (backend == null || backend.INVESTMENT_MANAGER == null) return new long[2];
+        return backend.INVESTMENT_MANAGER.getOpenInterest(serverMarket.getItemID());
     }
 
     @Override
