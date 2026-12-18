@@ -208,7 +208,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
     /** Opens the bank account selection; the chosen account is shown (also used by the portfolio view). */
     void openAccountSelection()
     {
-        Screen parent = Minecraft.getInstance().screen;
+        Screen parent = net.kroia.modutilities.gui.client.ClientCompat.screen();
         UUID uuid = getThisPlayerUUID();
         if (uuid == null) return;
         BankAccountSelectionScreen popup = new BankAccountSelectionScreen(parent, uuid,
@@ -222,7 +222,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
                     }
                 }),
                 BankPermission.DEPOSIT.getValue() | BankPermission.WITHDRAW.getValue(), true, true);
-        Minecraft.getInstance().tell(() -> ClientCompat.setScreen(popup));
+        Minecraft.getInstance().execute(() -> ClientCompat.setScreen(popup));
     }
 
     /** Asks the server for a fresh snapshot (the stream only sends changes). */
@@ -814,9 +814,9 @@ public class InvestmentTradeView extends StockMarketGuiElement
     /** Opens a deposit, withdraw or move-margin dialog over the current screen. */
     void openDialog(InvestmentTransferDialog.Mode mode, boolean toIsolated)
     {
-        Screen parent = Minecraft.getInstance().screen;
+        Screen parent = net.kroia.modutilities.gui.client.ClientCompat.screen();
         InvestmentTransferDialog dialog = new InvestmentTransferDialog(parent, this, mode, toIsolated);
-        Minecraft.getInstance().tell(() -> ClientCompat.setScreen(dialog));
+        Minecraft.getInstance().execute(() -> ClientCompat.setScreen(dialog));
     }
 
     // ── frame ────────────────────────────────────────────────────────────────
