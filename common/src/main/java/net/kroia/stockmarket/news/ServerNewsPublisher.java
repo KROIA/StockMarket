@@ -145,7 +145,7 @@ public class ServerNewsPublisher implements NewsPublisher {
         }
 
         StockMarketMod.LOGGER.info(
-                "[NewsPlugin] Published news '{}' (uid {}, day {}) affecting {} market(s) — history now holds {} record(s)",
+                "Published news '{}' (uid {}, day {}) affecting {} market(s) — history now holds {} record(s)",
                 record.getEventId(), record.getNewsUid(), record.getGameDay(),
                 record.getAffectedMarkets().size(), history.size());
 
@@ -209,7 +209,7 @@ public class ServerNewsPublisher implements NewsPublisher {
             }
         } catch (Exception e) {
             StockMarketMod.LOGGER.error(
-                    "[NewsPlugin] Registry recording failed for news event '{}' — publishing continues",
+                    "Registry recording failed for news event '{}' — publishing continues",
                     record.getEventId(), e);
         }
     }
@@ -221,7 +221,7 @@ public class ServerNewsPublisher implements NewsPublisher {
             // event id so a repeating text-only event doesn't spam.
             if (warnedPictureEventIds.add(record.getEventId())) {
                 StockMarketMod.LOGGER.warn(
-                        "[NewsPlugin] Publishing '{}' picture-less: publisher lacks a picture store/library seam "
+                        "Publishing '{}' picture-less: publisher lacks a picture store/library seam "
                                 + "(this is only logged once per event)",
                         record.getEventId());
             }
@@ -243,7 +243,7 @@ public class ServerNewsPublisher implements NewsPublisher {
                 // parsing) versus just admin-authored events (which is the normal case).
                 if (warnedPictureEventIds.add(record.getEventId())) {
                     StockMarketMod.LOGGER.warn(
-                            "[NewsPlugin] Publishing '{}' picture-less: definition has no 'picture' field "
+                            "Publishing '{}' picture-less: definition has no 'picture' field "
                                     + "(this is only logged once per event)",
                             record.getEventId());
                 }
@@ -256,7 +256,7 @@ public class ServerNewsPublisher implements NewsPublisher {
                 // since the last reload). Warn once per event id, publish text-only.
                 if (warnedPictureEventIds.add(record.getEventId())) {
                     StockMarketMod.LOGGER.warn(
-                            "[NewsPlugin] Picture '{}' of news event '{}' is missing or invalid — publishing without a picture "
+                            "Picture '{}' of news event '{}' is missing or invalid — publishing without a picture "
                                     + "(this is only logged once per event)",
                             fileName, record.getEventId());
                 }
@@ -274,13 +274,13 @@ public class ServerNewsPublisher implements NewsPublisher {
                 // end-to-end with tests; the healthy-path log is only useful when
                 // troubleshooting a specific regression.
                 StockMarketMod.LOGGER.debug(
-                        "[NewsPlugin] Published '{}' with picture '{}' ({} bytes, hash {})",
+                        "Published '{}' with picture '{}' ({} bytes, hash {})",
                         record.getEventId(), fileName, entry.getBytes().length,
                         NewsPictureLibrary.toHex(entry.getSha1()).substring(0, 12));
             }
         } catch (Exception e) {
             StockMarketMod.LOGGER.error(
-                    "[NewsPlugin] Picture snapshot failed for news event '{}' — publishing without a picture",
+                    "Picture snapshot failed for news event '{}' — publishing without a picture",
                     record.getEventId(), e);
         }
     }

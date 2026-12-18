@@ -252,7 +252,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             }
             long factor = net.kroia.stockmarket.StockMarketModBackend.getMaxOrderVolumeFactor(); // saved value, >= 1
             int count = marketManager.applyDefaultMaxOrderVolumeToAllMarkets(factor);
-            info("Max order volume of " + count + " markets recomputed with factor " + factor + " by " + getPlayerName(playerSender));
+            action(getPlayerName(playerSender) + " recomputed max order volume of " + count + " markets (factor " + factor + ")");
             return CompletableFuture.completedFuture(new OutputData(true, String.valueOf(count),
                     store.toJsonString(settings.getEditableGroups())));
         }
@@ -447,7 +447,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
 
         // Notify other online admins about the change.
         broadcastToAdmins(playerSender, Component.translatable("message.stockmarket.admin_broadcast.mod_settings_updated", getPlayerName(playerSender)));
-        info("Mod settings updated by " + getPlayerName(playerSender) + (saved ? " (persisted)" : " (PERSIST FAILED)"));
+        if (saved) action(getPlayerName(playerSender) + " updated mod settings");
+        else warn("Mod settings updated by " + getPlayerName(playerSender) + " (PERSIST FAILED)");
 
         boolean success = saved && applyError == null;
         net.kroia.stockmarket.util.AdminFlagSync.migrateIfNeeded(); // setting may have just been turned on

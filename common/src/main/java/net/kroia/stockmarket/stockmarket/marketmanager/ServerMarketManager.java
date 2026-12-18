@@ -1342,7 +1342,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             }
         }
         if (count > 0)
-            info("Bank account " + bankAccountNr + " frozen: cancelled " + count + " open order(s)");
+            BACKEND_INSTANCES.LOGGER.info("Bank account " + bankAccountNr + " frozen: cancelled " + count + " open order(s)");
         return count;
     }
 
@@ -1398,7 +1398,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             count++;
         }
         if (count > 0)
-            info("Trading currency changed: cancelled " + count + " open order(s)");
+            BACKEND_INSTANCES.LOGGER.info("Trading currency changed: cancelled " + count + " open order(s)");
         return count;
     }
 
@@ -1593,7 +1593,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[ServerMarketManager]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[ServerMarketManager]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[ServerMarketManager]: "+message);

@@ -229,7 +229,7 @@ public abstract class StockMarketGuiElement extends GuiElement {
 
     protected void info(String msg)
     {
-        BACKEND_INSTANCES.LOGGER.info("[StockMarketGuiElement] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("[StockMarketGuiElement] " + msg);
     }
     protected void error(String msg)
     {

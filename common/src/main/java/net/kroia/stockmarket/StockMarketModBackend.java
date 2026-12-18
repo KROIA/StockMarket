@@ -815,7 +815,7 @@ public class StockMarketModBackend implements StockMarketAPI {
         if (server != null)
             saveDataToFiles(server);
 
-        SERVER_INSTANCES.LOGGER.info("[StockMarketModBackend] Removed items of missing mods: " + removed.size()
+        SERVER_INSTANCES.LOGGER.info("Removed items of missing mods: " + removed.size()
                 + " ItemID(s), " + marketsDeleted + " market(s) deleted, " + ordersCancelled
                 + " player order(s) cancelled (locked money refunded, items not refunded), price and order history dropped");
         return deletes;
@@ -1322,7 +1322,7 @@ public class StockMarketModBackend implements StockMarketAPI {
                 }
             }
         }
-        SERVER_INSTANCES.LOGGER.info("[StockMarketModBackend] Pre-registered " + count + " preset ItemStacks in ItemIDManager");
+        SERVER_INSTANCES.LOGGER.debug("[StockMarketModBackend] Pre-registered " + count + " preset ItemStacks in ItemIDManager");
     }
 
     public static void saveDataToFiles(MinecraftServer server)

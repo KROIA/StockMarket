@@ -567,7 +567,7 @@ public class AsyncMarketManager implements IAsyncMarketManager {
     {
         StockMarketLogger logger = getLogger();
         if(logger != null)
-            logger.info("[AsyncMarketManager] "+msg);
+            logger.debug("[AsyncMarketManager] "+msg);
     }
     private static void error(String msg)
     {

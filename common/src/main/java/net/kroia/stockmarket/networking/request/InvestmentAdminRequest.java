@@ -163,7 +163,7 @@ public class InvestmentAdminRequest extends StockMarketGenericRequest<Investment
                 case REVISION_CHANGED -> Status.REVISION_CHANGED;
                 case INVALID -> Status.INVALID;
             };
-            info("Investment admin " + name + " saved " + in.actions.size() + " action(s) on account " + in.accountNr + ": " + r);
+            action(name + " saved " + in.actions.size() + " investment action(s) on account " + in.accountNr + ": " + r);
             if (status == Status.NO_ACCOUNT) return CompletableFuture.completedFuture(OutputData.of(status));
         }
         else if (BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().getSync().getBankAccount(in.accountNr) == null)

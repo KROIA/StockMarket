@@ -179,9 +179,15 @@ public abstract class StockMarketGenericRequest<IN, OUT> extends GenericRequest<
     }
 
 
+    /** MU-196: request chatter is debug only; use {@link #action} for the one INFO line of an admin/player action */
     protected void info(String msg)
     {
-        BACKEND_INSTANCES.LOGGER.info("["+getRequestTypeID()+"] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("["+getRequestTypeID()+"] " + msg);
+    }
+    /** MU-196: one short release-log INFO line for an admin/player action, no class prefix */
+    protected void action(String msg)
+    {
+        BACKEND_INSTANCES.LOGGER.info(msg);
     }
     protected void error(String msg)
     {

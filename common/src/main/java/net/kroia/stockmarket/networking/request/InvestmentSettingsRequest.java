@@ -265,7 +265,7 @@ public class InvestmentSettingsRequest extends StockMarketGenericRequest<Investm
         if (!in.markets.isEmpty()) StockMarketModBackend.saveDataToFiles(server); // the overrides live in the market data
         if (!saved && error == null) error = "Applied in memory, but failed to write settings.json";
         broadcastToAdmins(playerSender, Component.translatable("message.stockmarket.admin_broadcast.mod_settings_updated", getPlayerName(playerSender)));
-        info("Investment settings updated by " + getPlayerName(playerSender) + " (" + in.markets.size() + " market(s))");
+        action(getPlayerName(playerSender) + " updated investment settings (" + in.markets.size() + " market(s))");
         return CompletableFuture.completedFuture(answer(error == null, error == null ? "" : error, manager, settings, mm));
     }
 

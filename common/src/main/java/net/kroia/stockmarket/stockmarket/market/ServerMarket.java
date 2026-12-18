@@ -621,7 +621,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         if (maintenance) {
             int cancelledCount = cancelAllPlayerOrdersAndBuffers();
             if (cancelledCount > 0)
-                info("Maintenance enabled: cancelled " + cancelledCount + " player order(s)");
+                BACKEND_INSTANCES.LOGGER.info("Market " + itemID + " maintenance enabled: cancelled " + cancelledCount + " player order(s)");
             if (marketMaintenanceCallback != null) {
                 marketMaintenanceCallback.accept(itemID);
             }
@@ -1421,7 +1421,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[ServerMarket:"+itemID+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[ServerMarket:"+itemID+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[ServerMarket:"+itemID+"]: "+message);

@@ -1638,7 +1638,7 @@ public class MatchingEngine
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[MatchingEngine:"+itemID+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[MatchingEngine:"+itemID+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[MatchingEngine:"+itemID+"]: "+message);

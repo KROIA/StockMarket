@@ -137,7 +137,7 @@ public final class IndexTrading
         IndexDefinition d = new IndexDefinition(++lastId, name, icon, leverages, legs, System.currentTimeMillis());
         defs.put(d.id, d);
         im.markDirty();
-        backend.LOGGER.info("[Index] created " + d.id + " \"" + name + "\" with " + legs.size() + " legs");
+        backend.LOGGER.debug("[Index] created " + d.id + " \"" + name + "\" with " + legs.size() + " legs");
         return new CreateResult(IndexDefinition.Problem.OK, d);
     }
 
@@ -219,7 +219,7 @@ public final class IndexTrading
         }
         defs.remove(id);
         im.markDirty();
-        backend.LOGGER.info("[Index] retired " + id + " \"" + d.name + "\" (" + reason + ")");
+        backend.LOGGER.info("Index \"" + d.name + "\" retired (" + reason + ")");
         return true;
     }
 

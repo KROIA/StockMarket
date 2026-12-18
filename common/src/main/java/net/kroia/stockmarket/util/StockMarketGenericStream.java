@@ -110,7 +110,7 @@ public abstract class StockMarketGenericStream<IN, OUT> extends GenericStream<IN
     }
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("["+getStreamTypeID()+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("["+getStreamTypeID()+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("["+getStreamTypeID()+"]: "+message);

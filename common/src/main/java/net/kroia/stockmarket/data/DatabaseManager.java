@@ -336,8 +336,8 @@ public class DatabaseManager {
             return;
         try {
 
-            StockMarketMod.LOGGER.info("Database path: {}", dbPath.toAbsolutePath());
-            StockMarketMod.LOGGER.info("Database URL: {}", url);
+            StockMarketMod.LOGGER.debug("Database path: {}", dbPath.toAbsolutePath());
+            StockMarketMod.LOGGER.debug("Database URL: {}", url);
             if(!Files.exists(dbPath.toAbsolutePath())){
                 Files.createDirectories(dbPath.toAbsolutePath());
             }
@@ -349,7 +349,7 @@ public class DatabaseManager {
             // Still in auto-commit here: read back the mode SQLite actually uses (it keeps the old
             // one, e.g. on a file system without shared-memory support).
             try (Statement st = connection.createStatement(); ResultSet rs = st.executeQuery("PRAGMA journal_mode")) {
-                StockMarketMod.LOGGER.info("[StockMarket] {} journal_mode={}", FILE_NAME, rs.next() ? rs.getString(1) : "unknown");
+                StockMarketMod.LOGGER.debug("[StockMarket] {} journal_mode={}", FILE_NAME, rs.next() ? rs.getString(1) : "unknown");
             }
             connection.setAutoCommit(false);
         } catch (SQLException e) {
@@ -564,7 +564,7 @@ public class DatabaseManager {
                 } finally {
                     connection.close();
                 }
-                StockMarketMod.LOGGER.info("Successfully closed database connection");
+                StockMarketMod.LOGGER.debug("Successfully closed database connection");
             }
         }
         catch (SQLException e) {
@@ -692,7 +692,7 @@ public class DatabaseManager {
                 // into the .db before the ack, so a backup that copies only stockdata.db is complete.
                 checkpointWal("before backup pause");
                 // Distinctive ack line — backup scripts grep for this exact string.
-                StockMarketMod.LOGGER.info("[StockMarket] db-worker paused for backup");
+                StockMarketMod.LOGGER.debug("[StockMarket] db-worker paused for backup");
                 boolean released;
                 try {
                     released = latch.await(safetyTimeoutMs, TimeUnit.MILLISECONDS);
@@ -705,7 +705,7 @@ public class DatabaseManager {
                             "[StockMarket] db-worker auto-resumed after {}ms safety timeout — operator forgot 'resume'?",
                             safetyTimeoutMs);
                 }
-                StockMarketMod.LOGGER.info("[StockMarket] db-worker resumed");
+                StockMarketMod.LOGGER.debug("[StockMarket] db-worker resumed");
             } finally {
                 paused.set(false);
                 resumeLatch = null;

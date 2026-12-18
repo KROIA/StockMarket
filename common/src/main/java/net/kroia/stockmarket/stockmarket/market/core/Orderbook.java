@@ -794,7 +794,7 @@ public class Orderbook implements ServerSaveable
     }
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[Orderbook:"+itemID+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[Orderbook:"+itemID+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[Orderbook:"+itemID+"]: "+message);

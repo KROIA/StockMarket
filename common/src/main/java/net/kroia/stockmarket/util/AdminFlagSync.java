@@ -180,7 +180,7 @@ public final class AdminFlagSync {
             return;
         async.syncAdminFlagFromPermissionAsync(uuid, admin).thenAccept(ok -> {
             if (Boolean.TRUE.equals(ok))
-                BACKEND_INSTANCES.LOGGER.info("[AdminFlagSync] Forwarded StockMarket admin flag of "
+                BACKEND_INSTANCES.LOGGER.info("Forwarded StockMarket admin flag of "
                         + ServerStockMarketCommandHandler.tryGetPlayerName(uuid) + " = " + admin + " (" + reason + ") to the master");
             else
                 BACKEND_INSTANCES.LOGGER.debug("[AdminFlagSync] Master did not apply admin flag sync for " + uuid
@@ -198,7 +198,7 @@ public final class AdminFlagSync {
             return true;
         boolean ok = manager.setStockmarketAdminMode(uuid, admin);
         if (ok && BACKEND_INSTANCES != null)
-            BACKEND_INSTANCES.LOGGER.info("[AdminFlagSync] StockMarket admin flag of "
+            BACKEND_INSTANCES.LOGGER.info("StockMarket admin flag of "
                     + ServerStockMarketCommandHandler.tryGetPlayerName(uuid) + " set to " + admin + " (" + reason + ")");
         return ok;
     }
@@ -276,7 +276,7 @@ public final class AdminFlagSync {
                 Files.createDirectories(marker.getParent());
                 Files.writeString(marker, "StockMarket admins pushed to LuckPerms node " + StockMarketPermissions.ADMIN
                         + ". Delete this file to run the migration again.\n");
-                logger.info("[AdminFlagSync] Migrated " + pushes.size()
+                logger.info("Migrated " + pushes.size()
                         + " StockMarket admin(s) to LuckPerms node '" + StockMarketPermissions.ADMIN + "'");
             } catch (Exception ex) {
                 logger.error("[AdminFlagSync] Could not write migration marker " + marker, ex);

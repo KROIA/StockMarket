@@ -115,18 +115,20 @@ public class IndexAdminRequest extends StockMarketGenericRequest<IndexAdminReque
             case CREATE -> {
                 IndexTrading.CreateResult r = indices.create(in.name, in.icon, in.leverages.stream().mapToInt(Integer::intValue).toArray(), in.legs);
                 out = new OutputData(r.problem() == IndexDefinition.Problem.OK, r.problem(), r.def() == null ? -1 : r.def().id, "");
-                info("Index admin " + who + " created index \"" + in.name + "\": " + r.problem());
+                if (r.problem() == IndexDefinition.Problem.OK) action(who + " created index \"" + in.name + "\"");
+                else info("Index admin " + who + " create index \"" + in.name + "\": " + r.problem());
             }
             case EDIT -> {
                 IndexDefinition.Problem p = indices.edit(in.indexId, in.name, in.icon);
                 out = new OutputData(p == IndexDefinition.Problem.OK, p, in.indexId, "");
-                info("Index admin " + who + " edited index " + in.indexId + ": " + p);
+                if (p == IndexDefinition.Problem.OK) action(who + " edited index " + in.indexId);
+                else info("Index admin " + who + " edit index " + in.indexId + ": " + p);
             }
             case SET_ALLOWED -> out = result(indices.setAllowed(in.indexId, in.flag), in.indexId);
             case SET_MAINTENANCE -> out = result(indices.setMaintenance(in.indexId, in.flag), in.indexId);
             case RETIRE -> {
                 out = result(indices.retire(in.indexId, "retired by admin " + who), in.indexId);
-                info("Index admin " + who + " retired index " + in.indexId + ": " + out.success);
+                info("Index admin " + who + " retired index " + in.indexId + ": " + out.success); // the retire line itself is logged by IndexTrading
             }
             default -> out = fail("Unknown action", in.indexId);
         }

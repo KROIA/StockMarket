@@ -603,7 +603,7 @@ public class DataManager extends DataPersistence {
 
     protected void info(String msg)
     {
-        BACKEND_INSTANCES.LOGGER.info("[DataManager] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("[DataManager] " + msg);
     }
     protected void error(String msg)
     {
