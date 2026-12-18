@@ -16,6 +16,8 @@ import net.minecraft.server.MinecraftServer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Comparator;
@@ -56,6 +58,7 @@ public class DatabaseTestSuite extends TestSuite {
         addTest("close_rejectsSubmitAfterClose", this::test_close_rejectsSubmitAfterClose);
         addTest("close_fromDbWorker_noDeadlock", this::test_close_fromDbWorker_noDeadlock);
         addTest("auditExport_copiesBothDatabases", this::test_auditExport_copiesBothDatabases);
+        addTest("openVerified_recoversForeignWal", this::test_openVerified_recoversForeignWal);
     }
 
     @Override
@@ -139,6 +142,84 @@ public class DatabaseTestSuite extends TestSuite {
                 Files.deleteIfExists(r.zip());
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    /**
+     * SM-501: an older {@code stockdata.db} next to the {@code -wal} of a newer generation (world restore) is
+     * malformed; {@link DatabaseManager#openVerified} must move the files to {@code corrupt-*} and return a database
+     * that passes quick_check.
+     */
+    private TestResult test_openVerified_recoversForeignWal() {
+        Path tmp = null;
+        String db = DatabaseManager.FILE_NAME;
+        try {
+            DatabaseManager.registerDriver();
+            tmp = Files.createTempDirectory("sm501");
+            Path a = Files.createDirectory(tmp.resolve("a")), b = Files.createDirectory(tmp.resolve("b")),
+                    probe = Files.createDirectory(tmp.resolve("probe"));
+            try (Connection c = DatabaseManager.openVerified(a); Statement st = c.createStatement()) {
+                st.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, k INTEGER, v TEXT)");
+                st.execute("CREATE INDEX t_kv ON t (k, v)");
+                insertRows(c, 500);
+                checkpoint(c);
+                Files.copy(a.resolve(db), b.resolve(db)); // the "restored" older copy
+                insertRows(c, 2000);
+                checkpoint(c); // newer main; the next WAL is a new generation
+                insertRows(c, 2000); // stays in the WAL
+                Files.copy(a.resolve(db + "-wal"), b.resolve(db + "-wal")); // copied while open
+            }
+            Files.copy(b.resolve(db), probe.resolve(db));
+            Files.copy(b.resolve(db + "-wal"), probe.resolve(db + "-wal"));
+            String plain;
+            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + probe.resolve(db))) {
+                plain = quickCheckOf(c);
+            } catch (SQLException e) {
+                plain = e.getMessage();
+            }
+            if ("ok".equals(plain))
+                return fail("precondition: old .db + foreign -wal is not corrupt (quick_check ok)");
+            try (Connection c = DatabaseManager.openVerified(b)) {
+                String r = quickCheckOf(c);
+                if (!"ok".equals(r))
+                    return fail("recovered database fails quick_check: " + r);
+            }
+            try (Stream<Path> s = Files.list(b)) {
+                Path corrupt = s.filter(p -> p.getFileName().toString().startsWith("corrupt-")).findFirst().orElse(null);
+                if (corrupt == null || !Files.exists(corrupt.resolve(db)) || !Files.exists(corrupt.resolve(db + "-wal")))
+                    return fail("no corrupt-* folder holding the moved " + db + " and -wal");
+            }
+            return pass("corrupt (" + plain + ") db recovered; broken files moved to corrupt-*");
+        } catch (Exception e) {
+            return fail("threw " + e);
+        } finally {
+            deleteTree(tmp);
+        }
+    }
+
+    private static void insertRows(Connection c, int n) throws java.sql.SQLException {
+        c.setAutoCommit(false);
+        try (java.sql.PreparedStatement ps = c.prepareStatement("INSERT INTO t (k, v) VALUES (?, ?)")) {
+            for (int i = 0; i < n; i++) {
+                ps.setInt(1, i % 50);
+                ps.setString(2, "value " + i);
+                ps.executeUpdate();
+            }
+        }
+        c.commit();
+        c.setAutoCommit(true);
+    }
+
+    /** The checkpoint returns a row; its statement must be closed, or the next commit fails with "statements in progress". */
+    private static void checkpoint(Connection c) throws java.sql.SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("PRAGMA wal_checkpoint(TRUNCATE)")) {
+            rs.next();
+        }
+    }
+
+    private static String quickCheckOf(Connection c) throws java.sql.SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("PRAGMA quick_check")) {
+            return rs.next() ? rs.getString(1) : null;
         }
     }
 

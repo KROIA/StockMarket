@@ -135,7 +135,7 @@ public abstract class StockMarketNetworkPacket extends NetworkPacket {
     }
 
     protected void info(String message) {
-        BACKEND_COMMON_INSTANCES.LOGGER.info("[StockMarketNetworkPacket] "+ message);
+        BACKEND_COMMON_INSTANCES.LOGGER.debug("[StockMarketNetworkPacket] "+ message);
     }
     protected void error(String message) {
         BACKEND_COMMON_INSTANCES.LOGGER.error("[StockMarketNetworkPacket] "+ message);

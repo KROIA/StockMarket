@@ -1106,7 +1106,7 @@ public class VirtualOrderbook implements ServerSaveable
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[VirtualOrderbook]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[VirtualOrderbook]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[VirtualOrderbook]: "+message);

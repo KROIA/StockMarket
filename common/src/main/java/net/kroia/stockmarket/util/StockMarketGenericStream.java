@@ -49,7 +49,8 @@ public abstract class StockMarketGenericStream<IN, OUT> extends GenericStream<IN
      */
     protected int getItemFractionScaleFactor()
     {
-        IServerBankManager manager = getServerBankManager().getSync();
+        IBankManager bankManager = getServerBankManager();
+        IServerBankManager manager = bankManager == null ? null : bankManager.getSync(); // SM-509
         if(manager == null)
             return BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
         return manager.getItemFractionScaleFactor();
@@ -71,7 +72,8 @@ public abstract class StockMarketGenericStream<IN, OUT> extends GenericStream<IN
     @Override
     public boolean needsRoutingToMaster()
     {
-        return BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().isSlave();
+        // SM-509: false (no routing) when BankSystem already dropped its bank manager at server stop
+        return MultiServerUtils.isSlave(BACKEND_INSTANCES.BANK_SYSTEM_API);
     }
 
     /**
@@ -108,7 +110,7 @@ public abstract class StockMarketGenericStream<IN, OUT> extends GenericStream<IN
     }
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("["+getStreamTypeID()+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("["+getStreamTypeID()+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("["+getStreamTypeID()+"]: "+message);

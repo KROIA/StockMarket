@@ -1,0 +1,39 @@
+{
+  "id": "enchanted_apple_hoard_found",
+  "picture": "enchanted_apple_hoard_found.png",
+  "headline": {
+    "en_us": "Hoard of enchanted golden apples found in a ruined portal",
+    "zh_cn": "在废弃传送门中发现附魔金苹果宝藏",
+    "de_de": "Hort verzauberter goldener Äpfel in einem zerstörten Portal gefunden"
+  },
+  "text": {
+    "en_us": "A treasure hunter has pulled a chest full of enchanted golden apples out of a ruined portal and is selling them one by one. The legendary fruit has never been this easy to buy.",
+    "zh_cn": "一位寻宝者从废弃传送门里拖出了一整箱附魔金苹果，正一个个地出售。这种传奇果实从未如此容易买到。",
+    "de_de": "Ein Schatzsucher hat aus einem zerstörten Portal eine Truhe voller verzauberter goldener Äpfel gezogen und verkauft sie Stück für Stück. Die legendäre Frucht war noch nie so leicht zu haben."
+  },
+  "category": "commodities",
+  "weight": 2,
+  "cooldownSeconds": 43200,
+  "announceDelayMs": {
+    "min": -60000,
+    "max": -20000
+  },
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.35,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 5000,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:enchanted_golden_apple",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:golden_apple",
+      "weightFactor": 0.3
+    }
+  ]
+}

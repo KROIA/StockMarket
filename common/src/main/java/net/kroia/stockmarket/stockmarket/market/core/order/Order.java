@@ -75,6 +75,14 @@ public class Order implements ServerSaveable
     // row records STATUS_CANCELLED_BY_PLAYER. Non-persistent: only read in the same call.
     transient boolean cancelledByPlayer = false;
 
+    // SM-432: investment marker. An investment order has no executor (so it takes the bot-order path: no bank
+    // lock, no bank settlement, no player flow, no order history, no ledger) but belongs to an investment
+    // account, and the matching engine reports every fill to the IInvestmentFillListener. Never persisted:
+    // the investment manager places its resting orders again after a restart.
+    transient int investmentAccountNr = 0;
+    // SM-462: leg of an index position: the index's number, 0 = a direct position. Never persisted.
+    transient int investmentIndexId = 0;
+
 
     /**
      * ----------------------------------------------
@@ -141,6 +149,32 @@ public class Order implements ServerSaveable
     {
         this(itemID, null, 0, type, volume,0,price,time,0);
     }
+    /**
+     * SM-432: investment order. Settles outside the bank (like a bot order) and reports its fills to the
+     * market's investment fill listener.
+     *
+     * @param investmentAccountNr number of the investment account the order belongs to, must be &gt; 0
+     */
+    public static Order createInvestmentOrder(@NotNull ItemID itemID, @NotNull Type type, long volume, long price, long time, int investmentAccountNr)
+    {
+        Order order = new Order(itemID, type, volume, price, time);
+        order.investmentAccountNr = investmentAccountNr;
+        return order;
+    }
+
+    /**
+     * SM-462: investment order that is one leg of an index position. Its fills go to the index position instead of
+     * the account's direct position of the item.
+     *
+     * @param indexId the index's number, &gt; 0
+     */
+    public static Order createInvestmentOrder(@NotNull ItemID itemID, @NotNull Type type, long volume, long price, long time, int investmentAccountNr, int indexId)
+    {
+        Order order = createInvestmentOrder(itemID, type, volume, price, time, investmentAccountNr);
+        order.investmentIndexId = indexId;
+        return order;
+    }
+
     private Order(@NotNull ItemID itemID, @Nullable UUID orderExecutor, int bankAccountNr, Type type, long targetVolume, long filledVolume, long startPrice, long time, long transferredMoney )
     {
         this.itemID = itemID;
@@ -290,6 +324,21 @@ public class Order implements ServerSaveable
     public int getBankAccountNr()
     {
         return bankAccountNr;
+    }
+    /** @return true for an investment order (SM-432); it is also a bot order as far as the bank is concerned */
+    public boolean isInvestmentOrder()
+    {
+        return investmentAccountNr > 0;
+    }
+    /** @return SM-462: the index number when the order is a leg of an index position, 0 otherwise */
+    public int getInvestmentIndexId()
+    {
+        return investmentIndexId;
+    }
+    /** @return the investment account number of an investment order, 0 otherwise */
+    public int getInvestmentAccountNr()
+    {
+        return investmentAccountNr;
     }
     public boolean isBotOrder()
     {

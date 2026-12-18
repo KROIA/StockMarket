@@ -376,6 +376,8 @@ public class NetFlowPlugin extends ServerPlugin<NetFlowPlugin.Settings, NetFlowP
         float bookAbundance = Float.NaN;
         /** T-208: ticks until the next bookEFold recomputation. */
         int bookTicksLeft = 0;
+        /** SM-437: default-volume revision of the book the cached bookEFold was computed for. */
+        long bookRevision = 0;
         /** T-208: zero bookEFold results in a row (for the one-time warning). */
         int bookZeroCount = 0;
         /** T-208: true once the "no volume calculator" warning was logged for this market. */
@@ -629,8 +631,8 @@ public class NetFlowPlugin extends ServerPlugin<NetFlowPlugin.Settings, NetFlowP
     }
 
     /**
-     * T-208: returns the market's cached bookEFold, recomputed when the default price or abundance changed, or
-     * every {@link #BOOK_EFOLD_REFRESH_TICKS} ticks. While no volume is found it retries every
+     * T-208: returns the market's cached bookEFold, recomputed when the default price or abundance changed, the
+     * book's default-volume revision changed (SM-437), or every {@link #BOOK_EFOLD_REFRESH_TICKS} ticks. While no volume is found it retries every
      * {@link #BOOK_EFOLD_RETRY_TICKS} ticks and warns once per market; the flow then uses the sensitivity capacity.
      *
      * @param market the market (its order book may be null in tests)
@@ -640,10 +642,15 @@ public class NetFlowPlugin extends ServerPlugin<NetFlowPlugin.Settings, NetFlowP
     private double refreshBookEFold(MarketInterface market, MarketData data) {
         double p0 = market.market.getDefaultRealPrice();
         float abundance = market.market.getNaturalAbundance();
-        if (--data.bookTicksLeft > 0 && p0 == data.bookDefaultPrice && abundance == data.bookAbundance)
+        // SM-437: a changed default profile (the cascade depth grew or shrank) is measured at once: a stale, too
+        // shallow measure would let the equilibrium move further than the price moves through the book.
+        long revision = market.oderBook == null ? 0 : market.oderBook.getDefaultVolumeRevision();
+        if (--data.bookTicksLeft > 0 && p0 == data.bookDefaultPrice && abundance == data.bookAbundance
+                && revision == data.bookRevision)
             return data.bookEFold;
         data.bookDefaultPrice = p0;
         data.bookAbundance = abundance;
+        data.bookRevision = revision;
         data.bookEFold = market.oderBook == null ? 0
                 : bookEFoldDepth(market.oderBook, p0, MarketManager.convertToRealAmountStatic(1), data.settings);
         if (data.bookEFold > 0) {

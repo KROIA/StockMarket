@@ -1,0 +1,40 @@
+{
+  "id": "gunpowder_shortage",
+  "picture": "gunpowder_shortage.png",
+  "headline": {
+    "en_us": "Creepers vanish from the plains - gunpowder in short supply",
+    "zh_cn": "苦力怕从平原消失——火药供应紧张",
+    "de_de": "Creeper verschwinden aus den Ebenen - Schwarzpulver wird knapp"
+  },
+  "text": {
+    "en_us": "For weeks not a single creeper has been seen on the plains, and the hunters who supply the powder mills come home empty-handed. Firework makers and quarry blasters are fighting over the last kegs of gunpowder.",
+    "zh_cn": "数周来平原上一只苦力怕都没出现，为火药坊供货的猎人空手而归。烟花匠和采石爆破工为最后几桶火药争得不可开交。",
+    "de_de": "Seit Wochen wurde in den Ebenen kein einziger Creeper gesehen, und die Jäger, die die Pulvermühlen beliefern, kehren mit leeren Händen heim. Feuerwerker und Steinbruchsprenger streiten sich um die letzten Fässer Schwarzpulver."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.32,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:gunpowder",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:firework_rocket",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:tnt",
+      "weightFactor": 0.6
+    }
+  ]
+}
