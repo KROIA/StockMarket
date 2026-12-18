@@ -1,0 +1,46 @@
+{
+  "id": "warden_awakens",
+  "picture": "warden_awakens.png",
+  "headline": {
+    "en_us": "The warden awakens - expedition flees the ancient city!",
+    "zh_cn": "监守者苏醒——探险队逃离远古城市！",
+    "de_de": "Der Wärter erwacht - die Expedition flieht aus der antiken Stadt!"
+  },
+  "text": {
+    "en_us": "A careless footstep woke the warden, and the expedition fled with only half its haul. Nobody wants to go back down, and the sculk relics already on the market are suddenly worth a great deal more.",
+    "zh_cn": "一次不慎的脚步惊醒了监守者，探险队只带着一半的收获仓皇逃出。没人愿意再下去，已在市场上的幽匿遗物顿时身价大涨。",
+    "de_de": "Ein unachtsamer Schritt hat den Wärter geweckt, und die Expedition floh mit nur der Hälfte ihrer Beute. Niemand will wieder hinunter, und die Sculk-Relikte auf dem Markt sind plötzlich deutlich mehr wert."
+  },
+  "category": "disaster",
+  "weight": 0,
+  "cooldownSeconds": 28800,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.45,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.06
+  },
+  "markets": [
+    {
+      "item": "minecraft:sculk_sensor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:calibrated_sculk_sensor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:sculk",
+      "weightFactor": 0.5
+    }
+  ],
+  "requires": [
+    {
+      "type": "firedBefore",
+      "eventId": "ancient_city_expedition",
+      "minSecondsAgo": 60
+    }
+  ]
+}

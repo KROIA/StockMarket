@@ -1,0 +1,39 @@
+{
+  "id": "clay_pit_flooding",
+  "picture": "clay_pit_flooding.png",
+  "headline": {
+    "en_us": "Landslide buries the clay pits - brickworks stand still",
+    "zh_cn": "山体滑坡掩埋黏土坑——砖厂停工",
+    "de_de": "Erdrutsch verschüttet die Tongruben - die Ziegeleien stehen still"
+  },
+  "text": {
+    "en_us": "A landslide has buried the riverside clay pits under mud and rubble, and no clay can be dug until the crews have cleared them. Bricks and terracotta are running short just as the building season starts.",
+    "zh_cn": "一场山体滑坡把河边的黏土坑埋在了泥石之下，清理完毕之前挖不了一点黏土。砖块和陶瓦恰在建筑旺季开始时供不应求。",
+    "de_de": "Ein Erdrutsch hat die Tongruben am Fluss unter Schlamm und Geröll begraben, und bis die Trupps sie freigeräumt haben, kann kein Ton gestochen werden. Ziegel und Terrakotta werden ausgerechnet zum Beginn der Bausaison knapp."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:clay",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:bricks",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:terracotta",
+      "weightFactor": 0.6
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+package net.kroia.stockmarket.screen.index;
+
+import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.ItemView;
+import net.kroia.modutilities.gui.elements.Label;
+import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.networking.request.IndexAdminRequest;
+import net.kroia.stockmarket.util.StockMarketGuiScreen;
+
+import java.util.List;
+
+/**
+ * SM-465 (frame 4.4, I12): confirmation before an index is retired. The server closes its positions at the last
+ * prices without an order and cancels its orders; the index cannot be restored.
+ */
+public class IndexDeleteDialog extends IndexDialog {
+    private final IndexTrading.Info info;
+    private final Runnable onDeleted;
+    private final ItemView icon;
+    private final Label[] lines = new Label[3];
+    private final Label counts = new Label("");
+    private final Label status = new Label("");
+    private final Button yes, no;
+
+    /**
+     * @param parent    the screen to return to
+     * @param info      the index to retire
+     * @param onDeleted called on the render thread after the server retired the index
+     */
+    public IndexDeleteDialog(StockMarketGuiScreen parent, IndexTrading.Info info, Runnable onDeleted) {
+        super(IndexClient.tr("delete.title", info.def().name), parent, 460, 195);
+        this.info = info;
+        this.onDeleted = onDeleted;
+        icon = new ItemView(IndexIcons.stackFor(info.def()));
+        panel.addChild(icon);
+        for (int i = 0; i < lines.length; i++) {
+            lines[i] = new Label(IndexClient.tr("delete.line" + (i + 1)));
+            panel.addChild(lines[i]);
+        }
+        counts.setTextColor(0xFFE8901C);
+        panel.addChild(counts);
+        IndexClient.onMain(IndexClient.stats(info.def().id), list -> {
+            if (list != null && !list.isEmpty())
+                counts.setText(IndexClient.tr("delete.counts", list.get(0).positions(), list.get(0).orders()));
+        });
+        status.setTextColor(0xFFFF6060);
+        panel.addChild(status);
+        yes = IndexClient.tip(new Button(IndexClient.tr("yes"), this::onYes), "delete.yes.tooltip");
+        yes.setBackgroundColor(0xFFe8711c);
+        yes.setHoverColor(0xFFe04c12);
+        yes.setPressedColor(0xFFe04c12);
+        no = IndexClient.tip(new Button(IndexClient.tr("no"), this::onClose), "delete.no.tooltip");
+        panel.addChild(yes);
+        panel.addChild(no);
+    }
+
+    @Override
+    protected String helpAnchor() { return "retire-index"; }
+
+    @Override
+    protected void layoutContent(int w, int h) {
+        int y = contentTop();
+        icon.setBounds(P, y, ItemView.DEFAULT_WIDTH, ItemView.DEFAULT_WIDTH);
+        for (Label l : lines) { l.setBounds(P + ItemView.DEFAULT_WIDTH + S, y, w - 2 * P - ItemView.DEFAULT_WIDTH - S, EH - 4); y += EH - 4; }
+        counts.setBounds(P, y + S, w - 2 * P, EH);
+        status.setBounds(P, counts.getBottom(), w - 2 * P, EH);
+        int bw = (w - 2 * P - S) / 2;
+        yes.setBounds(P, h - P - EH, bw, EH);
+        no.setBounds(P + bw + S, h - P - EH, bw, EH);
+    }
+
+    private void onYes() {
+        yes.setClickable(false);
+        IndexClient.onMain(IndexClient.admin(new IndexAdminRequest.InputData(IndexAdminRequest.Kind.RETIRE, info.def().id, "", "",
+                List.of(), List.of(), false)), out -> {
+            if (out != null && out.success()) { onClose(); onDeleted.run(); }
+            else {
+                yes.setClickable(true);
+                status.setText(out == null ? IndexClient.tr("no_answer") : IndexClient.problemText(out.problem()) + " " + out.message());
+            }
+        });
+    }
+}

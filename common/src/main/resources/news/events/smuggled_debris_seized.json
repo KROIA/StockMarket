@@ -1,0 +1,46 @@
+{
+  "id": "smuggled_debris_seized",
+  "picture": "smuggled_debris_seized.png",
+  "headline": {
+    "en_us": "Guards seize smuggled ancient debris at the nether gate",
+    "zh_cn": "卫兵在下界之门查获走私远古残骸",
+    "de_de": "Wachen beschlagnahmen geschmuggelte Antike Trümmer am Nethertor"
+  },
+  "text": {
+    "en_us": "Gate guards have caught a smuggling ring carrying ancient debris past the toll house. The whole shipment is locked in the council vault, and the netherite forges are short of their usual supply.",
+    "zh_cn": "城门守卫抓获了一个携带远古残骸绕过收费站的走私团伙。全部货物都被锁进了议会金库，下界合金熔炉缺了往常的供应。",
+    "de_de": "Torwachen haben einen Schmugglerring erwischt, der Antike Trümmer am Zollhaus vorbeischaffen wollte. Die ganze Ladung liegt im Tresor des Rates, und den Netheritschmieden fehlt der übliche Nachschub."
+  },
+  "category": "crime",
+  "weight": 3,
+  "cooldownSeconds": 28800,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:ancient_debris",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:netherite_scrap",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:netherite_ingot",
+      "weightFactor": 0.5
+    }
+  ],
+  "requires": [
+    {
+      "type": "notFiredWithin",
+      "eventId": "netherite_insider_leak",
+      "seconds": 14400
+    }
+  ]
+}

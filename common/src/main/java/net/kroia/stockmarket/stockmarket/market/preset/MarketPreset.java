@@ -164,6 +164,20 @@ public class MarketPreset {
         return itemId + "#" + components.hashCode();
     }
 
+    /**
+     * SM-515: finds the preset of a stack by item and components (count ignored), so enchanted books and potions
+     * match their own preset and not just any preset of the same registry name.
+     *
+     * @param candidates presets to search, typically the ones sharing the stack's registry name
+     * @param stack      the stack to look up
+     * @return the first preset whose stack has the same item and components, or null
+     */
+    public static @Nullable MarketPreset findFor(Iterable<MarketPreset> candidates, ItemStack stack) {
+        for (MarketPreset p : candidates)
+            if (ItemStack.isSameItemSameComponents(p.toItemStack(), stack)) return p;
+        return null;
+    }
+
     // ===== ItemStack conversion =====
 
     /**

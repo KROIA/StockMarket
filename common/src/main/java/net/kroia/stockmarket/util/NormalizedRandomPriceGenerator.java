@@ -12,15 +12,15 @@ import java.util.Random;
  * ({@link MeanRevertingRandomWalk}, Ornstein-Uhlenbeck) with real-time correlation times.
  * <p>
  * Components (correlation time tau, stationary standard deviation sigma in noise units; the plugin multiplies
- * the noise by {@code volatilityScale}, 0.3 by default, so the price share is sigma x 0.3):
+ * the noise by {@code volatilityScale}, 0.1 by default since SM-438 (was 0.3), so the price share is sigma x 0.1):
  * <ul>
- *   <li>tau 5 min, sigma 0.02 (0.6% of the price at 0.3): short-term jitter</li>
- *   <li>tau 1 h, sigma 0.04 (1.2%): intraday moves</li>
- *   <li>tau 8 h, sigma 0.12 (3.6%): swings over a day</li>
- *   <li>tau 60 h, sigma 0.45 (13.5%): multi-day up/down trends</li>
+ *   <li>tau 5 min, sigma 0.02 (0.2% of the price at 0.1): short-term jitter</li>
+ *   <li>tau 1 h, sigma 0.04 (0.4%): intraday moves</li>
+ *   <li>tau 8 h, sigma 0.12 (1.2%): swings over a day</li>
+ *   <li>tau 60 h, sigma 0.45 (4.5%): multi-day up/down trends</li>
  * </ul>
- * Total stationary sigma ~0.47 noise (~14% of the price at 0.3, so swings of roughly +-20-30% that last days);
- * the standard deviation of the hourly change is ~0.11 noise (~3.4% of the price at 0.3).
+ * Total stationary sigma ~0.47 noise (~4.7% of the price at 0.1, so swings of a few percent that last days);
+ * the standard deviation of the hourly change is ~0.11 noise (~1.1% of the price at 0.1; median hourly change ~0.8%).
  * Most of the variance sits in the slow component on purpose: the market trends instead of jittering.
  * <p>
  * The walks are stepped by elapsed real time ({@link #step(long)}), so the curve is the same at any step rate.

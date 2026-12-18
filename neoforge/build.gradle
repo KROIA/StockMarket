@@ -138,7 +138,7 @@ processResources {
     // BankSystem range: at least the BankSystem version we compile against (it bundles the ModUtilities we need),
     // below the next minor version of that MC version
     def bsMin = rootProject.banksystem_version
-    def bsMax = bsMin.substring(0, bsMin.lastIndexOf('-')) + '-2.4.0'
+    def bsMax = bsMin.substring(0, bsMin.lastIndexOf('-')) + '-2.5.0'
     inputs.property 'banksystem_min', bsMin
     inputs.property 'banksystem_max', bsMax
 

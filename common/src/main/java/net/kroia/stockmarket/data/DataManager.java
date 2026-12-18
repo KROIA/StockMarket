@@ -137,6 +137,8 @@ public class DataManager extends DataPersistence {
         success &= savePluginManager();
         success &= savePresets();
         success &= saveNews();
+        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            success &= BACKEND_INSTANCES.INVESTMENT_MANAGER.save(); // SM-433: own file group, also saved on its own timer
 
         if(!success)
         {
@@ -154,6 +156,8 @@ public class DataManager extends DataPersistence {
         success &= loadPluginManager();
         success &= loadPresets();
         success &= loadNews();
+        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            success &= BACKEND_INSTANCES.INVESTMENT_MANAGER.load(); // SM-433
 
         if(!success)
         {
@@ -558,6 +562,8 @@ public class DataManager extends DataPersistence {
         auditCopy(ctx, world, BASE_PATH.resolve(MARKET_MANAGER_FOLDER), true);
         auditCopy(ctx, world, BASE_PATH.resolve(NEWS_FOLDER), true);
         auditCopy(ctx, world, BASE_PATH.resolve(PLUGIN_MANAGER_FOLDER), true);
+        if (Files.isDirectory(world.resolve(BASE_PATH.resolve("Investments")))) // SM-433: only once an account exists
+            auditCopy(ctx, world, BASE_PATH.resolve("Investments"), true);
         auditCopy(ctx, world, BASE_PATH.resolve(SETTINGS_FILE), false);
         auditCopy(ctx, world, BASE_PATH.resolve(VillagerTradeManager.DATA_FILE), false);
         if (Files.isDirectory(base)) {
@@ -597,7 +603,7 @@ public class DataManager extends DataPersistence {
 
     protected void info(String msg)
     {
-        BACKEND_INSTANCES.LOGGER.info("[DataManager] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("[DataManager] " + msg);
     }
     protected void error(String msg)
     {

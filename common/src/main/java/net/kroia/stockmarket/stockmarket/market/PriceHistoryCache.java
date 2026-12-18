@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.stockmarket.market;
 
+import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.util.PriceHistoryData;
 import net.kroia.stockmarket.util.PriceHistoryData.Candle;
@@ -395,9 +396,9 @@ public class PriceHistoryCache
         }
         catch (Throwable ignored)
         {
-            // Fall through to System.err.
+            // Fall through to the mod logger.
         }
-        System.err.println(message);
+        StockMarketMod.LOGGER.warn(message);
     }
 
     /**

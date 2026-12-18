@@ -1,0 +1,47 @@
+{
+  "id": "royal_coronation_feast",
+  "picture": "royal_coronation_feast.png",
+  "headline": {
+    "en_us": "Coronation feast - the city celebrates for three days",
+    "zh_cn": "加冕盛宴——全城欢庆三天",
+    "de_de": "Krönungsfest - die Stadt feiert drei Tage lang"
+  },
+  "text": {
+    "en_us": "A new ruler has been crowned, and the city celebrates with three days of feasting and fireworks. Butchers and confectioners are working around the clock, and the bell makers have never been busier.",
+    "zh_cn": "新的统治者加冕了，全城以三天的盛宴和烟花庆祝。屠户和糕点师昼夜不停地忙碌，制钟匠也从未如此繁忙。",
+    "de_de": "Ein neuer Herrscher wurde gekrönt, und die Stadt feiert mit drei Tagen Festmahl und Feuerwerk. Metzger und Zuckerbäcker arbeiten rund um die Uhr, und die Glockengießer hatten noch nie so viel zu tun."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 2400,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:firework_rocket",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:cake",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:cooked_beef",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:bell",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:gunpowder",
+      "weightFactor": 0.3
+    }
+  ]
+}

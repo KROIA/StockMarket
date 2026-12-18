@@ -1,0 +1,43 @@
+{
+  "id": "glassworks_strike",
+  "picture": "glassworks_strike.png",
+  "headline": {
+    "en_us": "Glassblowers strike - windows on back order",
+    "zh_cn": "玻璃匠罢工——窗户需排队预订",
+    "de_de": "Glasbläser streiken - Fenster nur noch auf Bestellung"
+  },
+  "text": {
+    "en_us": "The glassblowers' guild has let the furnaces go cold in protest against the new kiln tax. Glass and panes are on back order for weeks, and the sand piles at the glassworks are growing with no buyer in sight.",
+    "zh_cn": "玻璃匠公会为抗议新的窑炉税让熔炉熄了火。玻璃和玻璃板需要排队数周，玻璃厂的沙堆越积越高，却不见买家。",
+    "de_de": "Die Glasbläsergilde hat aus Protest gegen die neue Ofensteuer die Öfen erkalten lassen. Glas und Scheiben gibt es nur noch mit wochenlanger Wartezeit, und die Sandhaufen an den Glashütten wachsen, ohne dass ein Käufer in Sicht ist."
+  },
+  "category": "labor",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:glass",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:glass_pane",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:tinted_glass",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:sand",
+      "weightFactor": -0.25
+    }
+  ]
+}

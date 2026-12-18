@@ -4,7 +4,13 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.stockmarket.api.market.IPriceDataProvider;
+import net.kroia.stockmarket.investment.IndexDefinition;
+import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
+import net.kroia.stockmarket.screen.investment.IndexPriceProvider;
+import net.kroia.stockmarket.screen.investment.InvestmentIndices;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.kroia.stockmarket.util.PriceHistoryData;
 import net.minecraft.nbt.CompoundTag;
@@ -19,6 +25,10 @@ import java.util.concurrent.CompletableFuture;
  * Uses a display-specific viewport key so the display's zoom/position
  * is independent from the TradeScreen's viewport for the same market.
  * Manages stream subscription lifecycle.
+ *
+ * SM-500: the primary market may also be an investment index ({@link IndexTrading#key}, a negative id). Its candles
+ * are built on the client from the leg candles ({@link IndexPriceProvider}), like in the investment trade view.
+ * Index mode has no pair.
  *
  * Supports two modes:
  * - Item/Money (single market): only targetMarketID is set
@@ -44,6 +54,13 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
     private @Nullable ClientMarket subscribedTarget = null;
     private @Nullable ClientMarket subscribedSecond = null;
     private @Nullable CompoundTag initialViewport = null;
+    /** SM-500: the leg markets subscribed while an index is shown (released by disconnect()). */
+    private List<ClientMarket> subscribedLegs = List.of();
+    /** SM-500: {@link InvestmentIndices#version()} the index was connected / its icon set with (-1 = never). */
+    private int indexVersion = -1;
+    private int iconVersion = -1;
+    /** SM-500: the icon element of the display (index mode only); this chart keeps its stack in step with the index list. */
+    private @Nullable ItemView iconView = null;
 
     /**
      * @param itemID       the primary market to display
@@ -118,7 +135,7 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
         if (!tag.contains("blockKey")) return;
         disconnect();
         setTarget(
-                tag.contains("targetMarketID") ? new ItemID(NbtCompat.getShort(tag, "targetMarketID")) : null,
+                tag.contains("targetMarketID") ? StockMarketDisplayBlockEntity.idFromShort(NbtCompat.getShort(tag, "targetMarketID")) : null,
                 tag.contains("secondMarketID") ? new ItemID(NbtCompat.getShort(tag, "secondMarketID")) : null,
                 NbtCompat.getLong(tag, "blockKey"));
     }
@@ -140,6 +157,16 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
         return secondMarketID;
     }
 
+    /** SM-500: @return true if the chart shows an index, not an item market */
+    public boolean isIndex() {
+        return targetMarketID != null && IndexTrading.isIndexKey(targetMarketID);
+    }
+
+    /** SM-500: the display's icon element; in index mode it shows the index's layered icon once the list is loaded. */
+    public void setIconView(@Nullable ItemView iconView) {
+        this.iconView = iconView;
+    }
+
     public boolean isConnected() {
         return connected;
     }
@@ -154,16 +181,19 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
         // Lazy (re)connect: covers Gui.deserializeTree, a close() followed by reuse and a detach/re-add.
         // A market that left the client cache (deleted, or hidden on this slave) is released; its
         // stream was force-stopped already, and connect() picks it up again if it comes back.
+        if (isIndex()) InvestmentIndices.refreshIfStale(); // SM-500: notices an edited or deleted index
         if (connected && marketsChanged())
             disconnect();
         if (!connected)
             connect();
         super.renderBackground();
+        if (isIndex()) renderIndexState();
     }
 
     /** @return true if a subscribed market is no longer the one in the client cache */
     private boolean marketsChanged() {
         if (BACKEND_INSTANCES == null) return true;
+        if (isIndex()) return InvestmentIndices.version() != indexVersion; // SM-500: the list changed (edit, delete)
         if (BACKEND_INSTANCES.MARKET_MANAGER.getMarket(targetMarketID) != subscribedTarget) return true;
         return secondMarketID != null && BACKEND_INSTANCES.MARKET_MANAGER.getMarket(secondMarketID) != subscribedSecond;
     }
@@ -214,6 +244,9 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
         // deleted and re-created meanwhile is a different ClientMarket with its own count.
         if (subscribedTarget != null) subscribedTarget.unsubscribeFromMarketPriceUpdate();
         if (subscribedSecond != null) subscribedSecond.unsubscribeFromMarketPriceUpdate();
+        for (ClientMarket m : subscribedLegs) m.unsubscribeFromMarketPriceUpdate(); // SM-500
+        subscribedLegs = List.of();
+        setAllowNegativePrices(false);
         subscribedTarget = null;
         subscribedSecond = null;
         connected = false;
@@ -238,6 +271,7 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
         // The view: the one handed in (setInitialViewport, the block's stored view) or the chart's own saved
         // one (setPriceDataProvider restores it), else the chart fits itself. SM-387: the trade screen's view
         // is not copied; a copied view stopped widening to new prices.
+        if (isIndex()) return tryConnectIndex();
         if (secondMarketID != null) {
             // Cross-rate (Item/Item) mode
             // targetMarketID = "I want" item (numerator in the price ratio)
@@ -280,6 +314,48 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
             }
             return true;
         }
+    }
+
+    /**
+     * SM-500: binds the chart to an index. Needs the index list (requested here, retried every frame until it is
+     * there) and a client market for every leg; otherwise it stays unconnected (empty chart, see renderIndexState).
+     */
+    private boolean tryConnectIndex() {
+        IndexTrading.Info info = InvestmentIndices.infoOf(targetMarketID);
+        if (info == null) return false;
+        List<ClientMarket> legs = new java.util.ArrayList<>();
+        boolean signed = false;
+        for (IndexDefinition.Leg l : info.def().legs()) {
+            ClientMarket m = BACKEND_INSTANCES.MARKET_MANAGER.getMarket(l.item());
+            if (m == null) return false;
+            legs.add(m);
+            signed |= l.quantity() < 0;
+        }
+        for (ClientMarket m : legs) m.subscribeToMarketPriceUpdate(); // paired with disconnect()
+        subscribedLegs = legs;
+        indexVersion = InvestmentIndices.version();
+        setAllowNegativePrices(signed); // an index with a short leg can be negative
+        setPriceDataProvider(new DisplayProviderWrapper(new IndexPriceProvider(info.def(), legs), displayViewportKey));
+        if (initialViewport != null) {
+            deserializeViewport(initialViewport);
+            initialViewport = null;
+        }
+        return true;
+    }
+
+    /**
+     * SM-500: keeps the display icon in step with the index list and says "index removed" when the list is loaded and
+     * the index is not in it any more.
+     */
+    private void renderIndexState() {
+        int v = InvestmentIndices.version();
+        if (iconView != null && v != iconVersion) {
+            iconVersion = v;
+            iconView.setItemStack(InvestmentIndices.stack(targetMarketID));
+        }
+        if (!connected && InvestmentIndices.loaded() && InvestmentIndices.infoOf(targetMarketID) == null)
+            drawText(net.minecraft.network.chat.Component.translatable("gui.stockmarket.display.index_removed").getString(),
+                    getWidth() / 2, getHeight() / 2, 0xFFAAAAAA, Alignment.CENTER);
     }
 
     /**

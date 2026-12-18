@@ -1,0 +1,47 @@
+{
+  "id": "pufferfish_poisoning_scare",
+  "picture": "pufferfish_poisoning_scare.png",
+  "headline": {
+    "en_us": "Pufferfish poisoning at the harbor feast - fish stalls deserted",
+    "zh_cn": "港口宴会河豚中毒——鱼摊门可罗雀",
+    "de_de": "Kugelfischvergiftung beim Hafenfest - die Fischstände sind verwaist"
+  },
+  "text": {
+    "en_us": "A dozen guests fell ill after a badly prepared pufferfish at the harbor feast. Frightened families are avoiding every fish stall in town, and fishmongers are cutting prices to clear their ice boxes before the catch spoils.",
+    "zh_cn": "港口宴会上一道处理不当的河豚让十几位宾客病倒。受惊的家庭避开了镇上所有鱼摊，鱼贩们纷纷降价，想赶在渔获变质前清空冰柜。",
+    "de_de": "Ein Dutzend Gäste ist nach einem schlecht zubereiteten Kugelfisch beim Hafenfest erkrankt. Verängstigte Familien meiden jeden Fischstand der Stadt, und die Fischhändler senken die Preise, um ihre Eiskisten zu leeren, bevor der Fang verdirbt."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:pufferfish",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:cod",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:salmon",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:tropical_fish",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:beef",
+      "weightFactor": -0.15
+    }
+  ]
+}
