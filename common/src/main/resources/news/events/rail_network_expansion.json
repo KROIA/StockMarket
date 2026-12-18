@@ -1,0 +1,89 @@
+{
+  "id": "rail_network_expansion",
+  "picture": "rail_network_expansion.png",
+  "headline": {
+    "en_us": "Council funds a rail line between the three valleys",
+    "zh_cn": "议会出资修建连通三谷的铁路",
+    "de_de": "Rat finanziert eine Schienenstrecke zwischen den drei Tälern"
+  },
+  "text": {
+    "en_us": "The trade council has approved a powered rail line linking the three valley markets. Rail layers are buying up every track, minecart and powered rail they can find, and the gold for the boosters is already being counted.",
+    "zh_cn": "贸易议会批准修建一条连通三座山谷集市的动力铁路。铺轨工正在收购能找到的每一段铁轨、矿车和动力铁轨，用于加速轨的黄金也已开始清点。",
+    "de_de": "Der Handelsrat hat eine Antriebsschienenstrecke zwischen den drei Talmärkten bewilligt. Die Gleisbauer kaufen jede Schiene, jede Lore und jede Antriebsschiene auf, die sie finden, und das Gold für die Beschleuniger wird bereits gezählt."
+  },
+  "category": "technology",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "sequences": [
+    {
+      "name": "construction",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "survey",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.1,
+          "curve": "linear",
+          "noise": 0.03
+        },
+        {
+          "name": "track_laying",
+          "durationSeconds": {
+            "min": 1200,
+            "max": 2400
+          },
+          "targetFactor": 0.35,
+          "curve": "linear",
+          "noise": 0.04
+        },
+        {
+          "name": "opening_day",
+          "durationSeconds": {
+            "min": 300,
+            "max": 600
+          },
+          "curve": "hold",
+          "noise": 0.05
+        },
+        {
+          "name": "settle",
+          "durationSeconds": 1800,
+          "targetFactor": 0.0,
+          "curve": "exponential"
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:rail",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:powered_rail",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:minecart",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:gold_ingot",
+      "weightFactor": 0.2
+    }
+  ],
+  "chains": [
+    {
+      "eventId": "rail_line_opens",
+      "on": "completion",
+      "chance": 0.6,
+      "delaySeconds": {
+        "min": 600,
+        "max": 1800
+      }
+    }
+  ]
+}

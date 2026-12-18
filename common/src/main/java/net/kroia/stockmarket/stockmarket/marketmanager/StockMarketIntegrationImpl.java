@@ -117,4 +117,34 @@ public final class StockMarketIntegrationImpl implements IStockMarketIntegration
         // Closed OR no market → not open.
         return market != null && !market.isUnderMaintenance();
     }
+
+    /** SM-492: last currency a slave got from the master; null until the first answer arrives. */
+    private volatile ItemID slaveCurrency;
+
+    @Override
+    public @NotNull ItemID getTradingCurrency() {
+        ISyncServerMarketManager mgr = sync();
+        if (mgr != null) return mgr.getTradingCurrencyID();
+        // Slave (or not initialized): the master owns the setting. Ask it without blocking the server thread and
+        // return the last answer; until it arrives, fall back to the local setting (slaves keep compile-time defaults).
+        StockMarketModBackend.ServerInstances inst = instancesSupplier.get();
+        if (inst != null && inst.MARKET_MANAGER != null) {
+            inst.MARKET_MANAGER.getAsync().getTradingCurrencyIDAsync().thenAccept(id -> {
+                if (id != null && !id.equals(ItemID.INVALID_ID)) slaveCurrency = id;
+            });
+        }
+        ItemID cached = slaveCurrency;
+        if (cached != null) return cached;
+        if (inst != null && inst.SERVER_SETTINGS != null)
+            return ItemID.getOrRegisterFromItemStackServerSide_direct(inst.SERVER_SETTINGS.MARKET.CURRENCY.get());
+        return ItemID.INVALID_ID;
+    }
+
+    @Override
+    public void closeInvestmentAccount(int accountNr) {
+        var instances = net.kroia.stockmarket.StockMarketModBackend.getServerInstances();
+        var manager = instances == null ? null : instances.INVESTMENT_MANAGER;
+        if (manager != null)
+            manager.closeAccount(accountNr, "bank account closed");
+    }
 }

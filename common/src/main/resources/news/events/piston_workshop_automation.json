@@ -1,0 +1,44 @@
+{
+  "id": "piston_workshop_automation",
+  "picture": "piston_workshop_automation.png",
+  "headline": {
+    "en_us": "Workshops automate - piston orders flood the smithies!",
+    "zh_cn": "作坊自动化——活塞订单涌入铁匠铺！",
+    "de_de": "Werkstätten automatisieren - Kolbenbestellungen überfluten die Schmieden!"
+  },
+  "text": {
+    "en_us": "A wave of self-moving workshop doors, crop harvesters and block presses has every builder ordering pistons by the crate. Smiths report sticky pistons sold out until next week, and slime traders are quietly raising their prices.",
+    "zh_cn": "一波会自己开合的作坊大门、自动收割机和方块压机让每位建造者都在成箱订购活塞。铁匠们说黏性活塞已售罄到下周，史莱姆商人也在悄悄抬价。",
+    "de_de": "Eine Welle selbstöffnender Werkstatttore, Ernteautomaten und Blockpressen lässt jeden Baumeister Kolben kistenweise bestellen. Die Schmiede melden klebrige Kolben bis nächste Woche ausverkauft, und die Schleimhändler heben still und leise ihre Preise an."
+  },
+  "category": "technology",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:piston",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:sticky_piston",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:slime_ball",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:redstone",
+      "weightFactor": 0.3
+    }
+  ]
+}

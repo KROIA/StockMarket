@@ -1,0 +1,35 @@
+{
+  "id": "apple_orchard_frost",
+  "picture": "apple_orchard_frost.png",
+  "headline": {
+    "en_us": "Late frost blackens the apple orchards",
+    "zh_cn": "倒春寒冻黑了苹果园",
+    "de_de": "Später Frost schwärzt die Apfelplantagen"
+  },
+  "text": {
+    "en_us": "A cold snap in the middle of the blossom season has killed most of the apple flowers in the valley orchards. There will be few apples this year, and the goldsmiths who craft golden apples are already raising their prices.",
+    "zh_cn": "花期正盛时的一场寒潮冻死了山谷果园里大部分苹果花。今年的苹果会很少，制作金苹果的金匠已经开始涨价。",
+    "de_de": "Ein Kälteeinbruch mitten in der Blüte hat die meisten Apfelblüten in den Talplantagen vernichtet. Es wird dieses Jahr wenige Äpfel geben, und die Goldschmiede, die goldene Äpfel fertigen, heben bereits ihre Preise an."
+  },
+  "category": "disaster",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.4,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:apple",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:golden_apple",
+      "weightFactor": 0.5
+    }
+  ]
+}

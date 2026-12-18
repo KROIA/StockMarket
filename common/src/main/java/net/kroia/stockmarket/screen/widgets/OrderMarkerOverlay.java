@@ -60,6 +60,12 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
     /** Called when the user drags an order to a new price: (order, newRealPrice). */
     private @Nullable BiConsumer<Order, Double> onMoveOrder;
 
+    /** SM-502: true while the chart shows an index, whose price may be negative: a dragged price is not clamped at 0. */
+    private boolean signed;
+
+    /** @param signed true to let dragged prices go below 0 (index with a short leg) */
+    public void setSigned(boolean signed) { this.signed = signed; }
+
     /** Called when the user clicks the cancel button on an order. */
     private @Nullable Consumer<Order> onCancelOrder;
 
@@ -252,7 +258,7 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
             // If dragging, draw a price label showing the new target price (left of drag handle)
             if (isDragging) {
                 double newPrice = chart.fromCanvasSpaceY(dragMouseY);
-                if (newPrice < 0) newPrice = 0;
+                if (newPrice < 0 && !signed) newPrice = 0;
                 String priceLabel = String.format(Locale.ROOT, "%.2f", newPrice);
                 int priceLabelWidth = chart.getTextWidth(priceLabel);
                 int priceLabelX = handleX - priceLabelWidth - 6;
@@ -422,7 +428,7 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
     public boolean mouseReleased(CandlestickChart chart, int mouseX, int mouseY, int button) {
         if (draggingOrder != null) {
             double newPrice = chart.fromCanvasSpaceY(mouseY);
-            if (newPrice < 0) newPrice = 0;
+            if (newPrice < 0 && !signed) newPrice = 0;
 
             double originalPrice = MarketManager.convertToRealAmountStatic(draggingOrder.getStartPrice());
 

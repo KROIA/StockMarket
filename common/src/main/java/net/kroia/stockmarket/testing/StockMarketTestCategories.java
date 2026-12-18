@@ -134,6 +134,43 @@ public class StockMarketTestCategories {
     public static final TestCategory MATCHING_ENGINE = new TestCategory(
             "stockmarket", "sm_matching_engine", "Matching engine tests", MASTER_ONLY, true);
 
+    /** SM-433: investment accounts on fixture markets (transfers, market orders, liquidation, closeInvestmentAccount). */
+    public static final TestCategory INVESTMENT = new TestCategory(
+            "stockmarket", "sm_investment", "Investment account tests", MASTER_ONLY, true);
+
+    /** SM-440/SM-441: the investment trade view and portfolio on the game client (sp only: needs the integrated server to fund the account). */
+    public static final TestCategory INVESTMENT_GUI = new TestCategory("stockmarket", "sm_investment_gui",
+            "SM-440: the investment trade view opens on a fixture market with its key widgets; an isolated order without isolated balance highlights Add; a cross short market order placed through the panel reaches the server and fixes margin mode and leverage; SM-441: the portfolio opens with its key widgets, its History/Events tabs and the trade view's Fills tab fill from the server after a closed trade, a header click sorts the pending orders, the statistics match the server's",
+            BOTH, true);
+
+    /** SM-433: pure margin math of the investment accounts; offline-capable. */
+    public static final TestCategory INVESTMENT_MATH = new TestCategory(
+            "stockmarket", "sm_investment_math", "Investment margin math tests", BOTH, false);
+
+    /** SM-462: pure index walk and index definition rules; offline-capable. */
+    public static final TestCategory INDEX_WALK = new TestCategory(
+            "stockmarket", "sm_index_walk", "Index walk and definition tests", BOTH, false);
+
+    /** SM-462: indices on fixture markets: definitions, market orders, safety rule, positions, liquidation, retire, merge. */
+    public static final TestCategory INDEX = new TestCategory(
+            "stockmarket", "sm_index", "Index core tests", MASTER_ONLY, true);
+
+    /** SM-462: the index requests as a slave (and a trusted slave) sees them. */
+    public static final TestCategory INDEX_SLAVE = new TestCategory(
+            "stockmarket", "sm_index_slave", "Index requests on a slave", SLAVE_ONLY, true);
+
+    /** SM-437: cascade depth from the open interest on fixture markets (plugin values, layer shape, book measure). */
+    public static final TestCategory CASCADE_DEPTH = new TestCategory(
+            "stockmarket", "sm_cascade_depth", "Cascade depth from open interest tests", MASTER_ONLY, true);
+
+    /** SM-460: pure pair depth walk; offline-capable. */
+    public static final TestCategory DEPTH_WALK = new TestCategory(
+            "stockmarket", "sm_depth_walk", "Pair depth walk tests", BOTH, false);
+
+    /** SM-437: pure shape math of the cascade depth; offline-capable. */
+    public static final TestCategory CASCADE_DEPTH_MATH = new TestCategory(
+            "stockmarket", "sm_cascade_depth_math", "Cascade depth shape math tests", BOTH, false);
+
     public static final TestCategory ORDERBOOK_TEST = new TestCategory(
             "stockmarket", "sm_orderbook", "Orderbook tests", MASTER_ONLY, true);
 

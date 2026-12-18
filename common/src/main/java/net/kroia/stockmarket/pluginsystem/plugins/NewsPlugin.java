@@ -656,7 +656,7 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
      * so publishes are observable before T-072/T-073 install the real publisher.
      */
     private NewsPublisher publisher = record -> StockMarketMod.LOGGER.info(
-            "[NewsPlugin] Published news '{}' (uid {}, day {}) affecting {} market(s)",
+            "Published news '{}' (uid {}, day {}) affecting {} market(s)",
             record.getEventId(), record.getNewsUid(), record.getGameDay(),
             record.getAffectedMarkets().size());
 

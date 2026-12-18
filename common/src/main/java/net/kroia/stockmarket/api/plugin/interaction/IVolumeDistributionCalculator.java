@@ -33,4 +33,15 @@ public interface IVolumeDistributionCalculator {
         return getVolume(marketPrice, volumePickPrice);
     }
 
+    /**
+     * SM-437: a counter the calculator bumps whenever its static profile changed in a way the price model must see
+     * at once (e.g. the cascade depth grew with the open interest). The NetFlowPlugin re-measures the book when the
+     * sum over all calculators ({@link IPluginOrderBook#getDefaultVolumeRevision()}) changes.
+     *
+     * @return the revision (default: 0, never changes)
+     */
+    default long getRevision() {
+        return 0;
+    }
+
 }

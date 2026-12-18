@@ -123,12 +123,12 @@ public final class DefaultNewsPictures {
             }
             if (written > 0) {
                 StockMarketMod.LOGGER.info(
-                        "[NewsPictureLibrary] Self-healed {} missing default news picture(s) in {}",
+                        "Self-healed {} missing default news picture(s) in {}",
                         written, picturesDir);
             }
         } catch (Exception e) {
             StockMarketMod.LOGGER.error(
-                    "[NewsPictureLibrary] Failed to write missing default news pictures", e);
+                    "Failed to write missing default news pictures", e);
         }
         return written;
     }
@@ -174,13 +174,13 @@ public final class DefaultNewsPictures {
                 upgraded++;
             } catch (Exception e) {
                 StockMarketMod.LOGGER.warn(
-                        "[NewsPictureLibrary] Could not upgrade default news picture {} - file left unchanged",
+                        "Could not upgrade default news picture {} - file left unchanged",
                         target, e);
             }
         }
         if (upgraded > 0) {
             StockMarketMod.LOGGER.info(
-                    "[NewsPictureLibrary] Upgraded {} unchanged default news picture(s) in {}",
+                    "Upgraded {} unchanged default news picture(s) in {}",
                     upgraded, picturesDir);
         }
         return upgraded;
@@ -206,7 +206,7 @@ public final class DefaultNewsPictures {
             return result;
         } catch (Exception e) {
             StockMarketMod.LOGGER.error(
-                    "[NewsPictureLibrary] Unparsable {} - unchanged default pictures are not upgraded",
+                    "Unparsable {} - unchanged default pictures are not upgraded",
                     LEGACY_HASHES_RESOURCE, e);
             return Map.of();
         }
@@ -254,12 +254,12 @@ public final class DefaultNewsPictures {
                 written++;
             }
             StockMarketMod.LOGGER.info(
-                    "[NewsPictureLibrary] Generated {} default news picture(s) in {}",
+                    "Generated {} default news picture(s) in {}",
                     written, picturesDir);
             return written > 0;
         } catch (Exception e) {
             StockMarketMod.LOGGER.error(
-                    "[NewsPictureLibrary] Failed to write default news pictures", e);
+                    "Failed to write default news pictures", e);
             return false;
         }
     }
@@ -289,13 +289,13 @@ public final class DefaultNewsPictures {
         if (baked != null) {
             if (isValidPicture(baked)) return baked;
             StockMarketMod.LOGGER.warn(
-                    "[NewsPictureLibrary] Baked default picture '{}' fails validation — using procedural placeholder",
+                    "Baked default picture '{}' fails validation — using procedural placeholder",
                     eventId + ".png");
         }
         byte[] generated = generatePlaceholder(eventId);
         if (isValidPicture(generated)) return generated;
         StockMarketMod.LOGGER.error(
-                "[NewsPictureLibrary] Generated placeholder for '{}' fails its own validation — skipped (bug)",
+                "Generated placeholder for '{}' fails its own validation — skipped (bug)",
                 eventId);
         return null;
     }
@@ -307,7 +307,7 @@ public final class DefaultNewsPictures {
             return in == null ? null : in.readAllBytes();
         } catch (IOException e) {
             StockMarketMod.LOGGER.warn(
-                    "[NewsPictureLibrary] Failed to read baked default picture for '{}'", eventId, e);
+                    "Failed to read baked default picture for '{}'", eventId, e);
             return null;
         }
     }

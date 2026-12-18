@@ -1,0 +1,43 @@
+{
+  "id": "grand_bazaar",
+  "picture": "grand_bazaar.png",
+  "headline": {
+    "en_us": "Grand bazaar opens - traders from every biome",
+    "zh_cn": "大集市开幕——各地商人云集",
+    "de_de": "Großer Basar eröffnet - Händler aus allen Biomen"
+  },
+  "text": {
+    "en_us": "Merchants from the desert, the jungle and the frozen north have set up their stalls for the yearly grand bazaar. Emeralds change hands by the bag, and exotic goods from far away are cheaper than they have been all year.",
+    "zh_cn": "来自沙漠、丛林和冰封北地的商人为一年一度的大集市支起了摊位。绿宝石成袋地易手，远方的异域货物比全年任何时候都便宜。",
+    "de_de": "Händler aus der Wüste, dem Dschungel und dem eisigen Norden haben ihre Stände für den jährlichen großen Basar aufgebaut. Smaragde wechseln beutelweise den Besitzer, und exotische Waren aus der Ferne sind so billig wie das ganze Jahr nicht."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.25,
+    "durationSeconds": 2400,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:emerald",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:cocoa_beans",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "minecraft:bamboo",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "minecraft:blue_ice",
+      "weightFactor": -0.3
+    }
+  ]
+}

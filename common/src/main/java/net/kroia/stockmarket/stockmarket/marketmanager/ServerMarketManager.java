@@ -176,6 +176,11 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket m = markets.get(marketID);
         if (m == null)
         {
+            // SM-508: the trading currency is the money of every market, it has no market of its own
+            if (marketID.equals(getTradingCurrencyID())) {
+                warn("Cannot create market for the trading currency: " + marketID);
+                return null;
+            }
             // Reject blacklisted items
             IServerBankManager bankManager = BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().getSync();
             if (bankManager != null && bankManager.isItemIDBlacklisted(marketID)) {
@@ -242,6 +247,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         if (markets.containsKey(marketID)) {
             return null;
         }
+        if (marketID.equals(getTradingCurrencyID())) { // SM-508, see createMarket(ItemID)
+            warn("Cannot create market for the trading currency: " + marketID);
+            return null;
+        }
 
         // Reject blacklisted items — same guard as createMarket(ItemID).
         IServerBankManager bankManager = BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().getSync();
@@ -295,6 +304,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         // maintenance (e.g. loaded that way), otherwise clear() below would drop locked orders.
         market.setMaintenance(true);
 
+        // SM-433: investment positions are closed at the last price (no order) while the market still exists.
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(marketID, "market deleted");
+
         // Clear remaining orders (bot orders that survived close)
         market.getOrderbook().clear();
 
@@ -308,6 +321,9 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
 
         // Remove from map
         markets.remove(marketID);
+        // SM-450: the market's series start fresh if the item gets a market again
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.series().remove(marketID);
 
         // Propagate the deletion to every connected client. deleteMarket only ever
         // executes here on the master (slaves and clients reach it through the ARRS
@@ -1326,8 +1342,34 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             }
         }
         if (count > 0)
-            info("Bank account " + bankAccountNr + " frozen: cancelled " + count + " open order(s)");
+            BACKEND_INSTANCES.LOGGER.info("Bank account " + bankAccountNr + " frozen: cancelled " + count + " open order(s)");
         return count;
+    }
+
+    /** Translation key of the maintenance reason of a market whose item is the trading currency (SM-508). */
+    public static final String CURRENCY_MARKET_REASON = "gui.stockmarket.maintenance.currency_market";
+
+    /**
+     * SM-508: a market of the item that now is the trading currency would trade the currency for itself
+     * (diamonds for diamonds). Run once at master startup, after markets and investments are loaded (the new
+     * currency only takes effect with the restart): puts that market into maintenance, which cancels and
+     * refunds its player orders, and closes the investment positions on it at the last price. The market stays
+     * in the list (its history survives a switch back); {@link ServerMarket#setMaintenance} refuses to reopen it.
+     *
+     * @return true if a market was disabled by this call
+     */
+    public boolean disableCurrencyMarket()
+    {
+        ItemID currency = getTradingCurrencyID();
+        ServerMarket market = markets.get(currency);
+        if (market == null) return false;
+        boolean already = market.isUnderMaintenance() && CURRENCY_MARKET_REASON.equals(market.getMaintenanceReason());
+        if (already) return false;
+        warn("The market of " + currency + " is the trading currency: put into maintenance, orders cancelled, positions closed");
+        market.setMaintenance(true, CURRENCY_MARKET_REASON); // cancels + refunds player and inter-market orders
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(currency, "now the trading currency");
+        return true;
     }
 
     /**
@@ -1356,7 +1398,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             count++;
         }
         if (count > 0)
-            info("Trading currency changed: cancelled " + count + " open order(s)");
+            BACKEND_INSTANCES.LOGGER.info("Trading currency changed: cancelled " + count + " open order(s)");
         return count;
     }
 
@@ -1551,7 +1593,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[ServerMarketManager]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[ServerMarketManager]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[ServerMarketManager]: "+message);

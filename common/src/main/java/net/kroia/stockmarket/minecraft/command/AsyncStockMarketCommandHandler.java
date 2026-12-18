@@ -253,7 +253,7 @@ public class AsyncStockMarketCommandHandler implements IAsyncStockMarketCommandH
 
     // === Logging ===
     private static void info(String msg) {
-        SM_BACKEND.LOGGER.info("[AsyncStockMarketCommandHandler] " + msg);
+        SM_BACKEND.LOGGER.debug("[AsyncStockMarketCommandHandler] " + msg);
     }
 
     private static void error(String msg) {

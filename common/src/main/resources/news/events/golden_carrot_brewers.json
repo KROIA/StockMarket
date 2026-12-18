@@ -1,0 +1,44 @@
+{
+  "id": "golden_carrot_brewers",
+  "picture": "golden_carrot_brewers.png",
+  "headline": {
+    "en_us": "Night-vision potions in demand - golden carrots soar",
+    "zh_cn": "夜视药水需求旺盛——金胡萝卜飙升",
+    "de_de": "Nachtsicht-Tränke gefragt - goldene Karotten steigen"
+  },
+  "text": {
+    "en_us": "Cave explorers swear by night-vision potions, and the brewers need golden carrots by the stack. Gold nuggets are being melted down from old tools to keep up.",
+    "zh_cn": "洞穴探险者对夜视药水赞不绝口，酿药师需要成组的金胡萝卜。人们甚至把旧工具熔掉来提炼金粒，才勉强跟上需求。",
+    "de_de": "Höhlenforscher schwören auf Nachtsicht-Tränke, und die Brauer brauchen goldene Karotten stapelweise. Um nachzukommen, werden sogar alte Werkzeuge zu Goldnuggets eingeschmolzen."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.28,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:golden_carrot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:gold_nugget",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:carrot",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:brewing_stand",
+      "weightFactor": 0.2
+    }
+  ]
+}

@@ -27,5 +27,6 @@ public final class FabricComputerCraft {
                 IPeripheral.class, net.minecraft.core.Direction.class).registerForBlockEntity(
                 (be, direction) -> new net.kroia.stockmarket.integration.computercraft.cc.MarketDisplayPeripheral(be),
                 (BlockEntityType<net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity>) (BlockEntityType<?>) StockMarketEntities.STOCKMARKET_DISPLAY_BLOCK_ENTITY.get());
+        net.kroia.stockmarket.StockMarketMod.LOGGER.info("[ComputerCraft] integration active: Market Interface and Market Display peripherals registered");
     }
 }
