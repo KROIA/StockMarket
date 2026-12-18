@@ -487,7 +487,7 @@ public abstract class ServerPlugin<TSettings, TRuntimeData> implements ServerSav
     protected final void info(String msg)
     {
         if(genericPluginData.isLoggerEnabled())
-            BACKEND_INSTANCES.LOGGER.info(getLogPrefix() + msg);
+            BACKEND_INSTANCES.LOGGER.debug(getLogPrefix() + msg);
     }
     protected final void error(String msg)
     {

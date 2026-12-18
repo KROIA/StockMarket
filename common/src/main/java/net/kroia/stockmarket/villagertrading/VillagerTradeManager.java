@@ -137,7 +137,7 @@ public class VillagerTradeManager {
         if (enabled && currency.isEmpty()) {
             if (!warnedCurrencyUnresolvable) {
                 warnedCurrencyUnresolvable = true;
-                backend.LOGGER.warn("[VillagerTradeManager] VillagerTrading is ENABLED but the configured"
+                backend.LOGGER.warn("VillagerTrading is ENABLED but the configured"
                         + " market CURRENCY item is empty/unresolvable — villager trade repricing stays disabled.");
             }
             enabled = false; // force-disabled; broadcast still carries enabled=false
@@ -266,7 +266,7 @@ public class VillagerTradeManager {
      */
     public void load(MinecraftServer server) {
         Path file = dataFile(server);
-        StockMarketMod.LOGGER.info("[VillagerTradeManager] Villager trade data file: {}", file.toAbsolutePath().normalize());
+        StockMarketMod.LOGGER.info("Villager trade data file: {}", file.toAbsolutePath().normalize());
         CompoundTag tag = Files.exists(file) ? persistence.readDataCompound(file) : null;
         savedData = tag != null ? VillagerTradeData.load(tag, server.registryAccess()) : new VillagerTradeData();
         savedDataPruned = false;
@@ -315,7 +315,7 @@ public class VillagerTradeManager {
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             return true;
         } catch (IOException e) {
-            StockMarketMod.LOGGER.error("[VillagerTradeManager] Failed to save villager trade data to {}", target, e);
+            StockMarketMod.LOGGER.error("Failed to save villager trade data to {}", target, e);
             return false;
         }
     }
@@ -358,7 +358,7 @@ public class VillagerTradeManager {
             }
             CompoundTag root = persistence.readDataCompound(source);
             if (root == null) {
-                StockMarketMod.LOGGER.error("[VillagerTradeManager] Could not read the old villager trade data {}; the file is kept", source);
+                StockMarketMod.LOGGER.error("Could not read the old villager trade data {}; the file is kept", source);
                 return;
             }
             if (!writeAtomic(persistence, target, NbtCompat.getCompound(root, "data"))) {
@@ -367,9 +367,9 @@ public class VillagerTradeManager {
             try {
                 Files.delete(source);
             } catch (IOException e) {
-                StockMarketMod.LOGGER.error("[VillagerTradeManager] Migrated villager trade data, but could not delete the old file {}", source, e);
+                StockMarketMod.LOGGER.error("Migrated villager trade data, but could not delete the old file {}", source, e);
             }
-            StockMarketMod.LOGGER.info("[VillagerTradeManager] Migrated villager trade data from {} to {}", source, target);
+            StockMarketMod.LOGGER.info("Migrated villager trade data from {} to {}", source, target);
             return;
         }
     }

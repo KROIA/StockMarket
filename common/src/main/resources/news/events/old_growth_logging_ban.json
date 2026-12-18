@@ -1,0 +1,52 @@
+{
+  "id": "old_growth_logging_ban",
+  "picture": "old_growth_logging_ban.png",
+  "headline": {
+    "en_us": "Old forests protected - logging permits slashed",
+    "zh_cn": "古老森林受保护——伐木许可大幅削减",
+    "de_de": "Alte Wälder geschützt - Holzfällerlizenzen drastisch gekürzt"
+  },
+  "text": {
+    "en_us": "To save the last old forests, the council has cut logging permits in half and pays a bounty for every sapling planted. Timber will be scarcer for years, and state nurseries flood the market with cheap saplings.",
+    "zh_cn": "为了拯救最后的古老森林，议会将伐木许可削减了一半，并为每种下一棵树苗发放奖励。木材将在多年内更加稀缺，国营苗圃正把廉价树苗涌入市场。",
+    "de_de": "Um die letzten alten Wälder zu retten, hat der Rat die Holzfällerlizenzen halbiert und zahlt eine Prämie für jeden gepflanzten Setzling. Holz wird auf Jahre knapper, und die staatlichen Baumschulen überschwemmen den Markt mit billigen Setzlingen."
+  },
+  "category": "politics",
+  "weight": 3,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.2,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "none"
+  },
+  "markets": [
+    {
+      "item": "#minecraft:logs",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "#minecraft:planks",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:oak_sapling",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "minecraft:spruce_sapling",
+      "weightFactor": -0.3
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyNotEquals",
+      "key": "forest_law",
+      "value": "protected"
+    }
+  ],
+  "records": {
+    "forest_law": "protected"
+  }
+}

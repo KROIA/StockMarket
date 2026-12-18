@@ -72,6 +72,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -106,6 +107,9 @@ public class StockMarketModBackend implements StockMarketAPI {
 
         /** Villager trade repricing (master: computes/broadcasts the price table; slave: receives it). */
         public VillagerTradeManager VILLAGER_TRADE_MANAGER;
+
+        /** SM-433: leveraged investment accounts; master only (null on a slave). */
+        public net.kroia.stockmarket.investment.InvestmentManager INVESTMENT_MANAGER;
 
         public StockMarketNetworking NETWORKING;
         public StockMarketLogger LOGGER;
@@ -203,6 +207,7 @@ public class StockMarketModBackend implements StockMarketAPI {
                 net.kroia.stockmarket.screen.widgets.DisplayCandlestickChart::new);
 
         EventRegistration.init();
+        net.kroia.stockmarket.investment.RemovedItemReport.register(); // SM-464: text for BankSystem's missing-item refusal
         // SM-325: once per JVM (constructor), so it also works on NeoForge where onServerSetup runs without a server.
         LifecycleEvent.SERVER_BEFORE_START.register(StockMarketModBackend::onServerBeforeStart);
         // AdminFlagSync.init() (LuckPerms listener) runs at server start, see onBankSystemSetupComplete (T-217).
@@ -423,6 +428,7 @@ public class StockMarketModBackend implements StockMarketAPI {
             SERVER_INSTANCES.PLUGIN_MANAGER = PluginManager.createMaster();
             SERVER_INSTANCES.COMMAND_HANDLER = StockMarketCommandHandler.createMaster();
             SERVER_INSTANCES.DATA_MANAGER = new DataManager();
+            SERVER_INSTANCES.INVESTMENT_MANAGER = new net.kroia.stockmarket.investment.InvestmentManager(SERVER_INSTANCES); // loaded by DataManager.load
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER = new VillagerTradeManager(SERVER_INSTANCES);
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER.load(UtilitiesPlatform.getServer());
 
@@ -440,6 +446,8 @@ public class StockMarketModBackend implements StockMarketAPI {
             BankSystemMod.getAPI().getEvents().getItemIDsRemovedEvent().addListener(ITEM_IDS_REMOVED_LISTENER);
 
             loadDataFromFiles(UtilitiesPlatform.getServer());
+            if (SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager() != null)
+                SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager().disableCurrencyMarket(); // SM-508
             resumeHistoryCleanup(); // SM-415: markets are loaded, before ITEM_IDS_REMOVED can queue a new cleanup
             preRegisterPresetItemStacks();
             // T-217: the LuckPerms listener only while Integrations.SYNC_ADMIN_FLAG_WITH_PERMISSION is on (restart-required).
@@ -761,13 +769,32 @@ public class StockMarketModBackend implements StockMarketAPI {
         int marketsDeleted = 0;
         int ordersCancelled = 0;
         List<Short> removedShorts = new ArrayList<>();
+        // SM-505: positions on a removed item close at its saved last price (the report's promise), not at the entry price
+        var investments = SERVER_INSTANCES.INVESTMENT_MANAGER;
+        MinecraftServer worldServer = UtilitiesPlatform.getServer();
+        if (investments != null && worldServer != null) {
+            Map<Short, Long> saved = net.kroia.stockmarket.investment.RemovedItemReport.savedPrices(
+                    worldServer.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+            Map<ItemID, Long> byId = new HashMap<>();
+            for (ItemID id : removed) {
+                Long price = saved.get(id.getShort());
+                if (price != null) byId.put(id, price);
+            }
+            investments.setRemovedPrices(byId);
+        }
+        try {
         for (ItemID id : removed) {
             var market = smm.getServerMarket(id);
             if (market != null) {
                 ordersCancelled += market.cancelAllPlayerOrdersAndBuffers(); // SM-269: book + buffers, real count
-                if (smm.deleteMarket(id)) marketsDeleted++;
+                if (smm.deleteMarket(id)) marketsDeleted++; // closes its investment positions at the last price
             }
+            else if (SERVER_INSTANCES.INVESTMENT_MANAGER != null) // SM-436: positions without a market
+                SERVER_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(id, "item removed");
             removedShorts.add(id.getShort());
+        }
+        } finally {
+            if (investments != null) investments.setRemovedPrices(Map.of());
         }
 
         // SM-414: one db-worker job deletes all their history in one transaction and reports a row-weighted progress
@@ -788,7 +815,7 @@ public class StockMarketModBackend implements StockMarketAPI {
         if (server != null)
             saveDataToFiles(server);
 
-        SERVER_INSTANCES.LOGGER.info("[StockMarketModBackend] Removed items of missing mods: " + removed.size()
+        SERVER_INSTANCES.LOGGER.info("Removed items of missing mods: " + removed.size()
                 + " ItemID(s), " + marketsDeleted + " market(s) deleted, " + ordersCancelled
                 + " player order(s) cancelled (locked money refunded, items not refunded), price and order history dropped");
         return deletes;
@@ -818,6 +845,9 @@ public class StockMarketModBackend implements StockMarketAPI {
         if (SERVER_INSTANCES == null || SERVER_INSTANCES.MARKET_MANAGER == null) return;
         var serverMarketManager = SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager();
         if (serverMarketManager == null) return; // slave; guard is redundant here but cheap
+        // SM-436: investment positions follow the merge before the alias markets are deleted
+        if (SERVER_INSTANCES.INVESTMENT_MANAGER != null)
+            SERVER_INSTANCES.INVESTMENT_MANAGER.onItemIDsMerged(aliasToCanonical);
         serverMarketManager.consolidateMergedMarkets(aliasToCanonical);
 
         // Refresh the currency id used by BankSystem's Total-Wealth balance-history
@@ -1235,6 +1265,9 @@ public class StockMarketModBackend implements StockMarketAPI {
 
         SERVER_INSTANCES.PLUGIN_MANAGER.getSync().update();
         SERVER_INSTANCES.MARKET_MANAGER.getSync().update();
+        // SM-433: investment engine step, after the markets updated (fills booked, prices settled).
+        if (SERVER_INSTANCES.INVESTMENT_MANAGER != null)
+            SERVER_INSTANCES.INVESTMENT_MANAGER.tick();
 
         // Villager trade repricing: refresh + broadcast the price table when
         // the configured interval elapsed (master-only tick).
@@ -1289,7 +1322,7 @@ public class StockMarketModBackend implements StockMarketAPI {
                 }
             }
         }
-        SERVER_INSTANCES.LOGGER.info("[StockMarketModBackend] Pre-registered " + count + " preset ItemStacks in ItemIDManager");
+        SERVER_INSTANCES.LOGGER.debug("[StockMarketModBackend] Pre-registered " + count + " preset ItemStacks in ItemIDManager");
     }
 
     public static void saveDataToFiles(MinecraftServer server)
