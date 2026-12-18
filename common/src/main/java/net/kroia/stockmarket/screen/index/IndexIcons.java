@@ -9,10 +9,8 @@ import net.kroia.stockmarket.minecraft.item.StockMarketItems;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 import org.jetbrains.annotations.Nullable;
 
@@ -84,9 +82,8 @@ public final class IndexIcons {
 
     private static ItemStack build(String icon) {
         if (icon.startsWith(ITEM_PREFIX)) {
-            ResourceLocation id = ResourceLocation.tryParse(icon.substring(ITEM_PREFIX.length()));
-            Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
-            if (item != Items.AIR) return new ItemStack(item);
+            ItemStack named = IndexClient.stackOf(icon.substring(ITEM_PREFIX.length()));
+            if (!named.isEmpty()) return named;
         }
         ItemStack stack = new ItemStack(StockMarketItems.INDEX_ITEM.get());
         if (icon.startsWith("[")) {
