@@ -1,0 +1,36 @@
+{
+  "id": "totem_insurance_boom",
+  "picture": "totem_insurance_boom.png",
+  "headline": {
+    "en_us": "Adventurers' insurance guild buys up totems",
+    "zh_cn": "冒险者保险公会收购图腾",
+    "de_de": "Versicherungsgilde der Abenteurer kauft Totems auf"
+  },
+  "text": {
+    "en_us": "A new insurance guild promises to pay out when an adventurer falls - and stocks totems of undying to keep its losses down. The guild is buying every totem on the market, emeralds in hand.",
+    "zh_cn": "一家新的保险公会承诺在冒险者倒下时赔付，并囤积不死图腾以减少损失。公会手握绿宝石，收购市场上的每一个图腾。",
+    "de_de": "Eine neue Versicherungsgilde verspricht Auszahlungen, wenn ein Abenteurer fällt - und hortet Totems der Unsterblichkeit, um ihre Verluste klein zu halten. Mit Smaragden in der Hand kauft die Gilde jedes Totem auf dem Markt."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:totem_of_undying",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:emerald",
+      "weightFactor": 0.15
+    }
+  ]
+}

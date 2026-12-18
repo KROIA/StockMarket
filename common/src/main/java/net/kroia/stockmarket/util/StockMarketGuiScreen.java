@@ -169,7 +169,7 @@ public abstract class StockMarketGuiScreen extends GuiScreen {
 
     protected void info(String msg)
     {
-        BACKEND_INSTANCES.LOGGER.info("[StockMarketGuiScreen] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("[StockMarketGuiScreen] " + msg);
     }
     protected void error(String msg)
     {

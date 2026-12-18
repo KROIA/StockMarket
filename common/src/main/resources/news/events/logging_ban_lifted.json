@@ -1,0 +1,63 @@
+{
+  "id": "logging_ban_lifted",
+  "picture": "logging_ban_lifted.png",
+  "headline": {
+    "en_us": "Replanted forests mature - logging permits restored",
+    "zh_cn": "补种的森林成材——伐木许可恢复",
+    "de_de": "Aufgeforstete Wälder sind herangewachsen - Holzfällerlizenzen wiederhergestellt"
+  },
+  "text": {
+    "en_us": "The forests planted under the protection law have grown tall, and the council has restored the old logging permits. Lumberjacks are back at work, and timber prices are expected to ease.",
+    "zh_cn": "在保护法下种植的森林已经长高，议会恢复了原有的伐木许可。伐木工重返工作，木材价格预计将回落。",
+    "de_de": "Die unter dem Schutzgesetz gepflanzten Wälder sind herangewachsen, und der Rat hat die alten Holzfällerlizenzen wiederhergestellt. Die Holzfäller sind zurück bei der Arbeit, und die Holzpreise dürften nachgeben."
+  },
+  "category": "politics",
+  "weight": 10,
+  "undoes": "old_growth_logging_ban",
+  "undoDelaySeconds": {
+    "min": 259200,
+    "max": 1814400
+  },
+  "undoRepeatDelaySeconds": {
+    "min": 86400,
+    "max": 259200
+  },
+  "sequences": [
+    {
+      "name": "reversal",
+      "steps": [
+        {
+          "name": "reversal",
+          "durationSeconds": {
+            "min": 28800,
+            "max": 86400
+          },
+          "targetFactor": -0.2,
+          "curve": "linear",
+          "permanent": true
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "#minecraft:logs",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "#minecraft:planks",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:oak_sapling",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "minecraft:spruce_sapling",
+      "weightFactor": -0.3
+    }
+  ],
+  "records": {
+    "forest_law": "open"
+  }
+}

@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.util;
 
 import net.kroia.banksystem.BankSystemMod;
+import net.kroia.banksystem.api.BankSystemAPI;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.modutilities.ServerPlayerUtilities;
@@ -16,6 +17,31 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class MultiServerUtils {
+
+    /**
+     * SM-509: whether BankSystem still has its server bank manager. BankSystem nulls it at server stop, before
+     * late client requests, streams and ticks are finished; dereferencing it then threw an NPE.
+     * Handlers that run on request/stream/tick paths must answer with their default result when this is false.
+     *
+     * @param api the BankSystem API of the calling backend (may be null)
+     * @return true if a server bank manager exists
+     */
+    public static boolean isBankManagerAvailable(@Nullable BankSystemAPI api)
+    {
+        return api != null && api.getServerBankManager() != null;
+    }
+
+    /**
+     * SM-509: null-safe {@code getServerBankManager().isSlave()}; false when there is no bank manager
+     * (server stopping), so nothing is routed anywhere.
+     *
+     * @param api the BankSystem API of the calling backend (may be null)
+     * @return true only if the bank manager exists and is a slave
+     */
+    public static boolean isSlave(@Nullable BankSystemAPI api)
+    {
+        return isBankManagerAvailable(api) && api.getServerBankManager().isSlave();
+    }
 
     /** Test seam (T-237): market items this JVM treats as unresolvable, as if their mod were missing here. */
     private static final Set<ItemID> UNRESOLVABLE_FOR_TESTING = ConcurrentHashMap.newKeySet();

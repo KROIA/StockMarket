@@ -38,6 +38,9 @@ public class StockMarketJeiPlugin implements IModPlugin {
 
     @Override
     public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
-        // Optional: Interact with JEI runtime if needed
+        // SM-465: the index item is only an icon carrier, it must not show in the ingredient list
+        jeiRuntime.getIngredientManager().removeIngredientsAtRuntime(mezz.jei.api.constants.VanillaTypes.ITEM_STACK,
+                java.util.List.of(new net.minecraft.world.item.ItemStack(
+                        net.kroia.stockmarket.minecraft.item.StockMarketItems.INDEX_ITEM.get())));
     }
 }

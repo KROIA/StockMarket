@@ -6,6 +6,7 @@ import dev.architectury.registry.registries.RegistrarManager;
 import dev.architectury.registry.registries.RegistrySupplier;
 import net.kroia.modutilities.RegistryCompat;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.minecraft.item.custom.IndexItem;
 import net.kroia.stockmarket.minecraft.item.custom.NewspaperItem;
 import net.kroia.stockmarket.minecraft.item.custom.software.TradingSoftware;
 import net.minecraft.core.registries.Registries;
@@ -31,6 +32,24 @@ public class StockMarketItems {
         // Force the class to be loaded to initialize static fields
         if(initialized) return;
         initialized = true;
+        registerIndexLook();
+    }
+
+    /** Names of the index icon symbols (textures/item/index_symbols/&lt;name&gt;.png), in the order of the icon editor grid. */
+    public static final java.util.List<String> INDEX_SYMBOLS = java.util.List.of(
+            "arrow_up", "arrow_down", "arrow_left", "arrow_right", "chart_line", "bars", "star", "circle", "square", "diamond",
+            "cross", "plus", "coin", "gem", "leaf", "wheat", "pickaxe", "flame",
+            // SM-474: appended, never reorder (looks store the symbol id, the order is only the grid order)
+            "ingot", "apple", "log", "dust", "bone", "potion", "sword", "fish", "skull", "eye",
+            "brick", "bag", "crown", "shield", "bell", "house", "chest", "anchor", "book", "key");
+
+    /** SM-465: registers the index item as a layered base (empty white card) and the symbols its layers can use. */
+    private static void registerIndexLook() {
+        // SM-517: one toggle line per variant (a toggled continuation line would break the statement)
+        ResourceLocation base = ResourceLocation.fromNamespaceAndPath(StockMarketMod.MOD_ID, "item/index_card"); // mc<=1.21.10
+        //Identifier base = Identifier.fromNamespaceAndPath(StockMarketMod.MOD_ID, "item/index_card"); // mc>=1.21.11
+        net.kroia.modutilities.layered.LayeredLookRegistry.registerBase(INDEX_ITEM::get, base);
+        net.kroia.modutilities.layered.LayeredLookRegistry.registerSymbols(StockMarketMod.MOD_ID, "index_symbols", INDEX_SYMBOLS);
     }
 
     // Software
@@ -39,6 +58,9 @@ public class StockMarketItems {
     /** Newspaper (T-074): right-click opens the news screen. */
     public static final RegistrySupplier<Item> NEWSPAPER = registerItem(NewspaperItem.NAME, NewspaperItem::new);
 
+
+    /** Index icon carrier (SM-465): empty white square, no creative tab, no recipe. */
+    public static final RegistrySupplier<Item> INDEX_ITEM = registerItem(IndexItem.NAME, IndexItem::new);
 
     public static <T extends Item> RegistrySupplier<T> registerItem(String name, Supplier<T> item)
     {

@@ -1,0 +1,44 @@
+{
+  "id": "kelp_farm_boom",
+  "picture": "kelp_farm_boom.png",
+  "headline": {
+    "en_us": "Underwater kelp farms flood the market with dried kelp",
+    "zh_cn": "水下海带农场让干海带涌入市场",
+    "de_de": "Unterwasser-Seetangfarmen überschwemmen den Markt mit getrocknetem Seetang"
+  },
+  "text": {
+    "en_us": "Coastal villages have built kelp farms along every reef, and the drying racks are overflowing. Smelters love the cheap dried kelp blocks as fuel, but kelp traders are watching prices sink by the day.",
+    "zh_cn": "沿海村庄在每片礁石旁都建起了海带农场，晾晒架上堆得满满当当。冶炼工喜欢把廉价的干海带块当作燃料，海带商人却眼看价格一天天下沉。",
+    "de_de": "Die Küstendörfer haben an jedem Riff Seetangfarmen gebaut, und die Trockengestelle quellen über. Die Schmelzer lieben die billigen getrockneten Seetangblöcke als Brennstoff, doch die Seetanghändler sehen die Preise täglich sinken."
+  },
+  "category": "commodities",
+  "weight": 7,
+  "cooldownSeconds": 7200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:dried_kelp",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:dried_kelp_block",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:kelp",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:coal",
+      "weightFactor": 0.1
+    }
+  ]
+}

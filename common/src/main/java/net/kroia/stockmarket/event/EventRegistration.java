@@ -9,7 +9,7 @@ import net.kroia.stockmarket.villagertrading.VillagerTradeRewriter;
 public class EventRegistration {
 
     public static void init(){
-        StockMarketMod.LOGGER.info("Registering events");
+        StockMarketMod.LOGGER.debug("Registering events");
         CommandRegistrationEvent.EVENT.register(StockMarketCommands::register);
         // Villager trade repricing: fires server-side before the trade menu opens.
         // Registered once and never unregistered — the handler is inert while no
