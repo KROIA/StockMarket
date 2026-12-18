@@ -11,7 +11,10 @@ import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
+import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
+import net.kroia.stockmarket.screen.index.IndexClient;
+import net.kroia.stockmarket.screen.investment.InvestmentIndices;
 import net.kroia.stockmarket.networking.entity.UpdateStockMarketDisplayConfigPacket;
 import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
@@ -45,6 +48,11 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private final Label typeLabel;
     private final Button priceChartButton;
     private final Label marketLabel;
+    /** SM-500: switches the primary grid between item markets and investment indices. */
+    private final Button indexToggleButton;
+    private boolean showIndices;
+    /** SM-500: the indices as the server reports them (loaded when the screen opens). */
+    private List<IndexTrading.Info> indexInfos = List.of();
     private final Label searchLabel;
     private final TextBox searchField;
     private final VerticalListView marketListView;
@@ -99,6 +107,13 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         marketLabel = new Label(Component.translatable(Texts.PREFIX + "market").getString());
         addElement(marketLabel);
 
+        indexToggleButton = new Button("", () -> {
+            showIndices = !showIndices;
+            updateIndexToggle();
+            loadMarkets();
+        });
+        addElement(indexToggleButton);
+
         searchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
         addElement(searchLabel);
 
@@ -149,8 +164,25 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         addElement(applyButton);
 
         updateTypeButtons();
+        showIndices = isIndex(currentItemID); // SM-500: opens on the list the current market is in
+        updateIndexToggle();
         loadMarkets();
         loadSecondMarkets();
+        IndexClient.onMain(IndexClient.list(ItemID.INVALID_ID), list -> {
+            if (list == null) return;
+            indexInfos = list;
+            if (showIndices) loadMarkets();
+        });
+    }
+
+    /** SM-500: @return true if the id is an index key (not an item market) */
+    private static boolean isIndex(ItemID id) {
+        return id != null && IndexTrading.isIndexKey(id);
+    }
+
+    /** SM-500: the toggle shows what a click switches to. */
+    private void updateIndexToggle() {
+        indexToggleButton.setText(Component.translatable(Texts.PREFIX + (showIndices ? "show_items" : "show_indices")).getString());
     }
 
     @Override
@@ -172,7 +204,9 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         priceChartButton.setBounds(x, y, centerW, 18);
         y += 22;
 
-        marketLabel.setBounds(x, y, centerW, 12);
+        int toggleW = 90;
+        marketLabel.setBounds(x, y, centerW - toggleW - 2, 12);
+        indexToggleButton.setBounds(x + centerW - toggleW, y - 1, toggleW, 14);
         y += 14;
 
         // Search row for primary market list
@@ -228,7 +262,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
 
     private void updateSelectedLabel() {
         if (selectedItemID != null) {
-            String name = selectedItemID.getStack().getHoverName().getString();
+            String name = isIndex(selectedItemID) ? InvestmentIndices.name(selectedItemID) : selectedItemID.getStack().getHoverName().getString();
             selectedLabel.setText(Component.translatable(Texts.PREFIX + "selected", name).getString());
         } else {
             selectedLabel.setText(Component.translatable(Texts.PREFIX + "no_market_selected").getString());
@@ -286,10 +320,27 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     }
 
     private void loadMarkets() {
-        List<ItemID> markets = new ArrayList<>(getAvailableMarkets());
-        markets.sort(StockMarketGuiElement.MARKET_TYPE_COMPARATOR);
         marketListView.removeChilds();
         allMarketButtons.clear();
+        if (showIndices) { // SM-500: one icon per index; picking one clears the pair (an index has none)
+            for (IndexTrading.Info info : indexInfos) {
+                ItemID key = IndexTrading.key(info.def().id);
+                MarketItemButton icon = new MarketItemButton(InvestmentIndices.iconStack(info.def()), key, clicked -> {
+                    selectedItemID = clicked;
+                    selectedSecondItemID = null;
+                    refreshHighlights(allMarketButtons, selectedItemID);
+                    loadSecondMarkets();
+                    updateSelectedLabel();
+                }, null);
+                icon.setSelected(sameMarket(selectedItemID, key));
+                allMarketButtons.add(icon);
+            }
+            applyMarketFilter();
+            updateSelectedLabel();
+            return;
+        }
+        List<ItemID> markets = new ArrayList<>(getAvailableMarkets());
+        markets.sort(StockMarketGuiElement.MARKET_TYPE_COMPARATOR);
 
         if (markets.isEmpty()) {
             addNoMarketsLabel(marketListView);
@@ -334,6 +385,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         markets.sort(StockMarketGuiElement.MARKET_TYPE_COMPARATOR);
         secondMarketListView.removeChilds();
         allSecondMarketButtons.clear();
+        if (isIndex(selectedItemID)) return; // SM-500: no pair for an index
 
         if (markets.isEmpty()) {
             addNoMarketsLabel(secondMarketListView);
@@ -404,7 +456,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         UpdateStockMarketDisplayConfigPacket.sendToServer(
                 blockPos, selectedType.getId(),
                 selectedItemID.getShort(),
-                selectedSecondItemID != null ? selectedSecondItemID.getShort() : (short) -1);
+                selectedSecondItemID != null && !isIndex(selectedItemID) ? selectedSecondItemID.getShort() : (short) -1);
         onClose();
     }
 }

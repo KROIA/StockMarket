@@ -186,7 +186,7 @@ public class ClientPluginManager implements IClientPluginManager {
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[ClientPluginManager]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[ClientPluginManager]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[ClientPluginManager]: "+message);

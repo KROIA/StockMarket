@@ -81,6 +81,7 @@ public class ServerMarketTestSuite extends TestSuite {
         addTest("load_restoresCandleState", this::test_load_restoresCandleState);
         addTest("save_load_maintenancePersisted", this::test_save_load_maintenancePersisted);
         addTest("integration_closeReason_syncPersistClear", this::test_integration_closeReason);
+        addTest("integration_tradingCurrency_matchesManager", this::test_integration_tradingCurrency);
 
         // Candle Tracking
         addTest("getCurrentMarketPriceStructAndReset_resets", this::test_getCurrentMarketPriceStructAndReset_resets);
@@ -468,6 +469,13 @@ public class ServerMarketTestSuite extends TestSuite {
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
         }
+    }
+
+    /** SM-492: the integration's trading currency is the market manager's trading currency. */
+    private TestResult test_integration_tradingCurrency() {
+        IStockMarketIntegration api = new StockMarketIntegrationImpl(() -> backend);
+        ItemID expected = backend.MARKET_MANAGER.getSync().getTradingCurrencyID();
+        return assertEquals("integration trading currency equals the manager's", expected, api.getTradingCurrency());
     }
 
     /**

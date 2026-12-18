@@ -34,7 +34,8 @@ public final class ProfitAlerts {
     }
 
     // ponytail: static, master-only state, never persisted; a restart starts fresh windows.
-    private static final Map<UUID, Window> WINDOWS = new HashMap<>();
+    // Keyed by player UUID, or by "investment:<account>" for investment accounts (SM-436).
+    private static final Map<Object, Window> WINDOWS = new HashMap<>();
 
     private ProfitAlerts() {}
 
@@ -62,18 +63,41 @@ public final class ProfitAlerts {
     }
 
     /**
+     * SM-436: realized investment profit of an account within the same window and threshold as player orders.
+     * Alerts the admins once per window (kind {@link TradeAlerts.Row#KIND_INVESTMENT_PROFIT}).
+     *
+     * @param accountNr     the investment account
+     * @param market        the market of the realizing fill
+     * @param realMoney     realized profit in real money (negative = loss)
+     * @param threshold     alert threshold in real money; &lt;= 0 = off
+     * @param windowMinutes window length in minutes
+     */
+    public static void onInvestmentProfit(int accountNr, net.kroia.banksystem.util.ItemID market, double realMoney,
+                                          double threshold, long windowMinutes) {
+        String key = "investment:" + accountNr;
+        if (!record(key, realMoney, System.currentTimeMillis(), threshold, windowMinutes * 60_000L))
+            return;
+        String amount = String.format(Locale.ROOT, "%.2f", WINDOWS.get(key).profit);
+        TradeAlerts.raise(new TradeAlerts.Row(TradeAlerts.Row.KIND_INVESTMENT_PROFIT, null, accountNr, market,
+                        MarketManager.convertToRawAmountStatic(WINDOWS.get(key).profit), windowMinutes * 60_000L, threshold, null),
+                "Investment account " + accountNr + " realized " + amount + " profit within " + windowMinutes
+                        + " min (threshold " + threshold + ")",
+                Component.translatable("message.stockmarket.alert.investment_profit", accountNr, amount, windowMinutes));
+    }
+
+    /**
      * Pure bookkeeping of {@link #onOrderFinished}, separated for tests.
      *
-     * @param player    the order's owner
+     * @param key       the order's owner (UUID), or an investment account key
      * @param realMoney the order's net money in real units
      * @param nowMillis current time
      * @param threshold alert threshold; &lt;= 0 = off (nothing is recorded)
      * @param windowMs  window length in ms
      * @return true exactly once per window, when the window's profit first exceeds the threshold
      */
-    public static boolean record(UUID player, double realMoney, long nowMillis, double threshold, long windowMs) {
+    public static boolean record(Object key, double realMoney, long nowMillis, double threshold, long windowMs) {
         if (!(threshold > 0)) return false;
-        Window w = WINDOWS.computeIfAbsent(player, k -> new Window());
+        Window w = WINDOWS.computeIfAbsent(key, k -> new Window());
         if (nowMillis - w.startMillis >= windowMs) {
             w.startMillis = nowMillis;
             w.profit = 0;

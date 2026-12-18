@@ -252,7 +252,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             }
             long factor = net.kroia.stockmarket.StockMarketModBackend.getMaxOrderVolumeFactor(); // saved value, >= 1
             int count = marketManager.applyDefaultMaxOrderVolumeToAllMarkets(factor);
-            info("Max order volume of " + count + " markets recomputed with factor " + factor + " by " + getPlayerName(playerSender));
+            action(getPlayerName(playerSender) + " recomputed max order volume of " + count + " markets (factor " + factor + ")");
             return CompletableFuture.completedFuture(new OutputData(true, String.valueOf(count),
                     store.toJsonString(settings.getEditableGroups())));
         }
@@ -277,6 +277,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         int initialLoadBefore = settings.MARKET.getPriceHistoryInitialLoadCandles(); // T-140 client re-push
         boolean webEnabledBefore = Boolean.TRUE.equals(settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get()); // SM-347
         Integer webPortBefore = settings.INTEGRATIONS.WEB_INTERFACE_PORT.get();
+        boolean investmentBefore = Boolean.TRUE.equals(settings.INVESTMENT.ENABLED.get()); // SM-433
 
         String applyError = null;
         try {
@@ -314,6 +315,14 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         if (!ItemStack.isSameItemSameComponents(currencyBefore, settings.MARKET.CURRENCY.get())
                 && getServerMarketManager() instanceof ServerMarketManager mm) {
             mm.cancelAllPlayerOrders(); // logs the count
+            // SM-433: positions are valued in the old currency: close them all and pay the accounts back now.
+            if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+                BACKEND_INSTANCES.INVESTMENT_MANAGER.closeAllAccounts("currency change");
+        }
+        // SM-433: feature switched off: close every position at the last price, pay every account back.
+        else if (investmentBefore && !Boolean.TRUE.equals(settings.INVESTMENT.ENABLED.get())
+                && BACKEND_INSTANCES.INVESTMENT_MANAGER != null) {
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeAllAccounts("feature off");
         }
 
         // Persist ONLY settings.json (targeted save — no full market/plugin NBT save).
@@ -410,6 +419,15 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         //     propagation needed.
         //   - WEB_INTERFACE_CATEGORY_ORDER (SM-407): read on every /api/markets request of the master's web
         //     interface; slaves never run it, so no propagation needed.
+        // * Investment (SM-433): ENABLED, LEVERAGE_LIST, MARGIN_CALL_LOSS_PERCENT, LIQUIDATION_LOSS_PERCENT are read
+        //   live by the master's InvestmentManager (requests and engine step). Slaves forward every investment
+        //   request to the master and never read them — no propagation needed. Turning ENABLED off (or a currency
+        //   change) closes every account above.
+        //   MAX_OPEN_INTEREST_FACTOR (SM-436) is read live by the master's InvestmentManager when an opening order is
+        //   placed; not restart-required, no propagation needed. The per-market overrides (investment allowed,
+        //   leverages, max open interest) live in the master's market data and are edited through
+        //   InvestmentSettingsRequest, which follows the same rules (master only, read live, not propagated; clients
+        //   learn the effective rules from InvestmentSnapshot.markets).
         StockMarketWebInterface.apply(BACKEND_INSTANCES);
         if (Boolean.TRUE.equals(settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get()) && StockMarketWebInterface.getRunningPort() == -1) {
             String msg = "saved, but the web interface could not start (see server log)";
@@ -429,7 +447,8 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
 
         // Notify other online admins about the change.
         broadcastToAdmins(playerSender, Component.translatable("message.stockmarket.admin_broadcast.mod_settings_updated", getPlayerName(playerSender)));
-        info("Mod settings updated by " + getPlayerName(playerSender) + (saved ? " (persisted)" : " (PERSIST FAILED)"));
+        if (saved) action(getPlayerName(playerSender) + " updated mod settings");
+        else warn("Mod settings updated by " + getPlayerName(playerSender) + " (PERSIST FAILED)");
 
         boolean success = saved && applyError == null;
         net.kroia.stockmarket.util.AdminFlagSync.migrateIfNeeded(); // setting may have just been turned on
@@ -467,6 +486,9 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
      *       path by {@code StockMarketWebInterface.checkPort})</li>
      *   <li>{@code Integrations.WEB_INTERFACE_CATEGORY_ORDER}: normalized to every category ID once
      *       ({@code WebMarketCategory.parseOrder}); null = default order</li>
+     *   <li>{@code Investment.LEVERAGE_LIST}: whole numbers 1..100, sorted, no duplicates; empty = "1"</li>
+     *   <li>{@code Investment.LIQUIDATION_LOSS_PERCENT} ∈ [10, 100]; {@code MARGIN_CALL_LOSS_PERCENT} ∈ [1, liquidation - 1]</li>
+     *   <li>{@code Investment.MAX_OPEN_INTEREST_FACTOR} &ge; 0 (0 = unlimited); null = default</li>
      * </ul>
      * Static and side-effect free apart from the settings object itself, so the
      * in-game test suite can verify the bounds without a running request.
@@ -545,6 +567,21 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             settings.INTEGRATIONS.WEB_INTERFACE_DOWNLOAD_TEXTURES.set(settings.INTEGRATIONS.WEB_INTERFACE_DOWNLOAD_TEXTURES.getDefaultValue());
         settings.INTEGRATIONS.WEB_INTERFACE_CATEGORY_ORDER.set(WebMarketCategory.toSetting(
                 WebMarketCategory.parseOrder(settings.INTEGRATIONS.WEB_INTERFACE_CATEGORY_ORDER.get())));
+
+        // Investment (SM-433)
+        if (settings.INVESTMENT.ENABLED.get() == null)
+            settings.INVESTMENT.ENABLED.set(true);
+        int[] leverages = settings.INVESTMENT.getLeverages();
+        settings.INVESTMENT.LEVERAGE_LIST.set(java.util.Arrays.stream(leverages)
+                .mapToObj(Integer::toString).collect(java.util.stream.Collectors.joining(",")));
+        float liquidation = clampFloat(settings.INVESTMENT.LIQUIDATION_LOSS_PERCENT.get(), 10f, 100f,
+                settings.INVESTMENT.LIQUIDATION_LOSS_PERCENT.getDefaultValue());
+        settings.INVESTMENT.LIQUIDATION_LOSS_PERCENT.set(liquidation);
+        settings.INVESTMENT.MARGIN_CALL_LOSS_PERCENT.set(clampFloat(settings.INVESTMENT.MARGIN_CALL_LOSS_PERCENT.get(),
+                1f, liquidation - 1f, Math.min(settings.INVESTMENT.MARGIN_CALL_LOSS_PERCENT.getDefaultValue(), liquidation - 1f)));
+        Long oiFactor = settings.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.get(); // SM-436
+        settings.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.set(oiFactor == null ? settings.INVESTMENT.MAX_OPEN_INTEREST_FACTOR.getDefaultValue()
+                : Math.max(0L, oiFactor));
     }
 
     /** Clamps a Float setting value into [min, max]; null, NaN and Infinite fall back to {@code fallback}. */

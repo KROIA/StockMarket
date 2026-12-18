@@ -1,0 +1,39 @@
+{
+  "id": "villager_trade_guild_reform",
+  "picture": "villager_trade_guild_reform.png",
+  "headline": {
+    "en_us": "Villager trade guild caps emerald prices",
+    "zh_cn": "村民贸易公会为绿宝石限价",
+    "de_de": "Dorfbewohner-Handelsgilde deckelt die Smaragdpreise"
+  },
+  "text": {
+    "en_us": "The villager trade guild has published a fixed price list for its members, and the old haggling over emeralds is over. Speculators who hoarded emeralds for the next shortage are selling in a hurry.",
+    "zh_cn": "村民贸易公会为会员公布了固定价目表，旧日围绕绿宝石的讨价还价就此结束。为下一次短缺而囤积绿宝石的投机者正急忙抛售。",
+    "de_de": "Die Handelsgilde der Dorfbewohner hat eine feste Preisliste für ihre Mitglieder veröffentlicht, und das alte Feilschen um Smaragde ist vorbei. Spekulanten, die Smaragde für die nächste Knappheit gehortet haben, verkaufen in Eile."
+  },
+  "category": "politics",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "announceDelayMs": {
+    "min": 15000,
+    "max": 90000
+  },
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.25,
+    "durationSeconds": 1200,
+    "reversal": "exponential",
+    "reversalSeconds": 6000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:emerald",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:emerald_block",
+      "weightFactor": 1.0
+    }
+  ]
+}

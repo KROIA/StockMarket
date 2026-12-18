@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -75,6 +76,7 @@ public class MarketCcPeripheralTests extends TestSuite {
         addTest("display_market_pair_autoscale_view", this::displayView);
         addTest("display_refusals_and_setting_off", this::displayRefusals);
         addTest("display_drawing_render", this::displayDrawing);
+        addTest("display_line_series_one_call", this::displayLineSeries);
     }
 
     @Override
@@ -202,7 +204,7 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (mi == null) return skip(NO_SPOT);
             if (!"market_interface".equals(mi.getType())) return fail("type " + mi.getType());
             List<String> methods = CcPeripherals.methods(mi);
-            for (String m : List.of("accounts", "list", "price", "buy", "sell", "limit", "orders", "cancel"))
+            for (String m : List.of("accounts", "list", "price", "bookVolume", "volume", "buy", "sell", "limit", "orders", "cancel"))
                 if (!methods.contains(m)) return fail("market_interface lacks " + m + ": " + methods);
             return pass("market_interface with " + methods.size() + " methods");
         });
@@ -227,7 +229,13 @@ public class MarketCcPeripheralTests extends TestSuite {
             Object[] byName = lua(mi, "price", itemID.getName()); // the synthetic test item's name may resolve to a plain item with no market
             if (byNumber.length != 1 || !(byNumber[0] instanceof Number p) || Math.abs(p.doubleValue() - 100.0) > 1e-6) return fail("price by number " + Arrays.toString(byNumber));
             if (byName.length == 1 && !byNumber[0].equals(byName[0])) return fail("price by name differs from price by number");
-            return pass("accounts, list rows and price (by name and by ItemID number) through the peripheral");
+            Object[] book = lua(mi, "bookVolume", num(), 90.0); // an empty book, one price
+            if (book.length != 1 || !(book[0] instanceof Number b) || b.doubleValue() != 0) return fail("bookVolume answered " + Arrays.toString(book));
+            Object[] range = lua(mi, "bookVolume", num(), 80.0, 120.0);
+            if (range.length != 1 || !(range[0] instanceof Number)) return fail("bookVolume range answered " + Arrays.toString(range));
+            Object[] traded = lua(mi, "volume", num(), 0.0, 1.0);
+            if (traded.length != 3 || !(traded[0] instanceof Number) || !(traded[1] instanceof Number) || !(traded[2] instanceof Number)) return fail("volume answered " + Arrays.toString(traded));
+            return pass("accounts, list rows, price, bookVolume and volume through the peripheral");
         });
     }
 
@@ -320,7 +328,7 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (!"market_display".equals(md.getType())) return fail("type " + md.getType());
             List<String> methods = CcPeripherals.methods(md);
             for (String m : List.of("getMarket", "setMarket", "setPair", "clearPair", "setAutoScale", "setView", "getView",
-                    "getId", "getCanvasSize", "drawLine", "drawRect", "drawPoint", "drawText", "render"))
+                    "getId", "getCanvasSize", "drawLine", "drawLineSeries", "drawRect", "drawPoint", "drawText", "render"))
                 if (!methods.contains(m)) return fail("market_display lacks " + m + ": " + methods);
             return pass("market_display with " + methods.size() + " methods");
         });
@@ -396,6 +404,32 @@ public class MarketCcPeripheralTests extends TestSuite {
             if (be.drawing().shown().calls().size() != 4) return fail("shown " + be.drawing().shown().calls().size() + " calls, expected 4");
             if (!raises(md, "drawLine", 1.0)) return fail("drawLine with missing arguments must be a Lua error");
             return pass("4 draw calls collected, render() shows them; bad arguments are Lua errors");
+        });
+    }
+
+    /** A Lua list as CC hands it over: 1-based Double keys. */
+    private static Map<Object, Object> luaList(Object... items) {
+        Map<Object, Object> m = new HashMap<>();
+        for (int i = 0; i < items.length; i++) m.put((double) (i + 1), items[i]);
+        return m;
+    }
+
+    private TestResult displayLineSeries() {
+        return guard(() -> {
+            IPeripheral md = placeDisplay();
+            if (md == null) return skip(NO_SPOT);
+            StockMarketDisplayBlockEntity be = (StockMarketDisplayBlockEntity) md.getTarget();
+            int before = be.drawing().pendingCount();
+            // {time ms, price} points, the third one is a gap
+            Object[] r = lua(md, "drawLineSeries", luaList(luaList(1.7e12, 10.0), luaList(1.7e12 + 60000, 12.0), null,
+                    luaList(1.7e12 + 180000, 11.0), luaList(1.7e12 + 240000, 13.5)), (double) 0xFFAA00, "chart");
+            if (r.length != 1 || !Boolean.TRUE.equals(r[0])) return fail("drawLineSeries answered " + Arrays.deepToString(r));
+            if (be.drawing().pendingCount() != before + 1) return fail("a series must be one draw call, pending " + before + " -> " + be.drawing().pendingCount());
+            Map<Object, Object> many = new HashMap<>();
+            for (int i = 1; i <= 100_000; i++) many.put((double) i, luaList((double) i, 1.0));
+            if (!isErrorStarting(lua(md, "drawLineSeries", many, (double) 0xFFAA00, "chart"), "too many points")) return fail("an oversized series not refused");
+            if (be.drawing().pendingCount() != before + 1) return fail("a refused series must add no draw call");
+            return pass("drawLineSeries with a gap is one draw call; too many points answers nil, \"too many points\"");
         });
     }
 }

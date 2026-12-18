@@ -56,6 +56,18 @@ public final class MarketInterfacePeripheral implements IPeripheral {
         return LuaAwait.await(computer, block.getLogic().price(LuaArgs.item(args, 0)));
     }
 
+    /** bookVolume(item, price [, endPrice]): the book volume at one price or over a price range, always positive. */
+    @LuaFunction(mainThread = true)
+    public final MethodResult bookVolume(IComputerAccess computer, IArguments args) throws LuaException {
+        return LuaAwait.await(computer, block.getLogic().bookVolume(LuaArgs.item(args, 0), args.getDouble(1), args.optDouble(2).orElse(null)));
+    }
+
+    /** volume(item, startTime, endTime): traded volume over whole candles, returns volume, fromTime, toTime. */
+    @LuaFunction(mainThread = true)
+    public final MethodResult volume(IComputerAccess computer, IArguments args) throws LuaException {
+        return LuaAwait.await(computer, block.getLogic().volume(LuaArgs.item(args, 0), args.getDouble(1), args.getDouble(2)));
+    }
+
     @LuaFunction(mainThread = true)
     public final MethodResult buy(IComputerAccess computer, IArguments args) throws LuaException {
         return LuaAwait.await(computer, block.getLogic().buy(LuaArgs.account(args, 0), LuaArgs.item(args, 1), LuaArgs.positive(args, 2)));

@@ -1,0 +1,44 @@
+{
+  "id": "cherry_blossom_festival",
+  "picture": "cherry_blossom_festival.png",
+  "headline": {
+    "en_us": "Cherry blossom festival paints the valley pink",
+    "zh_cn": "樱花节将山谷染成粉色",
+    "de_de": "Kirschblütenfest färbt das Tal rosa"
+  },
+  "text": {
+    "en_us": "Lanterns hang under the cherry trees and couples stroll beneath the falling petals. Pink petals, pink tulips and cherry saplings are the gift of the week, and florists are cleaning out their storerooms.",
+    "zh_cn": "灯笼挂在樱树下，情侣们漫步在飘落的花瓣中。粉红色花簇、粉色郁金香和樱花树苗成了本周的热门礼物，花商的库房被一扫而空。",
+    "de_de": "Laternen hängen unter den Kirschbäumen, und Paare spazieren unter fallenden Blütenblättern. Rosa Blütenblätter, rosa Tulpen und Kirschsetzlinge sind das Geschenk der Woche, und die Floristen räumen ihre Lager leer."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:pink_petals",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:cherry_sapling",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:pink_tulip",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:lantern",
+      "weightFactor": 0.3
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import net.kroia.banksystem.minecraft.item.custom.money.MoneyItem;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.investment.IndexTrading;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
@@ -36,12 +37,17 @@ public final class DisplayViewLogic {
         this.host = host;
     }
 
-    /** getMarket() -> {item, id, pairItem, pairId, autoScale}; item and id are nil while the display shows nothing. */
+    /**
+     * getMarket() -> {item, id, pairItem, pairId, autoScale}; item and id are nil while the display shows nothing.
+     * SM-500: while it shows an index, item and id are nil and {@code index} is the index number instead.
+     */
     public CompletableFuture<Object[]> getMarket() {
         return run(() -> {
             Map<String, Object> row = new LinkedHashMap<>();
             ItemID market = host.market(), pair = host.pair();
-            if (market != null) {
+            if (market != null && IndexTrading.isIndexKey(market)) {
+                row.put("index", IndexTrading.indexIdOf(market));
+            } else if (market != null) {
                 row.put("item", LuaItems.name(market));
                 row.put("id", (int) market.getShort());
             }
@@ -70,6 +76,29 @@ public final class DisplayViewLogic {
             if (market.getShort() == pair.getShort())
                 throw new LuaFailure("pair item must differ from the market item");
             return withMarkets(java.util.List.of(market, pair), () -> host.applyMarket(market, pair));
+        });
+    }
+
+    /**
+     * SM-500: setIndex(nameOrId) shows an investment index (its candles are built from its legs) instead of an item
+     * market. The argument is the index number (Lua number) or its name (string, case-insensitive). There is no pair
+     * mode for an index. Like setMarket this drops the stored view. Works on a slave (the list comes from the master).
+     */
+    public CompletableFuture<Object[]> setIndex(Object nameOrId) {
+        return run(() -> {
+            if (!(nameOrId instanceof Number) && !(nameOrId instanceof String))
+                throw new LuaFailure("index number or name expected");
+            var request = StockMarketModBackend.getServerInstances().NETWORKING.INDEX_LIST_REQUEST;
+            return request.sendRequestToMaster(ItemID.INVALID_ID).thenApply(list -> {
+                for (IndexTrading.Info info : list) {
+                    boolean match = nameOrId instanceof Number n ? info.def().id == n.intValue() : info.def().name.equalsIgnoreCase((String) nameOrId);
+                    if (match) {
+                        host.applyMarket(IndexTrading.key(info.def().id), null);
+                        return true;
+                    }
+                }
+                throw new LuaFailure("no index " + nameOrId);
+            });
         });
     }
 

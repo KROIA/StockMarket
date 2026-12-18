@@ -60,6 +60,48 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("max_order_volume_forward_merge", this::test_maxOrderVolume_forwardMerge);
         // SM-279: a market created from a preset (in game, master only)
         addTest("market_from_preset_gets_abundance_and_max_volume", this::test_marketFromPreset);
+        // SM-515: one default book per enchantment and level; the lookup matches item + components
+        addTest("enchanted_book_presets_cover_every_level", this::test_enchantedBookLevels);
+        addTest("preset_lookup_matches_enchanted_book", this::test_presetLookupEnchantedBook);
+    }
+
+    /** The default EnchantedBook category holds sharpness 1..5 and one preset per enchantment level. */
+    private TestResult test_enchantedBookLevels() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var access = getServer().registryAccess();
+        MarketPreset.setRegistryAccess(access);
+        var presets = DefaultPresets.enchantedBooks(access).getPresets();
+        var reg = access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT);
+        int expected = 0;
+        for (var ref : reg.listElements().toList()) expected += ref.value().getMaxLevel();
+        TestResult r = assertEquals("one preset per enchantment x level", expected, presets.size());
+        if (!r.passed()) return r;
+        for (int level = 1; level <= 5; level++) {
+            if (MarketPreset.findFor(presets, sharpnessBook(access, level, 1)) == null) return fail("no preset for sharpness " + level);
+        }
+        return pass("sharpness 1..5 and " + expected + " books in total");
+    }
+
+    /** Sharpness V (any count) finds exactly its own preset, not sharpness IV or a plain book. */
+    private TestResult test_presetLookupEnchantedBook() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var access = getServer().registryAccess();
+        MarketPreset.setRegistryAccess(access);
+        var presets = DefaultPresets.enchantedBooks(access).getPresets();
+        MarketPreset five = MarketPreset.findFor(presets, sharpnessBook(access, 5, 3));
+        if (five == null) return fail("sharpness V (count 3) found no preset");
+        TestResult r = assertTrue("is the level 5 preset", net.minecraft.world.item.ItemStack.isSameItemSameComponents(five.toItemStack(), sharpnessBook(access, 5, 1)));
+        if (!r.passed()) return r;
+        return assertNull("plain enchanted book has no preset", MarketPreset.findFor(presets, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENCHANTED_BOOK)));
+    }
+
+    private static net.minecraft.world.item.ItemStack sharpnessBook(net.minecraft.core.RegistryAccess access, int level, int count) {
+        var holder = access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).get(net.minecraft.world.item.enchantment.Enchantments.SHARPNESS).orElseThrow();
+        var book = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENCHANTED_BOOK, count);
+        var m = new net.minecraft.world.item.enchantment.ItemEnchantments.Mutable(net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+        m.set(holder, level);
+        book.set(net.minecraft.core.component.DataComponents.STORED_ENCHANTMENTS, m.toImmutable());
+        return book;
     }
 
     /** Presets (incl. all default presets) derive maxOrderVolume from their abundance. */

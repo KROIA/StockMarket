@@ -1,0 +1,39 @@
+{
+  "id": "zombie_siege_night",
+  "picture": "zombie_siege_night.png",
+  "headline": {
+    "en_us": "Zombie siege on the farm villages - bars and torches sold out",
+    "zh_cn": "僵尸围攻农庄——铁栏杆和火把售罄",
+    "de_de": "Zombie-Belagerung der Bauerndörfer - Gitter und Fackeln ausverkauft"
+  },
+  "text": {
+    "en_us": "Last night a horde of zombies broke through the fences of the farm villages. Survivors are barricading windows with iron bars and lining every path with torches, while piles of rotten flesh are going for next to nothing.",
+    "zh_cn": "昨夜一群僵尸冲破了农庄的围栏。幸存者正用铁栏杆封堵窗户，在每条小路上插满火把，而成堆的腐肉几乎一文不值。",
+    "de_de": "Letzte Nacht ist eine Zombiehorde durch die Zäune der Bauerndörfer gebrochen. Die Überlebenden verbarrikadieren die Fenster mit Eisengittern und säumen jeden Weg mit Fackeln, während Berge von verrottetem Fleisch für fast nichts weggehen."
+  },
+  "category": "disaster",
+  "weight": 5,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1200,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:iron_bars",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:torch",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:rotten_flesh",
+      "weightFactor": -0.5
+    }
+  ]
+}

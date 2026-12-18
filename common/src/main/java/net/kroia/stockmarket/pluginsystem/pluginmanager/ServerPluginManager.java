@@ -680,7 +680,7 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
         }
         // SM-327: StockMarketMod.LOGGER, not info(): a one-time migration line must appear even with the logger switch off
         if (!created.isEmpty())
-            StockMarketMod.LOGGER.info(getLogPrefix() + "T-213: split " + created.size() + " VolatilityPlugin(s): the"
+            StockMarketMod.LOGGER.info("T-213: split " + created.size() + " VolatilityPlugin(s): the"
                     + " net-flow price model now runs in a NetFlowPlugin placed before each, with the same markets and"
                     + " settings (unchanged 2.1.2 defaults moved to the new ones).");
         return true;
@@ -745,7 +745,7 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             newsPlugin.subscribeToMarket(marketID);
         }
         newsPlugin.setEnabled(true);
-        info("Existing world without a NewsPlugin detected — created one (enabled, "
+        StockMarketMod.LOGGER.info("Existing world without a NewsPlugin detected — created one (enabled, "
                 + marketIDs.size() + " market(s) subscribed). Delete it via the plugin"
                 + " management UI if unwanted; it will not be re-created.");
     }
@@ -826,7 +826,7 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
     protected final void info(String msg)
     {
         if(loggerEnabled)
-            BACKEND_INSTANCES.LOGGER.info(getLogPrefix() + msg);
+            BACKEND_INSTANCES.LOGGER.debug(getLogPrefix() + msg);
     }
     protected final void error(String msg)
     {

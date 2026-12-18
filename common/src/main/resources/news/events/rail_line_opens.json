@@ -1,0 +1,47 @@
+{
+  "id": "rail_line_opens",
+  "picture": "rail_line_opens.png",
+  "headline": {
+    "en_us": "First minecarts roll on the valley line - freight costs tumble",
+    "zh_cn": "首批矿车驶上山谷铁路——运费大跌",
+    "de_de": "Die ersten Loren rollen auf der Talstrecke - die Frachtkosten purzeln"
+  },
+  "text": {
+    "en_us": "The new valley line is open, and goods that once took a day by mule now arrive before lunch. Cheap freight has merchants dumping their backlog of iron and timber, and prices along the line are sliding.",
+    "zh_cn": "新的山谷铁路已经开通，过去骡子要走一天的货物如今午饭前就能送到。低廉的运费让商人抛售积压的铁和木材，沿线价格正在下滑。",
+    "de_de": "Die neue Talstrecke ist eröffnet, und Waren, die mit dem Maultier einen Tag brauchten, kommen jetzt vor dem Mittag an. Die billige Fracht lässt Händler ihre Eisen- und Holzvorräte abstoßen, und die Preise entlang der Strecke rutschen."
+  },
+  "category": "economy",
+  "weight": 0,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.2,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:iron_ingot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "#minecraft:logs",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:coal",
+      "weightFactor": 0.4
+    }
+  ],
+  "requires": [
+    {
+      "type": "firedBefore",
+      "eventId": "rail_network_expansion",
+      "minSecondsAgo": 60
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "id": "forged_pottery_scandal",
+  "picture": "forged_pottery_scandal.png",
+  "headline": {
+    "en_us": "Forged pottery shards exposed - collectors in shock",
+    "zh_cn": "伪造陶片曝光——收藏家震惊",
+    "de_de": "Gefälschte Tonscherben entlarvt - Sammler unter Schock"
+  },
+  "text": {
+    "en_us": "A workshop in the river quarter has been caught baking fake ancient shards and selling them as genuine finds. Collectors no longer trust any decorated pot, and dealers are slashing prices to move their stock.",
+    "zh_cn": "河畔区的一家作坊被发现烧制假的古代陶片并冒充真品出售。收藏家已不再信任任何饰纹陶罐，商贩纷纷降价清货。",
+    "de_de": "Eine Werkstatt im Flussviertel wurde dabei erwischt, wie sie falsche antike Scherben brannte und als echte Funde verkaufte. Sammler trauen keinem verzierten Krug mehr, und die Händler senken die Preise, um ihre Ware loszuwerden."
+  },
+  "category": "crime",
+  "weight": 3,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.35,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:decorated_pot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:brush",
+      "weightFactor": 0.3
+    }
+  ],
+  "adminOnly": true
+}

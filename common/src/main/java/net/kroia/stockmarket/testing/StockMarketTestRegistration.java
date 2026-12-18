@@ -54,6 +54,7 @@ import net.kroia.stockmarket.testing.tests.RequestFailureTestSuite;
 import net.kroia.stockmarket.testing.tests.ServerMarketTestSuite;
 import net.kroia.stockmarket.testing.tests.PlayerPreferencesTestSuite;
 import net.kroia.stockmarket.testing.tests.AdminFlagSyncTestSuite;
+import net.kroia.stockmarket.testing.tests.BankManagerGoneTestSuite;
 import net.kroia.stockmarket.testing.tests.AdminFlagSyncLuckPermsTests;
 import net.kroia.stockmarket.testing.tests.DiscordIntegrationTestSuite;
 import net.kroia.stockmarket.testing.tests.StockMarketLuckPermsRemovedTests;
@@ -87,6 +88,10 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new OrderTestSuite());
         TestRegistry.register(new DynamicIndexedArrayTestSuite());
         TestRegistry.register(new PIDTestSuite());
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentMathTestSuite()); // SM-433, offline
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthMathTestSuite()); // SM-437, offline
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.DepthWalkTestSuite()); // SM-460, offline
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexWalkTestSuite()); // SM-462, offline
         TestRegistry.register(new RandomWalkTestSuite());
         TestRegistry.register(new MarketIntegrationTestSuite());
 
@@ -98,6 +103,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new PriceHistoryTestSuite());
         TestRegistry.register(new PriceHistoryCacheTestSuite());
         TestRegistry.register(new UserTestSuite());
+        TestRegistry.register(new BankManagerGoneTestSuite()); // SM-509: null bank manager at server stop
         TestRegistry.register(new AdminFlagSyncTestSuite()); // admin flag / LuckPerms sync decisions
         TestRegistry.register(new PlayerPreferencesTestSuite());
         TestRegistry.register(new MarketSettingsTestSuite());
@@ -138,6 +144,13 @@ public class StockMarketTestRegistration {
 
         // New master-only test suites
         TestRegistry.register(new MatchingEngineTestSuite());
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentTestSuite()); // SM-433
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexTestSuite()); // SM-462
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.IndexSlaveTestSuite()); // SM-462
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.RemovedItemReportTestSuite()); // SM-464
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.RemovedItemRefusalTestSuite()); // SM-469
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.MarketSeriesTestSuite()); // SM-450
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.CascadeDepthTestSuite()); // SM-437
         TestRegistry.register(new OrderbookTestSuite());
         TestRegistry.register(new CreateOrderRequestTestSuite());
         TestRegistry.register(new ActiveOrdersRequestTestSuite());
