@@ -45,8 +45,10 @@ public class StockMarketItems {
 
     /** SM-465: registers the index item as a layered base (empty white card) and the symbols its layers can use. */
     private static void registerIndexLook() {
-        net.kroia.modutilities.layered.LayeredLookRegistry.registerBase(INDEX_ITEM::get,
-                ResourceLocation.fromNamespaceAndPath(StockMarketMod.MOD_ID, "item/index_card")); // mc<=1.21.10
+        // SM-517: one toggle line per variant (a toggled continuation line would break the statement)
+        ResourceLocation base = ResourceLocation.fromNamespaceAndPath(StockMarketMod.MOD_ID, "item/index_card"); // mc<=1.21.10
+        //Identifier base = Identifier.fromNamespaceAndPath(StockMarketMod.MOD_ID, "item/index_card"); // mc>=1.21.11
+        net.kroia.modutilities.layered.LayeredLookRegistry.registerBase(INDEX_ITEM::get, base);
         net.kroia.modutilities.layered.LayeredLookRegistry.registerSymbols(StockMarketMod.MOD_ID, "index_symbols", INDEX_SYMBOLS);
     }
 
