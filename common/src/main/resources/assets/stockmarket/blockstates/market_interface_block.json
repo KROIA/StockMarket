@@ -1,5 +1,8 @@
 {
   "variants": {
-    "": { "model": "stockmarket:block/market_interface_block" }
+    "facing=north": { "model": "stockmarket:block/market_interface_block" },
+    "facing=east":  { "model": "stockmarket:block/market_interface_block", "y": 90 },
+    "facing=south": { "model": "stockmarket:block/market_interface_block", "y": 180 },
+    "facing=west":  { "model": "stockmarket:block/market_interface_block", "y": 270 }
   }
 }

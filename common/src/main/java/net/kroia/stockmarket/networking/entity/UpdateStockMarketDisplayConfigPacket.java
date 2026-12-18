@@ -62,7 +62,8 @@ public class UpdateStockMarketDisplayConfigPacket extends StockMarketNetworkPack
                 && displayEntity.isWithinReach(player.position())) {
             StockMarketDisplayBlockEntity.DisplayType type =
                     StockMarketDisplayBlockEntity.DisplayType.fromId(this.displayType);
-            ItemID itemID = (this.itemIdShort >= 0) ? new ItemID(this.itemIdShort) : null;
+            // SM-500: a negative short is an index key; 0 = none (the second item keeps -1 = none, an index is never a pair item)
+            ItemID itemID = (this.itemIdShort != 0) ? StockMarketDisplayBlockEntity.idFromShort(this.itemIdShort) : null;
             ItemID secondItemID = (this.secondItemIdShort >= 0) ? new ItemID(this.secondItemIdShort) : null;
             if (type != StockMarketDisplayBlockEntity.DisplayType.NONE && itemID != null) {
                 displayEntity.setConfig(type, itemID, secondItemID);

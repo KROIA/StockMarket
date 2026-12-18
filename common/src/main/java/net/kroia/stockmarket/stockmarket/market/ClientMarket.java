@@ -1076,7 +1076,7 @@ public class ClientMarket implements IClientMarket, IPriceDataProvider
 
 
     protected void info(String message) {
-        BACKEND_INSTANCES.LOGGER.info("[ClientMarket:"+itemID+"]: "+message);
+        BACKEND_INSTANCES.LOGGER.debug("[ClientMarket:"+itemID+"]: "+message);
     }
     protected void error(String message) {
         BACKEND_INSTANCES.LOGGER.error("[ClientMarket:"+itemID+"]: "+message);

@@ -346,8 +346,10 @@ public class LimitOrderPanel extends StockMarketGuiElement
         int rowHeight = defaultElementHeight;
         int twoRowHeight = rowHeight * 2 + spacing;
         int zeroWidth = (width - 5 * spacing) / 6;
-        int smallBtnWidth = zeroWidth;
-        int buttonWidth = (width - zeroWidth - smallBtnWidth - 5 * spacing) / 4;
+        int smallBtnWidth = zeroWidth - 6; // SM-516: "+1" is short, give the width to "+128"
+        int buttonAvail = width - zeroWidth - smallBtnWidth - 5 * spacing;
+        int buttonWidth = (buttonAvail - 10) / 4;
+        int wideButtonWidth = buttonAvail - 3 * buttonWidth;
         int rightStart = padding + zeroWidth + spacing + smallBtnWidth + spacing;
         int topY = quantityTextBox.getBottom() + spacing;
 
@@ -358,12 +360,12 @@ public class LimitOrderPanel extends StockMarketGuiElement
         add10Button.setBounds(rightStart, topY, buttonWidth, rowHeight);
         add32Button.setBounds(add10Button.getRight() + spacing, topY, buttonWidth, rowHeight);
         add64Button.setBounds(add32Button.getRight() + spacing, topY, buttonWidth, rowHeight);
-        add128Button.setBounds(add64Button.getRight() + spacing, topY, buttonWidth, rowHeight);
+        add128Button.setBounds(add64Button.getRight() + spacing, topY, wideButtonWidth, rowHeight);
 
         remove10Button.setBounds(rightStart, add10Button.getBottom() + spacing, buttonWidth, rowHeight);
         remove32Button.setBounds(remove10Button.getRight() + spacing, remove10Button.getTop(), buttonWidth, rowHeight);
         remove64Button.setBounds(remove32Button.getRight() + spacing, remove32Button.getTop(), buttonWidth, rowHeight);
-        remove128Button.setBounds(remove64Button.getRight() + spacing, remove64Button.getTop(), buttonWidth, rowHeight);
+        remove128Button.setBounds(remove64Button.getRight() + spacing, remove64Button.getTop(), wideButtonWidth, rowHeight);
 
         // Estimated cost label between remove buttons and buy/sell buttons
         estimatedCostLabel.setBounds(padding, remove10Button.getBottom()+spacing, width, StockMarketGuiElement.defaultElementHeight/2);

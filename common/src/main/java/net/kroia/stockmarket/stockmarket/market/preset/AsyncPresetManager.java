@@ -320,7 +320,7 @@ public class AsyncPresetManager implements IAsyncPresetManager {
     private static void info(String msg) {
         StockMarketLogger logger = getLogger();
         if (logger != null)
-            logger.info("[AsyncPresetManager] " + msg);
+            logger.debug("[AsyncPresetManager] " + msg);
     }
     private static void error(String msg) {
         StockMarketLogger logger = getLogger();

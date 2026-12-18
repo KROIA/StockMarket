@@ -65,6 +65,12 @@ public final class MarketDisplayPeripheral extends DrawingPeripheral {
         return LuaAwait.await(computer, logic().setPair(LuaArgs.item(args, 0), LuaArgs.item(args, 1)));
     }
 
+    /** SM-500: setIndex(nameOrId): shows an investment index (number or name, no pair mode). Drops the stored view. */
+    @LuaFunction(mainThread = true)
+    public final MethodResult setIndex(IComputerAccess computer, IArguments args) throws LuaException {
+        return LuaAwait.await(computer, logic().setIndex(LuaArgs.item(args, 0)));
+    }
+
     /** clearPair(): back to the item/money chart. */
     @LuaFunction(mainThread = true)
     public final MethodResult clearPair(IComputerAccess computer) {

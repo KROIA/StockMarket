@@ -94,7 +94,7 @@ public class PresetUpdateRequest extends StockMarketGenericRequest<PresetUpdateR
 
         // Persist updated presets to JSON files
         presetManager.saveAll(DataManager.getPresetPath());
-        info("Updated " + input.presets().size() + " preset(s)");
+        action("Updated " + input.presets().size() + " preset(s)");
         return CompletableFuture.completedFuture(true);
     }
 

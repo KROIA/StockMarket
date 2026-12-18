@@ -1,0 +1,54 @@
+{
+  "id": "pillager_raid_trade_road",
+  "picture": "pillager_raid_trade_road.png",
+  "headline": {
+    "en_us": "Pillagers raid the eastern trade road!",
+    "zh_cn": "掠夺者袭击东部商路！",
+    "de_de": "Plünderer überfallen die östliche Handelsstraße!"
+  },
+  "text": {
+    "en_us": "A pillager patrol has ambushed three caravans on the eastern road. Villages are arming themselves in a hurry - crossbows, arrows and shields are flying off the racks, while the emeralds the caravans carried are now in pillager hands.",
+    "zh_cn": "一支掠夺者巡逻队在东部道路上伏击了三支商队。各村匆忙武装起来——弩、箭和盾牌被抢购一空，而商队携带的绿宝石如今落入了掠夺者手中。",
+    "de_de": "Eine Plünderer-Patrouille hat auf der Oststraße drei Karawanen überfallen. Die Dörfer rüsten sich eilig - Armbrüste, Pfeile und Schilde verschwinden aus den Regalen, während die Smaragde der Karawanen jetzt in den Händen der Plünderer sind."
+  },
+  "category": "conflict",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:crossbow",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:arrow",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:shield",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:emerald",
+      "weightFactor": 0.2
+    }
+  ],
+  "chains": [
+    {
+      "eventId": "raid_repelled_totems",
+      "on": "completion",
+      "chance": 0.4,
+      "delaySeconds": {
+        "min": 600,
+        "max": 1800
+      }
+    }
+  ]
+}

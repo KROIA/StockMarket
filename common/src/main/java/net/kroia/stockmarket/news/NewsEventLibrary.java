@@ -346,7 +346,7 @@ public class NewsEventLibrary {
             // Last-resort guard: reload must never throw (plan §1). Keep the old pool.
             report.addError("", null, "unexpected exception during reload — keeping "
                     + definitions.size() + " previously loaded definition(s): " + e);
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] Unexpected exception during reload", e);
+            StockMarketMod.LOGGER.error("Unexpected exception during reload", e);
         }
         lastReport = report;
         logReport(report);
@@ -442,7 +442,7 @@ public class NewsEventLibrary {
 
         definitions = newDefinitions;
         schedulerConfig = newScheduler;
-        StockMarketMod.LOGGER.info("[NewsEventLibrary] Loaded {} news event definition(s) from {} file(s) in {}",
+        StockMarketMod.LOGGER.info("Loaded {} news event definition(s) from {} file(s) in {}",
                 newDefinitions.size(), files.size(), newsDir);
     }
 
@@ -495,12 +495,12 @@ public class NewsEventLibrary {
         try {
             DefaultNewsEvents.writeMissingEventFiles(newsDir, added);
         } catch (IOException e) {
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] Failed to write healed default news event file(s)"
+            StockMarketMod.LOGGER.error("Failed to write healed default news event file(s)"
                     + " - in-memory heal kept", e);
         }
 
         StockMarketMod.LOGGER.info(
-                "[NewsEventLibrary] Self-healed {} shipped default news event(s) missing from the news folder: {}",
+                "Self-healed {} shipped default news event(s) missing from the news folder: {}",
                 added.size(), added);
     }
 
@@ -853,13 +853,13 @@ public class NewsEventLibrary {
     private static void logReport(ValidationReport report) {
         for (ValidationReport.Entry entry : report.getEntries()) {
             if (entry.severity() == ValidationReport.Severity.ERROR) {
-                StockMarketMod.LOGGER.error("[NewsEventLibrary] {}", entry);
+                StockMarketMod.LOGGER.error("{}", entry);
             } else {
-                StockMarketMod.LOGGER.warn("[NewsEventLibrary] {}", entry);
+                StockMarketMod.LOGGER.warn("{}", entry);
             }
         }
         if (report.hasErrors() || report.hasWarnings()) {
-            StockMarketMod.LOGGER.info("[NewsEventLibrary] Reload finished with {}", report.summary());
+            StockMarketMod.LOGGER.info("Reload finished with {}", report.summary());
         }
     }
 }

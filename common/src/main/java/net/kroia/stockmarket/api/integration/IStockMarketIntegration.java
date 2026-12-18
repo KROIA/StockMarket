@@ -138,4 +138,31 @@ public interface IStockMarketIntegration {
      *         for trading
      */
     boolean isMarketOpen(@NotNull ItemID subject);
+
+    /**
+     * SM-492: returns the item all markets trade against (Mod Setting {@code MARKET.CURRENCY}). BankSystem calls it
+     * reflectively by name (no parameters), so the name and signature must stay stable.
+     * <p>
+     * On the master this is the live value. A slave does not hold the setting: it asks the master without blocking
+     * and returns the last answer; until the first answer arrives (the first call or two) it returns the slave's
+     * local setting value, which may differ from the master's. Never null.
+     * <p>
+     * Server-thread only.
+     *
+     * @return the trading currency ItemID; {@link ItemID#INVALID_ID} only if StockMarket is not initialized
+     */
+    @NotNull ItemID getTradingCurrency();
+
+    /**
+     * SM-433 / BS-317: closes the investment account of a bank account: every position is closed at the last price
+     * without an order, the isolated balances return to the main balance and the main balance is deposited into the
+     * bank account. BankSystem calls it (by reflection, name and signature fixed) before it deletes an account or
+     * pays out a removed user. If the payout fails (e.g. the bank account is locked) the money stays in the
+     * investment account and a warning is logged.
+     * <p>
+     * Server-thread only, master only; a no-op on a slave or for an account without investments.
+     *
+     * @param accountNr the bank account number
+     */
+    void closeInvestmentAccount(int accountNr);
 }
