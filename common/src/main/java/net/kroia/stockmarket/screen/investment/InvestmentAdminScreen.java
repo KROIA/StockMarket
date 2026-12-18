@@ -235,7 +235,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     private void goBack()
     {
-        Minecraft.getInstance().tell(this::onClose);
+        Minecraft.getInstance().execute(this::onClose);
     }
 
     // ── loading ──────────────────────────────────────────────────────────────
@@ -420,7 +420,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         if (queue.isEmpty()) return;
         List<String> lines = new ArrayList<>();
         for (int k = 0; k < queue.size(); k++) lines.add((k + 1) + " - " + queue.get(k).effect());
-        Minecraft.getInstance().setScreen(InvestmentAdminDialog.confirm(this,
+        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.confirm(this,
                 InvestmentUi.tr("admin.confirm_title", queue.size(), accountNr), lines, InvestmentUi.tr("admin.confirm_warn"), this::send));
     }
 
@@ -446,7 +446,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         }
         if (status == Status.OK) return;
         String key = status == Status.REVISION_CHANGED ? "changed" : "status_" + status.name().toLowerCase(Locale.ROOT);
-        Minecraft.getInstance().setScreen(InvestmentAdminDialog.notice(this, InvestmentUi.tr("admin." + key + "_title"),
+        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.notice(this, InvestmentUi.tr("admin." + key + "_title"),
                 InvestmentUi.tr("admin." + key + "_text")));
     }
 
@@ -637,7 +637,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     private void editBalance(MoneyRow r)
     {
-        Minecraft.getInstance().setScreen(InvestmentAdminDialog.amount(this, InvestmentUi.tr("admin.amount_title", r.name()), r.balance(),
+        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.amount(this, InvestmentUi.tr("admin.amount_title", r.name()), r.balance(),
                 amount -> queue(r.item() == null ? InvestmentAdminAction.of(Kind.SET_MAIN_BALANCE, ItemID.INVALID_ID, 0, amount, false)
                         : InvestmentAdminAction.of(Kind.SET_ISOLATED_BALANCE, r.item(), 0, amount, false))));
     }

@@ -72,9 +72,9 @@ public class InvestmentAdminDialog extends StockMarketGuiScreen
             frame.addChild(amountBox);
             frame.addChild(effect);
         }
-        cancelBtn = InvestmentUi.button(InvestmentUi.tr("admin.cancel"), () -> Minecraft.getInstance().tell(this::onClose));
+        cancelBtn = InvestmentUi.button(InvestmentUi.tr("admin.cancel"), () -> Minecraft.getInstance().execute(this::onClose));
         okBtn = InvestmentUi.button(okText, () -> {
-            Minecraft.getInstance().tell(this::onClose);
+            Minecraft.getInstance().execute(this::onClose);
             if (onOk != null) onOk.run();
             if (onAmount != null) onAmount.accept(amount());
         });
