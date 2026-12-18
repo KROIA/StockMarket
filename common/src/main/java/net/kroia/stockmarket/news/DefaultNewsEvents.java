@@ -162,7 +162,7 @@ public final class DefaultNewsEvents {
     public static boolean writeDefaultFiles(Path newsDir) {
         if (DEFAULT_EVENT_IDS.isEmpty()) {
             // Resource missing or unparsable (already logged): never write an empty/broken set.
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] No shipped default news events available -"
+            StockMarketMod.LOGGER.error("No shipped default news events available -"
                     + " {} not generated", DEFAULT_EVENTS_DIR);
             return false;
         }
@@ -172,11 +172,11 @@ public final class DefaultNewsEvents {
                 Files.writeString(scheduler, schedulerFileText(), StandardCharsets.UTF_8);
             }
             writeMissingEventFiles(newsDir, EVENT_TEXTS.keySet());
-            StockMarketMod.LOGGER.info("[NewsEventLibrary] Generated default news events in {}",
+            StockMarketMod.LOGGER.info("Generated default news events in {}",
                     newsDir.resolve(DEFAULT_EVENTS_DIR));
             return true;
         } catch (IOException e) {
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] Failed to write default news events", e);
+            StockMarketMod.LOGGER.error("Failed to write default news events", e);
             return false;
         }
     }
@@ -235,7 +235,7 @@ public final class DefaultNewsEvents {
             }
         } catch (Exception e) {
             StockMarketMod.LOGGER.error(
-                    "[NewsEventLibrary] Failed to parse the shipped default news events JSON", e);
+                    "Failed to parse the shipped default news events JSON", e);
         }
         return null;
     }
@@ -291,7 +291,7 @@ public final class DefaultNewsEvents {
         try {
             if (Files.exists(eventsDir)) {
                 Files.move(legacy, backup, StandardCopyOption.REPLACE_EXISTING);
-                StockMarketMod.LOGGER.warn("[NewsEventLibrary] {} and the {}/ folder both exist - the folder wins;"
+                StockMarketMod.LOGGER.warn("{} and the {}/ folder both exist - the folder wins;"
                         + " the old file was renamed to {} without splitting", LEGACY_FILE_NAME,
                         DEFAULT_EVENTS_DIR, backup.getFileName());
                 return;
@@ -306,7 +306,7 @@ public final class DefaultNewsEvents {
                 rootEl = null;
             }
             if (rootEl == null || !rootEl.isJsonObject()) {
-                StockMarketMod.LOGGER.warn("[NewsEventLibrary] {} is not a valid JSON object - not split"
+                StockMarketMod.LOGGER.warn("{} is not a valid JSON object - not split"
                         + " into {}/, left in place", LEGACY_FILE_NAME, DEFAULT_EVENTS_DIR);
                 return;
             }
@@ -316,7 +316,7 @@ public final class DefaultNewsEvents {
             if (schedulerEl != null) {
                 Path schedulerFile = newsDir.resolve(SCHEDULER_FILE_NAME);
                 if (Files.exists(schedulerFile)) {
-                    StockMarketMod.LOGGER.warn("[NewsEventLibrary] {} already exists - the scheduler block of {}"
+                    StockMarketMod.LOGGER.warn("{} already exists - the scheduler block of {}"
                             + " was not copied (still in {})", SCHEDULER_FILE_NAME, LEGACY_FILE_NAME,
                             backup.getFileName());
                 } else {
@@ -335,7 +335,7 @@ public final class DefaultNewsEvents {
                 for (int i = 0; i < events.size(); i++) {
                     JsonElement el = events.get(i);
                     if (!el.isJsonObject()) {
-                        StockMarketMod.LOGGER.warn("[NewsEventLibrary] {} events entry {} is not an object -"
+                        StockMarketMod.LOGGER.warn("{} events entry {} is not an object -"
                                 + " not split (still in {})", LEGACY_FILE_NAME, i, backup.getFileName());
                         continue;
                     }
@@ -346,11 +346,11 @@ public final class DefaultNewsEvents {
                 }
             }
             Files.move(legacy, backup, StandardCopyOption.REPLACE_EXISTING);
-            StockMarketMod.LOGGER.info("[NewsEventLibrary] Split {} into {} event file(s) in {}/ and {};"
+            StockMarketMod.LOGGER.info("Split {} into {} event file(s) in {}/ and {};"
                     + " the old file is kept as {}", LEGACY_FILE_NAME, written, DEFAULT_EVENTS_DIR,
                     SCHEDULER_FILE_NAME, backup.getFileName());
         } catch (Exception e) {
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] Failed to split " + LEGACY_FILE_NAME
+            StockMarketMod.LOGGER.error("Failed to split " + LEGACY_FILE_NAME
                     + " into " + DEFAULT_EVENTS_DIR + "/", e);
         }
     }
@@ -422,11 +422,11 @@ public final class DefaultNewsEvents {
                         NewsEventLibrary.SchedulerConfig.DEFAULT_MAX_SECONDS_BETWEEN_EVENTS);
             }
             Files.writeString(file, JsonUtilities.toPrettyString(rootEl), StandardCharsets.UTF_8);
-            StockMarketMod.LOGGER.info("[NewsEventLibrary] Moved the news scheduler in {} to the 2.2 defaults"
+            StockMarketMod.LOGGER.info("Moved the news scheduler in {} to the 2.2 defaults"
                     + " (rarer, longer, weaker events)", file);
             return true;
         } catch (Exception e) {
-            StockMarketMod.LOGGER.warn("[NewsEventLibrary] Could not migrate the scheduler block of {}"
+            StockMarketMod.LOGGER.warn("Could not migrate the scheduler block of {}"
                     + " - file left unchanged", file, e);
             return false;
         }
@@ -482,7 +482,7 @@ public final class DefaultNewsEvents {
             }
             return false;
         } catch (Exception e) {
-            StockMarketMod.LOGGER.warn("[NewsEventLibrary] Could not migrate luxury_goods_tax in {}"
+            StockMarketMod.LOGGER.warn("Could not migrate luxury_goods_tax in {}"
                     + " - file left unchanged", file, e);
             return false;
         }
@@ -517,17 +517,17 @@ public final class DefaultNewsEvents {
                 if (!old.equals(current) && !oldWithoutZh.equals(current)) continue;
                 Files.writeString(file, shipped, StandardCharsets.UTF_8);
                 rewritten++;
-                StockMarketMod.LOGGER.info("[NewsEventLibrary] Updated the unedited {} event in {}"
+                StockMarketMod.LOGGER.info("Updated the unedited {} event in {}"
                         + " (now slowly reverts its permanent event)", id, file);
             } catch (Exception e) {
-                StockMarketMod.LOGGER.warn("[NewsEventLibrary] Could not migrate {} - file left unchanged", file, e);
+                StockMarketMod.LOGGER.warn("Could not migrate {} - file left unchanged", file, e);
             }
         }
         return rewritten;
     }
 
     private static void logLuxuryTaxMigrated(Path file) {
-        StockMarketMod.LOGGER.info("[NewsEventLibrary] Updated the unedited luxury_goods_tax"
+        StockMarketMod.LOGGER.info("Updated the unedited luxury_goods_tax"
                 + " event in {} (fires once until repealed)", file);
     }
 
@@ -609,7 +609,7 @@ public final class DefaultNewsEvents {
                 try {
                     JsonParser.parseString(eventText).getAsJsonObject();
                 } catch (Exception e) {
-                    StockMarketMod.LOGGER.error("[NewsEventLibrary] Skipping unparsable default news event "
+                    StockMarketMod.LOGGER.error("Skipping unparsable default news event "
                             + path, e);
                     continue;
                 }
@@ -618,7 +618,7 @@ public final class DefaultNewsEvents {
                 events.append(indent(eventText, "    "));
             }
             if (events.isEmpty()) {
-                StockMarketMod.LOGGER.error("[NewsEventLibrary] No default news event could be loaded from {}"
+                StockMarketMod.LOGGER.error("No default news event could be loaded from {}"
                         + " - running without default news events", RESOURCE_DIR);
                 return "";
             }
@@ -626,7 +626,7 @@ public final class DefaultNewsEvents {
             return "{\n  \"scheduler\": " + indent(scheduler, "  ").substring(2)
                     + ",\n  \"events\": [\n" + events + "\n  ]\n}\n";
         } catch (Exception e) {
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] Could not parse the default news resources in "
+            StockMarketMod.LOGGER.error("Could not parse the default news resources in "
                     + RESOURCE_DIR + " - running without default news events", e);
             return "";
         }
@@ -643,12 +643,12 @@ public final class DefaultNewsEvents {
     public static @Nullable String readResource(String path) {
         try (InputStream in = DefaultNewsEvents.class.getResourceAsStream(path)) {
             if (in == null) {
-                StockMarketMod.LOGGER.error("[NewsEventLibrary] Missing default news resource {}", path);
+                StockMarketMod.LOGGER.error("Missing default news resource {}", path);
                 return null;
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         } catch (IOException e) {
-            StockMarketMod.LOGGER.error("[NewsEventLibrary] Could not read default news resource " + path, e);
+            StockMarketMod.LOGGER.error("Could not read default news resource " + path, e);
             return null;
         }
     }

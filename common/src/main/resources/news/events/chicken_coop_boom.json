@@ -1,0 +1,48 @@
+{
+  "id": "chicken_coop_boom",
+  "picture": "chicken_coop_boom.png",
+  "headline": {
+    "en_us": "Every backyard gets a chicken coop",
+    "zh_cn": "家家后院都养起了鸡",
+    "de_de": "Jeder Hinterhof bekommt einen Hühnerstall"
+  },
+  "text": {
+    "en_us": "Cheap fences and a good grain year have turned every backyard into a chicken coop. Eggs, chicken and feathers are everywhere, and poultry traders are struggling to find buyers.",
+    "zh_cn": "便宜的栅栏和谷物丰年让每个后院都变成了鸡舍。鸡蛋、鸡肉和羽毛随处可见，家禽商贩很难找到买家。",
+    "de_de": "Billige Zäune und ein gutes Getreidejahr haben jeden Hinterhof in einen Hühnerstall verwandelt. Eier, Hühnerfleisch und Federn gibt es überall, und die Geflügelhändler finden kaum noch Käufer."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.22,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:egg",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:chicken",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:cooked_chicken",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:feather",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:wheat_seeds",
+      "weightFactor": -0.2
+    }
+  ]
+}

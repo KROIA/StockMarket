@@ -1,0 +1,44 @@
+{
+  "id": "bamboo_scaffolding_boom",
+  "picture": "bamboo_scaffolding_boom.png",
+  "headline": {
+    "en_us": "Tower building boom - bamboo scaffolding everywhere",
+    "zh_cn": "高塔建设热潮——竹脚手架随处可见",
+    "de_de": "Turmbau-Boom - überall Bambusgerüste"
+  },
+  "text": {
+    "en_us": "Every guild wants its own tower in the city skyline, and bamboo scaffolding now climbs up half the buildings in town. Jungle traders are shipping bamboo north by the raft load.",
+    "zh_cn": "每个公会都想在城市天际线上拥有自己的高塔，如今城里一半的建筑都搭着竹脚手架。丛林商人正用木筏成批向北运送竹子。",
+    "de_de": "Jede Gilde will ihren eigenen Turm in der Stadtsilhouette, und Bambusgerüste ranken sich jetzt an der Hälfte der Gebäude empor. Dschungelhändler verschiffen Bambus floßweise nach Norden."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.28,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:scaffolding",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:bamboo",
+      "weightFactor": 0.9
+    },
+    {
+      "item": "minecraft:bamboo_block",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:stone_bricks",
+      "weightFactor": 0.2
+    }
+  ]
+}

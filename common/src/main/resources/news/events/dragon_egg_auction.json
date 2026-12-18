@@ -1,0 +1,50 @@
+{
+  "id": "dragon_egg_auction",
+  "picture": "dragon_egg_auction.png",
+  "headline": {
+    "en_us": "The dragon egg goes under the hammer!",
+    "zh_cn": "龙蛋即将拍卖！",
+    "de_de": "Das Drachenei kommt unter den Hammer!"
+  },
+  "text": {
+    "en_us": "The adventurer who brought back the dragon egg has put it up for auction, and the richest families in the land are gathering in the city. Bidders are selling off end crystals and elytra to raise funds.",
+    "zh_cn": "带回龙蛋的冒险者将其拿出来拍卖，国内最富有的家族纷纷聚集到城中。竞拍者正在变卖末影水晶和鞘翅以筹集资金。",
+    "de_de": "Der Abenteurer, der das Drachenei zurückgebracht hat, versteigert es, und die reichsten Familien des Landes versammeln sich in der Stadt. Bieter verkaufen Endkristalle und Elytren, um Geld aufzutreiben."
+  },
+  "category": "rumors",
+  "weight": 2,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.5,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 6000,
+    "noise": 0.08
+  },
+  "markets": [
+    {
+      "item": "minecraft:dragon_egg",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:end_crystal",
+      "weightFactor": -0.25
+    },
+    {
+      "item": "minecraft:elytra",
+      "weightFactor": -0.2
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyEquals",
+      "key": "frontier",
+      "value": "end_breached"
+    },
+    {
+      "type": "notFired",
+      "eventId": "dragon_egg_auction"
+    }
+  ]
+}

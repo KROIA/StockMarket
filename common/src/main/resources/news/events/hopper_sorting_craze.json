@@ -1,0 +1,44 @@
+{
+  "id": "hopper_sorting_craze",
+  "picture": "hopper_sorting_craze.png",
+  "headline": {
+    "en_us": "Sorting halls are the new fashion - hoppers in short supply",
+    "zh_cn": "分拣大厅成新潮——漏斗供不应求",
+    "de_de": "Sortierhallen sind der letzte Schrei - Trichter werden knapp"
+  },
+  "text": {
+    "en_us": "Every merchant now wants a sorting hall that files goods into the right chest without a clerk. Hoppers and comparators are disappearing from the shelves, and the iron needed to build them is starting to feel the pull.",
+    "zh_cn": "如今每个商人都想要一座无需文员、能把货物自动送进正确箱子的分拣大厅。漏斗和比较器正从货架上消失，制造它们所需的铁也开始感受到拉动。",
+    "de_de": "Jeder Händler will jetzt eine Sortierhalle, die Waren ohne Schreiber in die richtige Truhe legt. Trichter und Komparatoren verschwinden aus den Regalen, und auch das dafür nötige Eisen spürt den Sog."
+  },
+  "category": "technology",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.25,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:hopper",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:comparator",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:chest",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:iron_ingot",
+      "weightFactor": 0.15
+    }
+  ]
+}

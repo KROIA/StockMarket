@@ -17,6 +17,9 @@ import net.kroia.stockmarket.api.marketmanager.IAsyncMarketManager;
 import net.kroia.stockmarket.networking.request.ActiveOrdersRequest;
 import net.kroia.stockmarket.networking.request.CancelOrderRequest;
 import net.kroia.stockmarket.networking.request.CreateOrderRequest;
+import net.kroia.stockmarket.networking.request.MarketPriceHistoryRequest;
+import net.kroia.stockmarket.networking.request.OrderbookVolumeRequest;
+import net.kroia.stockmarket.util.PriceHistoryData;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.util.StockMarketGenericRequest;
@@ -120,6 +123,80 @@ public final class MarketInterfaceLogic {
                 return market.getCurrentMarketPriceAsync().thenCombine(scale(), MarketInterfaceLogic::real);
             });
         });
+    }
+
+    /**
+     * bookVolume(item, price [, endPrice]) -> the order book volume at one price, or summed over [price, endPrice] with both
+     * ends included (given in either order). Always positive: the absolute volumes of the bid side (below the market price)
+     * and the ask side (from the market price up) are added, read from the same book the order book screen shows (resting
+     * orders plus virtual depth, {@link OrderbookVolumeRequest}). Prices are rounded to the raw price unit of the market.
+     * ponytail: a level exactly at the market price counts as ask side, and a range spanning many raw units is sampled
+     * by the book the way the screen does; split the call if exact sums are needed.
+     */
+    public CompletableFuture<Object[]> bookVolume(Object item, double price, @Nullable Double endPrice) {
+        return run(() -> {
+            ItemID id = item(item);
+            double end = endPrice == null ? price : endPrice;
+            if (!(price >= 0) || !(end >= 0) || Double.isInfinite(price) || Double.isInfinite(end))
+                throw new LuaFailure("invalid price");
+            return markets().getMarketAsync(id).thenCompose(market -> {
+                if (market == null)
+                    return CompletableFuture.<Double>failedFuture(new LuaFailure(noMarket(String.valueOf(item))));
+                return market.getCurrentMarketPriceAsync().thenCombine(scale(), (current, scale) -> {
+                    long lo = BankManager.convertToRawAmountStatic(Math.min(price, end), scale);
+                    long hi = BankManager.convertToRawAmountStatic(Math.max(price, end), scale);
+                    return new CompletableFuture[]{
+                            sideVolume(id, lo, Math.min(hi, current - 1), scale),
+                            sideVolume(id, Math.max(lo, current), hi, scale)};
+                }).thenCompose(parts -> {
+                    @SuppressWarnings("unchecked")
+                    CompletableFuture<Double> bids = parts[0], asks = parts[1];
+                    return bids.thenCombine(asks, Double::sum);
+                });
+            });
+        });
+    }
+
+    /** The absolute book volume over the raw prices [from, to] (0 when empty), as one single-chunk volume request. */
+    private CompletableFuture<Double> sideVolume(ItemID id, long from, long to, int scale) {
+        if (from > to)
+            return CompletableFuture.completedFuture(0.0);
+        // the request's end is exclusive, so ask up to to + 1
+        return send(StockMarketModBackend.getServerInstances().NETWORKING.ORDERBOOK_VOLUME_REQUEST,
+                new OrderbookVolumeRequest.InputData(id, real(from, scale), real(to + 1, scale), 1))
+                .thenApply(out -> out.volumes().length == 0 ? 0.0 : Math.abs((double) out.volumes()[0]));
+    }
+
+    /**
+     * volume(item, startTime, endTime) -> volume, fromTime, toTime: the traded volume over whole candles of the market's base
+     * candle interval (the CANDLE_TIME setting). Times are epoch milliseconds (given in either order); the range is widened
+     * to the candle containing the start and the candle containing the end, so both ends are included. fromTime and toTime
+     * are the range actually used: from is the start of the first candle, to the end (exclusive) of the last one.
+     * ponytail: the interval is read from this server's setting; a range longer than the server's per-response candle cap is refused.
+     */
+    public CompletableFuture<Object[]> volume(Object item, double startTime, double endTime) {
+        return run(() -> {
+            ItemID id = item(item);
+            if (!(startTime >= 0) || !(endTime >= 0) || Double.isInfinite(startTime) || Double.isInfinite(endTime))
+                throw new LuaFailure("invalid time");
+            long candleMs = Math.max(1L, StockMarketModBackend.getServerInstances().SERVER_SETTINGS.MARKET.CANDLE_TIME.get());
+            long from = PriceHistoryData.floorTime((long) Math.min(startTime, endTime), candleMs);
+            long to = PriceHistoryData.floorTime((long) Math.max(startTime, endTime), candleMs) + candleMs;
+            return markets().getMarketAsync(id).thenCompose(market -> {
+                if (market == null)
+                    return CompletableFuture.<PriceHistoryData>failedFuture(new LuaFailure(noMarket(String.valueOf(item))));
+                return send(StockMarketModBackend.getServerInstances().NETWORKING.MARKET_PRICE_HISTORY_REQUEST,
+                        new MarketPriceHistoryRequest.InputData(id, candleMs, from, to, 0, false));
+            }).thenApply(data -> {
+                if (data.isTruncated())
+                    throw new LuaFailure("time range too long");
+                double sum = 0;
+                for (PriceHistoryData.Candle candle : data.getCandles())
+                    if (candle.openTimestamp >= from && candle.openTimestamp < to)
+                        sum += candle.tradedVolume;
+                return new double[]{sum, from, to};
+            });
+        }).thenApply(r -> r.length == 1 && r[0] instanceof double[] d ? new Object[]{d[0], d[1], d[2]} : r);
     }
 
     /** orders(account) -> { {id, item, type = "buy"|"sell", amount, filled, price}, ... }: the open limit orders of the account */

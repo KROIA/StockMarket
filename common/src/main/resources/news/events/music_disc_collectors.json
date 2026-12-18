@@ -1,0 +1,65 @@
+{
+  "id": "music_disc_collectors",
+  "picture": "music_disc_collectors.png",
+  "headline": {
+    "en_us": "Music disc collectors bid up rare records",
+    "zh_cn": "唱片收藏家竞价抢购稀有唱片",
+    "de_de": "Schallplattensammler treiben die Preise seltener Platten hoch"
+  },
+  "text": {
+    "en_us": "A traveling bard has made jukebox evenings the fashion, and collectors are hunting every music disc they can find. Rare discs change hands at auction for small fortunes, and jukeboxes are back in every tavern.",
+    "zh_cn": "一位游吟诗人让唱片机之夜风靡一时，收藏家们四处搜寻每一张唱片。稀有唱片在拍卖会上以不菲价格易手，唱片机又回到了每家酒馆。",
+    "de_de": "Ein fahrender Barde hat Plattenspieler-Abende in Mode gebracht, und Sammler jagen jeder Schallplatte nach, die sie finden können. Seltene Platten wechseln auf Auktionen für kleine Vermögen den Besitzer, und in jeder Taverne steht wieder ein Plattenspieler."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "sequences": [
+    {
+      "name": "collector_fever",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "buzz",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.2,
+          "curve": "linear",
+          "noise": 0.05
+        },
+        {
+          "name": "auction_peak",
+          "durationSeconds": {
+            "min": 600,
+            "max": 900
+          },
+          "targetFactor": 0.4,
+          "curve": "linear",
+          "noise": 0.08
+        },
+        {
+          "name": "fade",
+          "durationSeconds": {
+            "min": 1800,
+            "max": 3000
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential",
+          "noise": 0.04
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:music_disc_*",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:jukebox",
+      "weightFactor": 0.6
+    }
+  ]
+}

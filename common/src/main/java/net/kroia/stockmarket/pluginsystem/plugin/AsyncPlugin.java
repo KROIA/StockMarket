@@ -45,7 +45,7 @@ public class AsyncPlugin implements IAsyncPlugin {
 
     private static void info(String msg)
     {
-        BACKEND_INSTANCES.LOGGER.info("[AsyncPlugin] " + msg);
+        BACKEND_INSTANCES.LOGGER.debug("[AsyncPlugin] " + msg);
     }
     private static void error(String msg)
     {

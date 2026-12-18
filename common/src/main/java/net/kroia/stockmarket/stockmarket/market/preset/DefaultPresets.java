@@ -209,6 +209,7 @@ public class DefaultPresets {
             p("minecraft:blue_ice", 8, 20),
             p("minecraft:snow_block", 1, 100),
             p("minecraft:moss_block", 3, 60),
+            p("minecraft:moss_carpet", 1, 80),
             p("minecraft:sculk", 5, 30)
         ));
     }
@@ -248,6 +249,7 @@ public class DefaultPresets {
         return new MarketPresetCategory("Ore", List.of(
             // Raw materials and processed forms
             p("minecraft:coal", 8, 50),
+            p("minecraft:charcoal", 6, 40),
             p("minecraft:raw_iron", 12, 35),
             p("minecraft:raw_copper", 7, 45),
             p("minecraft:raw_gold", 35, 18),
@@ -334,6 +336,7 @@ public class DefaultPresets {
             p("minecraft:sweet_berries", 2, 50),
             p("minecraft:glow_berries", 3, 30),
             p("minecraft:honey_bottle", 8, 20),
+            p("minecraft:honeycomb", 3, 30),
             p("minecraft:sugar", 2, 60),
             p("minecraft:tropical_fish", 4, 20),
             p("minecraft:pufferfish", 5, 15)
@@ -352,6 +355,7 @@ public class DefaultPresets {
             p("minecraft:potato", 3, 60),
             p("minecraft:melon", 5, 40),
             p("minecraft:pumpkin", 5, 40),
+            p("minecraft:carved_pumpkin", 7, 25),
             p("minecraft:cocoa_beans", 2, 40),
             p("minecraft:sugar_cane", 2, 70),
             p("minecraft:bamboo", 2, 80),
@@ -725,6 +729,7 @@ public class DefaultPresets {
             p("minecraft:purpur_pillar", 6, 12),
             p("minecraft:chorus_plant", 3, 20),
             p("minecraft:chorus_flower", 10, 10),
+            p("minecraft:popped_chorus_fruit", 10, 12),
             p("minecraft:end_rod", 8, 12),
             p("minecraft:dragon_egg", 5000, 0.1f),
             p("minecraft:shulker_box", 250, 2)
@@ -762,7 +767,7 @@ public class DefaultPresets {
     // ── 25. Miscellaneous ──────────────────────────────────────────────
 
     private static MarketPresetCategory miscellaneous() {
-        return new MarketPresetCategory("Miscellaneous", List.of(
+        List<MarketPreset> presets = new ArrayList<>(List.of(
             // Paper and books
             p("minecraft:book", 6, 30),
             p("minecraft:paper", 3, 50),
@@ -834,14 +839,21 @@ public class DefaultPresets {
             p("minecraft:netherite_block", 22000, 0.5f),
             p("minecraft:coal_block", 70, 15),
             p("minecraft:amethyst_block", 40, 12),
+            p("minecraft:quartz_block", 36, 10),
             // Misc special blocks
             p("minecraft:budding_amethyst", 100, 2),
             p("minecraft:tinted_glass", 15, 15),
             p("minecraft:pointed_dripstone", 5, 20),
             p("minecraft:decorated_pot", 10, 10),
             p("minecraft:suspicious_gravel", 8, 8),
-            p("minecraft:suspicious_sand", 8, 8)
+            p("minecraft:suspicious_sand", 8, 8),
+            p("minecraft:beacon", 2300, 0.5f)
         ));
+        // Pottery sherds (archaeology loot)
+        for (String sherd : new String[] {"angler", "archer", "arms_up", "blade", "brewer", "burn", "danger", "explorer", "flow", "friend", "guster", "heart", "heartbreak", "howl", "miner", "mourner", "plenty", "prize", "scrape", "sheaf", "shelter", "skull", "snort"}) {
+            presets.add(p("minecraft:" + sherd + "_pottery_sherd", 12, 5));
+        }
+        return new MarketPresetCategory("Miscellaneous", presets);
     }
 
     // ── 26. Banner ─────────────────────────────────────────────────────
@@ -859,20 +871,26 @@ public class DefaultPresets {
     // ── 28. EnchantedBook (requires RegistryAccess) ────────────────────
 
     /**
-     * Generates enchanted book presets for all enchantments at max level.
-     * Price scales with max level: base 30 + 40 per level.
+     * SM-515: one single-enchantment book preset per registered enchantment (vanilla and modded) and level 1..maxLevel.
+     * Price = rarity factor * (30 + 40 * level), rarity factor 1.0 (weight 10, common) to 2.35 (weight 1, very rare);
+     * abundance = 3 * weight / 10 / level (at least 0.3), so rarer enchantments and higher levels are thinner markets.
      */
-    private static MarketPresetCategory enchantedBooks(RegistryAccess registries) {
+    public static MarketPresetCategory enchantedBooks(RegistryAccess registries) {
         // lookupOrThrow/listElements: identical API on 1.21.1 and 1.21.2 (registryOrThrow was removed in 1.21.2)
         HolderLookup.RegistryLookup<Enchantment> reg = registries.lookupOrThrow(Registries.ENCHANTMENT);
         List<MarketPreset> presets = new ArrayList<>();
 
         for (Holder.Reference<Enchantment> ref : reg.listElements().toList()) {
             try {
-                int maxLevel = ref.value().getMaxLevel();
-                float price = 30 + maxLevel * 40;
-                MarketPreset preset = enchantedBook(reg, ref.key(), maxLevel, price, 3f);
-                if (preset != null) presets.add(preset);
+                Enchantment e = ref.value();
+                int weight = Math.max(1, Math.min(10, e.getWeight()));
+                float rarity = 1f + (10 - weight) * 0.15f;
+                for (int level = 1; level <= e.getMaxLevel(); level++) {
+                    float price = Math.round(rarity * (30 + 40 * level));
+                    float abundance = Math.max(0.3f, 3f * weight / 10f / level);
+                    MarketPreset preset = enchantedBook(reg, ref.key(), level, price, abundance);
+                    if (preset != null) presets.add(preset);
+                }
             } catch (Exception ignored) {
                 // Skip enchantments that fail to resolve
             }
