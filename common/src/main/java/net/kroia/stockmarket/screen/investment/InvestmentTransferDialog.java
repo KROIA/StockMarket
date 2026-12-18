@@ -83,7 +83,7 @@ public class InvestmentTransferDialog extends StockMarketGuiScreen
         amountBox.setOnTextChanged(t -> { errorText = ""; refresh(); });
         maxBtn = InvestmentUi.button(InvestmentUi.tr("max"), () -> { amountBox.setText(MoneyFormat.format(max()).replace("'", "")); refresh(); });
         hint.setTextColor(InvestmentUi.TEXT_WARN);
-        cancelBtn = InvestmentUi.button(InvestmentUi.tr("dialog.cancel"), () -> Minecraft.getInstance().tell(this::onClose));
+        cancelBtn = InvestmentUi.button(InvestmentUi.tr("dialog.cancel"), () -> Minecraft.getInstance().execute(this::onClose));
         okBtn = InvestmentUi.button(InvestmentUi.tr("dialog.ok." + mode.name().toLowerCase(java.util.Locale.ROOT)), this::confirm);
         if (mode == Mode.DEPOSIT) InvestmentUi.tip(okBtn, "deposit");
         if (mode == Mode.WITHDRAW) InvestmentUi.tip(okBtn, "withdraw");
