@@ -1,0 +1,59 @@
+{
+  "id": "tnt_ban_lifted",
+  "picture": "tnt_ban_lifted.png",
+  "headline": {
+    "en_us": "TNT ban lifted - blasters return to the mines",
+    "zh_cn": "TNT禁令解除——爆破工重返矿井",
+    "de_de": "TNT-Verbot aufgehoben - die Sprengmeister kehren in die Minen zurück"
+  },
+  "text": {
+    "en_us": "With new shoring rules in place, the council has lifted the TNT ban. Blasting crews are hiring again and the discount on explosives is expected to fade.",
+    "zh_cn": "随着新的支护规定落实，议会解除了TNT禁令。爆破队重新开始招人，炸药的折价预计将逐渐消失。",
+    "de_de": "Mit neuen Stützvorschriften hat der Rat das TNT-Verbot aufgehoben. Die Sprengtrupps stellen wieder ein, und der Abschlag auf Sprengstoff dürfte verschwinden."
+  },
+  "category": "politics",
+  "weight": 10,
+  "undoes": "tnt_mining_ban",
+  "undoDelaySeconds": {
+    "min": 259200,
+    "max": 1814400
+  },
+  "undoRepeatDelaySeconds": {
+    "min": 86400,
+    "max": 259200
+  },
+  "sequences": [
+    {
+      "name": "reversal",
+      "steps": [
+        {
+          "name": "reversal",
+          "durationSeconds": {
+            "min": 28800,
+            "max": 86400
+          },
+          "targetFactor": 0.22,
+          "curve": "linear",
+          "permanent": true
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:tnt",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:tnt_minecart",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:gunpowder",
+      "weightFactor": 0.4
+    }
+  ],
+  "records": {
+    "tnt_law": "allowed"
+  }
+}

@@ -94,6 +94,22 @@ public final class TradeAlerts {
         public static final String KIND_CYCLE = "pump_dump_cycle";
         /** Alert raised without structured data ({@link #raise(String, Component)}). */
         public static final String KIND_OTHER = "other";
+        /**
+         * SM-436: a liquidation loss exceeded the pool; the virtual bank covers the rest. account = the investment
+         * account, market = the item, amount = the shortfall in raw money.
+         */
+        public static final String KIND_INVESTMENT_SHORTFALL = "investment_shortfall";
+        /**
+         * SM-436: realized investment profit of one account within the profit window ({@code ProfitAlerts}, same
+         * threshold and window as {@link #KIND_PROFIT}). account = the investment account, market = the item of the
+         * fill that crossed the threshold, amount = the window's profit in raw money.
+         */
+        public static final String KIND_INVESTMENT_PROFIT = "investment_profit";
+        /**
+         * SM-436: a settlement payout to the bank account failed; the money stays in the main balance. account = the
+         * investment account, amount = the main balance in raw money.
+         */
+        public static final String KIND_INVESTMENT_PAYOUT_FAILED = "investment_payout_failed";
     }
 
     /**

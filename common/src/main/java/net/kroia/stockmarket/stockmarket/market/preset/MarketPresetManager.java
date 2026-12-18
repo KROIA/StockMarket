@@ -85,9 +85,31 @@ public class MarketPresetManager {
                     }
                 }
                 StockMarketMod.LOGGER.info("Loaded {} market preset categories", categories.size());
+                if (registries != null) addMissingEnchantedBooks(presetDir, registries);
             }
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to initialize market preset directory", e);
+        }
+    }
+
+    /**
+     * SM-515: older preset files hold only the max-level book per enchantment. Appends the default single-enchantment
+     * books (every level) that the loaded "EnchantedBook" category lacks; existing entries are never changed.
+     * Caveat: a default book an admin deleted comes back on the next start.
+     */
+    private void addMissingEnchantedBooks(Path presetDir, RegistryAccess registries) {
+        MarketPresetCategory cat = getCategory("EnchantedBook");
+        if (cat == null) return;
+        boolean added = false;
+        for (MarketPreset d : DefaultPresets.enchantedBooks(registries).getPresets()) {
+            boolean exists = false;
+            for (MarketPreset p : cat.getPresets())
+                if (p.getItemId().equals(d.getItemId()) && java.util.Objects.equals(p.components(), d.components())) { exists = true; break; }
+            if (!exists) { cat.getPresets().add(d); added = true; }
+        }
+        if (!added) return;
+        try { saveCategory(presetDir, cat); } catch (IOException e) {
+            StockMarketMod.LOGGER.error("Failed to save category: {}", cat.getCategory(), e);
         }
     }
 

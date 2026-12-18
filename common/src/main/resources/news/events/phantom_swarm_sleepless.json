@@ -1,0 +1,35 @@
+{
+  "id": "phantom_swarm_sleepless",
+  "picture": "phantom_swarm_sleepless.png",
+  "headline": {
+    "en_us": "Phantom swarms over the city - the sleepless buy beds",
+    "zh_cn": "幻翼成群盘旋城市上空——失眠者抢购床铺",
+    "de_de": "Phantomschwärme über der Stadt - die Schlaflosen kaufen Betten"
+  },
+  "text": {
+    "en_us": "After a week of festivals nobody has slept, and phantoms now darken the night sky. Beds are selling as fast as carpenters can stitch them, and hunters are bringing in more membranes than the menders can use.",
+    "zh_cn": "连续一周的节庆让人人都没合眼，如今幻翼遮蔽了夜空。木匠缝好一张床就卖掉一张，猎人带回的幻翼膜多到修补匠都用不完。",
+    "de_de": "Nach einer Woche voller Feste hat niemand geschlafen, und jetzt verdunkeln Phantome den Nachthimmel. Betten verkaufen sich so schnell, wie die Zimmerleute sie nähen können, und die Jäger bringen mehr Membranen, als die Flicker verarbeiten können."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "minecraft:*_bed",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:phantom_membrane",
+      "weightFactor": -0.4
+    }
+  ]
+}

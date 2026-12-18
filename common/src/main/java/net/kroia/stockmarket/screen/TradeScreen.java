@@ -8,12 +8,15 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.networking.packet.MarketChangedPacket;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.TabElement;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.networking.client_server.streaming.StreamSystem;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.api.integration.StockMarketClientIntegration;
 import net.kroia.stockmarket.client.company.ShareVisualHelpers;
+import net.kroia.stockmarket.screen.investment.InvestmentTab;
 import net.kroia.stockmarket.screen.uiElements.FavoritesBar;
 import net.kroia.stockmarket.screen.uiElements.OrderHistoryPanel;
 import net.kroia.stockmarket.screen.uiElements.PairSelectorWidget;
@@ -64,6 +67,9 @@ public class TradeScreen extends StockMarketGuiScreen {
         private static final String MONEY_MODE = Component.translatable(PREFIX + "mode_money").getString();
         private static final String PAIR_MODE = Component.translatable(PREFIX + "mode_pair").getString();
         private static final String NEWS = Component.translatable(PREFIX + "news").getString();
+        // SM-439: root tabs
+        private static final String ROOT_TAB_TRADING = Component.translatable(PREFIX + "root_tab_trading").getString();
+        private static final String ROOT_TAB_INVESTMENTS = Component.translatable(PREFIX + "root_tab_investments").getString();
         // T-159: titles of the order tabs below the chart
         private static final String TAB_PENDING_ORDERS = Component.translatable(PREFIX + "tab_pending_orders").getString();
         private static final String TAB_MY_HISTORY = Component.translatable(PREFIX + "tab_my_history").getString();
@@ -213,6 +219,24 @@ public class TradeScreen extends StockMarketGuiScreen {
      * {@link #syncPriceSubscriptions()} so each market is held at most once.
      */
     private final Set<ItemID> subscribedMarketIDs = new HashSet<>();
+
+    /**
+     * SM-439: root tabs of the screen. Tab 0 "Trading" holds all the trade widgets ({@link #tradingTab}); tab 1
+     * "Investments" ({@link InvestmentTab}, SM-486) exists only while the investment feature is on. The TabElement
+     * keeps only the selected tab attached, so the Trading tab's streams are paused by {@link #tradingActive}.
+     */
+    private final TabElement rootTabs = new TabElement();
+    private final Frame tradingTab = new Frame();
+    private final InvestmentTab investmentsTab = new InvestmentTab();
+    private boolean investmentsTabShown = false;
+    private int lastRootTab = 0;
+    /** SM-497: the root tab the player last picked, kept while the client runs. Not set by {@link #selectInvestmentsTab()} (tests). */
+    private static int rememberedRootTab = 0;
+    private boolean programmaticSelect = false;
+    private long lastInvestmentCheckMs = 0;
+    private static final int ROOT_TAB_TITLE_HEIGHT = 16;
+    /** SM-439: false while another root tab is selected: no active-orders stream, no price subscriptions, no tick work. */
+    private boolean tradingActive = true;
 
     // Trading currency ID cached for balance lookups
     private @Nullable ItemID tradingCurrencyID = null;
@@ -396,24 +420,32 @@ public class TradeScreen extends StockMarketGuiScreen {
         ordersTabElement.addTab(Texts.TAB_MY_HISTORY, orderHistoryPanel);
         ordersTabElement.addTab(Texts.TAB_MARKET_TRADES, transactionHistoryPanel);
 
-        addElement(moneyModeButton);
-        addElement(pairModeButton);
-        addElement(newsButton);
-        addElement(selectAccountButton);
-        addElement(groupCommoditiesButton);
-        addElement(groupCompaniesButton);
-        addElement(favoritesBar);
-        addElement(pairSelectorWidget);
-        addElement(candlestickChart);
-        addElement(orderbookVolumeHistogram);
-        addElement(tradingPanel);
-        addElement(interMarketTradingPanel);
-        addElement(marketClosedLabel);
-        addElement(tradingHoursLabel);
-        addElement(untrustedSlaveBanner1);
-        addElement(untrustedSlaveBanner2);
-        addElement(untrustedSlaveBanner3);
-        addElement(ordersTabElement);
+        tradingTab.addChild(moneyModeButton);
+        tradingTab.addChild(pairModeButton);
+        tradingTab.addChild(newsButton);
+        tradingTab.addChild(selectAccountButton);
+        tradingTab.addChild(groupCommoditiesButton);
+        tradingTab.addChild(groupCompaniesButton);
+        tradingTab.addChild(favoritesBar);
+        tradingTab.addChild(pairSelectorWidget);
+        tradingTab.addChild(candlestickChart);
+        tradingTab.addChild(orderbookVolumeHistogram);
+        tradingTab.addChild(tradingPanel);
+        tradingTab.addChild(interMarketTradingPanel);
+        tradingTab.addChild(marketClosedLabel);
+        tradingTab.addChild(tradingHoursLabel);
+        tradingTab.addChild(untrustedSlaveBanner1);
+        tradingTab.addChild(untrustedSlaveBanner2);
+        tradingTab.addChild(untrustedSlaveBanner3);
+        tradingTab.addChild(ordersTabElement);
+
+        // SM-439: root tabs; the Investments tab is added by tick() while the feature is on
+        tradingTab.setEnableBackground(false);
+        rootTabs.setTitleHeight(ROOT_TAB_TITLE_HEIGHT);
+        rootTabs.setSelectedTitleHeight(ROOT_TAB_TITLE_HEIGHT);
+        rootTabs.setUnselectedTitleHeight(ROOT_TAB_TITLE_HEIGHT - 3);
+        rootTabs.addTab(Texts.ROOT_TAB_TRADING, tradingTab);
+        addElement(rootTabs);
 
         // T-123 (untrusted slave gate): fully lock down every mutating input
         // path on this screen. The server also refuses these operations via
@@ -513,7 +545,20 @@ public class TradeScreen extends StockMarketGuiScreen {
         // back to the personal account.
         initializeSelectedBankAccount();
 
-        // Subscribe to active orders stream for real-time updates of pending orders
+        startActiveOrdersStream();
+
+        // T-158: apply the initial trading state right away (uses the maintenance fallback until
+        // the price stream delivers the status; tick() keeps it current afterwards).
+        updateTradingStatusUI();
+    }
+
+
+    /**
+     * Subscribes to the active orders stream for real-time updates of pending orders. Called on open and when the
+     * Trading root tab becomes active again (SM-439).
+     */
+    private void startActiveOrdersStream()
+    {
         activeOrdersStreamID = StreamSystem.startServerToClientStream(
                 BACKEND_INSTANCES.NETWORKING.ACTIVE_ORDERS_STREAM,
                 (byte) 0,
@@ -533,12 +578,16 @@ public class TradeScreen extends StockMarketGuiScreen {
                     activeOrdersStreamID = null;
                 }
         );
-
-        // T-158: apply the initial trading state right away (uses the maintenance fallback until
-        // the price stream delivers the status; tick() keeps it current afterwards).
-        updateTradingStatusUI();
     }
 
+    /** @return the content of the Investments root tab (SM-486; GUI tests) */
+    public InvestmentTab getInvestmentTab() { return investmentsTab; }
+
+    /** @return true while the Investments root tab exists (SM-486; GUI tests) */
+    public boolean isInvestmentsTabShown() { return investmentsTabShown; }
+
+    /** SM-486: selects the Investments root tab if it exists (GUI tests; call on the client thread). */
+    public void selectInvestmentsTab() { if (investmentsTabShown) { programmaticSelect = true; rootTabs.selectTab(1); } }
 
     public static void openScreen()
     {
@@ -575,6 +624,8 @@ public class TradeScreen extends StockMarketGuiScreen {
     public void tick() {
         super.tick();
         long now = System.currentTimeMillis();
+        updateRootTabs(now);
+        if (!tradingActive) return; // SM-439: another root tab is open
 
         // Periodically update the market price on the trading panel (~500ms)
         if (now - lastPriceRefreshMs > PRICE_REFRESH_INTERVAL_MS) {
@@ -615,12 +666,14 @@ public class TradeScreen extends StockMarketGuiScreen {
             refreshTradingPanelBalances();
         }
 
+        if (!isPairMode) orderbookVolumeHistogram.setPair(null, null); // SM-460
         // Update cross-rate and inter-market trading panel when in pair mode
         if (isPairMode && pairHaveMarketID != null && pairWantMarketID != null) {
             // SM-368: the selector's rate is read in the same tick as the panel's, so both match
             pairSelectorWidget.updateRate();
             ClientMarket haveM = getMarket(pairHaveMarketID);
             ClientMarket wantM = getMarket(pairWantMarketID);
+            orderbookVolumeHistogram.setPair(haveM, wantM); // SM-460
             if (haveM != null && wantM != null) {
                 double havePrice = haveM.getCurrentMarketRealPrice();
                 double wantPrice = wantM.getCurrentMarketRealPrice();
@@ -628,6 +681,61 @@ public class TradeScreen extends StockMarketGuiScreen {
                     interMarketTradingPanel.setCurrentRate(wantPrice / havePrice);
                 }
             }
+        }
+    }
+
+    /**
+     * SM-439: adds/removes the Investments root tab with the investment feature flag and pauses/resumes the
+     * Trading tab when the selected root tab changes (TabElement has no change callback).
+     *
+     * @param now current time in ms
+     */
+    private void updateRootTabs(long now)
+    {
+        if (now - lastInvestmentCheckMs > 1000) {
+            lastInvestmentCheckMs = now;
+            boolean enabled = StockMarketClientIntegration.isInvestmentEnabled();
+            if (enabled && !investmentsTabShown) {
+                rootTabs.addTab(Texts.ROOT_TAB_INVESTMENTS, investmentsTab);
+                investmentsTabShown = true;
+                if (rememberedRootTab == 1 && rootTabs.getSelectedTab() == 0) rootTabs.selectTab(1);
+            } else if (!enabled && investmentsTabShown) {
+                rootTabs.removeTab(1);
+                investmentsTabShown = false;
+                rootTabs.selectTab(0);
+            }
+        }
+        int selected = rootTabs.getSelectedTab();
+        if (selected < 0) { rootTabs.selectTab(0); selected = 0; }
+        if (selected == lastRootTab) return;
+        lastRootTab = selected;
+        if (!programmaticSelect) rememberedRootTab = selected;
+        programmaticSelect = false;
+        setTradingActive(selected == 0);
+        // SM-486: the Investments tab streams only while it is the selected root tab
+        if (selected == 1) investmentsTab.activate(currentMarketID, selectedBankAccountNr);
+        else investmentsTab.deactivate();
+    }
+
+    /**
+     * SM-439: pauses (stops the active orders stream, releases all price subscriptions) or resumes the Trading tab.
+     *
+     * @param active true to resume
+     */
+    private void setTradingActive(boolean active)
+    {
+        if (tradingActive == active) return;
+        tradingActive = active;
+        if (active) {
+            if (activeOrdersStreamID == null) startActiveOrdersStream();
+            syncPriceSubscriptions();
+            updateLayout(null);
+        } else {
+            if (activeOrdersStreamID != null) {
+                StreamSystem.stopStream(activeOrdersStreamID);
+                activeOrdersStreamID = null;
+            }
+            syncPriceSubscriptions();
         }
     }
 
@@ -1101,6 +1209,7 @@ public class TradeScreen extends StockMarketGuiScreen {
      */
     @Override
     public void onMarketRemoved(ItemID marketID) {
+        investmentsTab.onMarketsChanged(); // SM-486
         handleMarketRemoved(marketID);
     }
 
@@ -1113,6 +1222,7 @@ public class TradeScreen extends StockMarketGuiScreen {
      */
     @Override
     public void onMarketsChanged(MarketChangedPacket.Kind kind, @Nullable ItemID marketID) {
+        investmentsTab.onMarketsChanged(); // SM-486
         if (kind == MarketChangedPacket.Kind.ADDED)
             refreshMarketLists();
     }
@@ -1205,6 +1315,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     @Override
     public void onClose()
     {
+        investmentsTab.deactivate(); // SM-486
         // Unsubscribe from active orders stream
         if (activeOrdersStreamID != null) {
             StreamSystem.stopStream(activeOrdersStreamID);
@@ -1229,8 +1340,12 @@ public class TradeScreen extends StockMarketGuiScreen {
     protected void updateLayout(Gui gui) {
         int padding = StockMarketGuiElement.padding;
         int spacing = StockMarketGuiElement.spacing;
+        // SM-439: the trade widgets live in tradingTab, below the root tab row
+        rootTabs.setBounds(0, 0, getWidth(), getHeight());
+        tradingTab.setBounds(0, ROOT_TAB_TITLE_HEIGHT, getWidth(), getHeight() - ROOT_TAB_TITLE_HEIGHT);
+        investmentsTab.setBounds(0, ROOT_TAB_TITLE_HEIGHT, getWidth(), getHeight() - ROOT_TAB_TITLE_HEIGHT); // SM-486
         int width = getWidth() - padding * 2;
-        int height = getHeight() - padding * 2;
+        int height = getHeight() - ROOT_TAB_TITLE_HEIGHT - padding * 2;
 
         int orderbookVolumeWidth = width / 10;
         int modeButtonHeight = 14;
@@ -1272,7 +1387,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         // Top-left: candlestick chart (orderbook histogram always visible next to it)
         int chartWidth = (width * 3) / 4 - orderbookVolumeWidth;
         candlestickChart.setBounds(padding, padding, chartWidth, (height * 2) / 3);
-        // Right of chart: orderbook volume histogram (shows have-market depth in pair mode)
+        // Right of chart: orderbook volume histogram (pair mode: estimated pair depth, SM-460)
         orderbookVolumeHistogram.setBounds(candlestickChart.getRight(), candlestickChart.getTop(), orderbookVolumeWidth, candlestickChart.getHeight());
 
         // Market selector area height (favorites bar or pair selector). Three button
@@ -1365,7 +1480,9 @@ public class TradeScreen extends StockMarketGuiScreen {
      * Toggles between Item/Money mode and Item/Item (pair) mode.
      * Shows/hides the FavoritesBar and PairSelectorWidget accordingly.
      * In pair mode the CandlestickChart switches to cross-rate mode (synthetic OHLC candles),
-     * and the orderbook histogram is hidden (no meaningful depth for synthetic pairs).
+     * and the orderbook histogram shows the depth estimated from both markets' books
+     * (SM-460, {@link OrderbookVolumeHistogram#setPair}): red = B asks paid by A bids above the rate,
+     * green = B bids against A asks below it, cumulative per rate bin.
      */
     private void setMode(boolean pairMode) {
         isPairMode = pairMode;
@@ -1452,8 +1569,8 @@ public class TradeScreen extends StockMarketGuiScreen {
      */
     private void syncPriceSubscriptions() {
         Set<ItemID> wanted = new HashSet<>();
-        if (currentMarketID != null) wanted.add(currentMarketID);
-        if (isPairMode) {
+        if (currentMarketID != null && tradingActive) wanted.add(currentMarketID); // SM-439: paused = nothing in view
+        if (isPairMode && tradingActive) {
             if (pairHaveMarketID != null) wanted.add(pairHaveMarketID);
             if (pairWantMarketID != null) wanted.add(pairWantMarketID);
         }

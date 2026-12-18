@@ -1,0 +1,44 @@
+{
+  "id": "mud_brick_housing_program",
+  "picture": "mud_brick_housing_program.png",
+  "headline": {
+    "en_us": "Council builds mud-brick homes for the poor quarter",
+    "zh_cn": "议会为贫民区建造泥砖房",
+    "de_de": "Rat baut Lehmziegelhäuser für das Armenviertel"
+  },
+  "text": {
+    "en_us": "The council has funded a hundred new mud-brick homes for the poor quarter, and builders are hauling mud from every swamp in the region. Packed mud and mud bricks have never been in such demand.",
+    "zh_cn": "议会出资为贫民区建造一百座新的泥砖房，建筑工正从这一带的每片沼泽运来泥巴。泥坯和泥砖的需求前所未有。",
+    "de_de": "Der Rat hat hundert neue Lehmziegelhäuser für das Armenviertel finanziert, und die Bauleute karren Schlamm aus jedem Sumpf der Gegend heran. Fester Schlamm und Lehmziegel waren noch nie so gefragt."
+  },
+  "category": "politics",
+  "weight": 4,
+  "cooldownSeconds": 28800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:mud",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:packed_mud",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:mud_bricks",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:wheat",
+      "weightFactor": 0.15
+    }
+  ]
+}

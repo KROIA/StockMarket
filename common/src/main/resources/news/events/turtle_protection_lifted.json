@@ -1,0 +1,55 @@
+{
+  "id": "turtle_protection_lifted",
+  "picture": "turtle_protection_lifted.png",
+  "headline": {
+    "en_us": "Turtle beach protection lifted - egg collectors return",
+    "zh_cn": "海龟海滩保护令解除——拾蛋人重返",
+    "de_de": "Schutz der Schildkrötenstrände aufgehoben - die Eiersammler kehren zurück"
+  },
+  "text": {
+    "en_us": "The turtle colonies have recovered, and the council has reopened the beaches to collectors. The scarcity premium on turtle goods is expected to fade as fresh eggs reach the market again.",
+    "zh_cn": "海龟种群已经恢复，议会重新向采集者开放海滩。随着新鲜海龟蛋再度上市，海龟制品的稀缺溢价预计将逐渐消退。",
+    "de_de": "Die Schildkrötenkolonien haben sich erholt, und der Rat hat die Strände für Sammler wieder geöffnet. Der Knappheitsaufschlag auf Schildkrötenwaren dürfte verblassen, sobald frische Eier wieder auf den Markt kommen."
+  },
+  "category": "politics",
+  "weight": 10,
+  "undoes": "turtle_beach_protection",
+  "undoDelaySeconds": {
+    "min": 259200,
+    "max": 1814400
+  },
+  "undoRepeatDelaySeconds": {
+    "min": 86400,
+    "max": 259200
+  },
+  "sequences": [
+    {
+      "name": "reversal",
+      "steps": [
+        {
+          "name": "reversal",
+          "durationSeconds": {
+            "min": 28800,
+            "max": 86400
+          },
+          "targetFactor": -0.25,
+          "curve": "linear",
+          "permanent": true
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:turtle_egg",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:turtle_helmet",
+      "weightFactor": 0.6
+    }
+  ],
+  "records": {
+    "turtle_beaches": "open"
+  }
+}

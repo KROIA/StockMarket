@@ -903,7 +903,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         // (the /stockmarket news command output stays English by design).
         broadcastToAdmins(actor, Component.translatable("message.stockmarket.admin_broadcast.news_reloaded", getPlayerName(actor),
                 String.valueOf(loaded), String.valueOf(report.errorCount()), String.valueOf(report.warningCount())));
-        info("News definitions reloaded by " + getPlayerName(actor) + ": " + summary);
+        action(getPlayerName(actor) + " reloaded news definitions: " + summary);
         return new OutputData(!report.hasErrors(), summary, renderReport(report),
                 definitionIds(plugin), activeEventIds(plugin),
                 buildEventDetails(plugin, plugin.getMarketInterfaces()));
@@ -963,7 +963,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
                 + (restrictTo != null ? " restricted to market '" + marketArg + "'" : "")
                 + " (" + resolved.size() + " market(s), delay " + event.getSampledDelayMs() + " ms)";
         broadcastToAdmins(actor, audit);
-        info(audit);
+        action(audit);
 
         return success(plugin, "Triggered news event '" + eventId + "' on "
                 + resolved.size() + " market(s)", List.of());
@@ -1056,7 +1056,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
 
         String audit = getPlayerName(actor) + " stopped news event(s): " + String.join("; ", outcomes);
         broadcastToAdmins(actor, audit);
-        info(audit);
+        action(audit);
 
         // T-085: the message stays a short one-liner (GUI status label), the per-event
         // outcomes travel as detail lines (GUI dialog / one chat line each for commands).
@@ -1161,7 +1161,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
             // Same insider-trading audit trail as TRIGGER/STOP.
             String audit = getPlayerName(actor) + " " + result.message();
             broadcastToAdmins(actor, audit);
-            info(audit);
+            action(audit);
         }
         return success(plugin, result.message(), List.of());
     }
@@ -1181,7 +1181,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
             // Skipping a phase changes the market impact timing — audited like STOP.
             String audit = getPlayerName(actor) + " " + result.message();
             broadcastToAdmins(actor, audit);
-            info(audit);
+            action(audit);
         }
         return success(plugin, result.message(), List.of());
     }
@@ -1327,7 +1327,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
             // state re-arms requirement-gated events.
             String audit = getPlayerName(actor) + " " + result.message();
             broadcastToAdmins(actor, audit);
-            info(audit);
+            action(audit);
         }
         return success(plugin, result.message(), List.of());
     }
@@ -1351,7 +1351,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
                 + (input.enabled() ? ", markets reopen when settled" : ", markets stay closed");
         String audit = getPlayerName(actor) + " " + message;
         broadcastToAdmins(actor, audit);
-        info(audit);
+        action(audit);
         return success(plugin, "Reset " + lines.size() + " stacked news shift(s)", lines);
     }
 
@@ -1402,7 +1402,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         String audit = getPlayerName(actor) + " reset the cooldown of news event '" + eventId
                 + "' (" + NewsUiFormatting.formatRemainingTime(remainingMs) + " remaining)";
         broadcastToAdmins(actor, audit);
-        info(audit);
+        action(audit);
 
         return success(plugin, "Cooldown of news event '" + eventId + "' reset ("
                 + NewsUiFormatting.formatRemainingTime(remainingMs) + " was remaining)", List.of());
@@ -1454,7 +1454,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         String audit = getPlayerName(actor) + (enabled ? " enabled" : " disabled")
                 + " news event '" + eventId + "'";
         broadcastToAdmins(actor, audit);
-        info(audit);
+        action(audit);
 
         String message = "News event '" + eventId + "' is now "
                 + (enabled ? "enabled" : "disabled");
@@ -1498,7 +1498,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
                     + " s, caps " + after.maxActiveEventsGlobal() + " global / "
                     + after.maxActiveEventsPerMarket() + " per market";
             broadcastToAdmins(actor, audit);
-            info(audit);
+            action(audit);
         }
 
         return success(plugin,

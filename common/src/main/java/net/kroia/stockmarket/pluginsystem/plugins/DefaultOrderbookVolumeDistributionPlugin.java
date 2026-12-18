@@ -43,11 +43,30 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
      * @param wallStrength       SM-340: extra depth per unit of ln distance beyond the dead zone, in multiples of the
      *                           normal near-price depth; &lt;= 0 = wall off
      * @param wallCap            SM-340: maximum extra depth, same unit as the strength; &lt;= 0 = wall off
+     * @param cascadeEnabled         SM-437: cascade depth from the open interest on/off
+     * @param cascadeCoverPercent    SM-437: how far a full liquidation cascade may move the price down, in percent
+     *                               (upward the same log distance applies, 50 = +100 %)
+     * @param cascadeDeadBandPercent SM-437: range around the target price without extra volume, in percent
+     * @param cascadeRampPercent     SM-437: width of the ramps (up after the dead band, down after the cover limit),
+     *                               in percent
      */
     public record Settings(float volumeScale, float speed, float accumulationRate, float decumulationRate, boolean resetVolume,
                            float trendPeriodMinutes, float trendGain, float trendMaxFactor,
                            float roundLevelScale, float roundLevelWidth, float roundLevelRange,
-                           float wallPeriodMinutes, float wallDeadZone, float wallStrength, float wallCap) {
+                           float wallPeriodMinutes, float wallDeadZone, float wallStrength, float wallCap,
+                           boolean cascadeEnabled, float cascadeCoverPercent, float cascadeDeadBandPercent,
+                           float cascadeRampPercent) {
+        /** Settings with the default cascade depth (SM-437). */
+        public Settings(float volumeScale, float speed, float accumulationRate, float decumulationRate, boolean resetVolume,
+                        float trendPeriodMinutes, float trendGain, float trendMaxFactor,
+                        float roundLevelScale, float roundLevelWidth, float roundLevelRange,
+                        float wallPeriodMinutes, float wallDeadZone, float wallStrength, float wallCap) {
+            this(volumeScale, speed, accumulationRate, decumulationRate, resetVolume, trendPeriodMinutes, trendGain, trendMaxFactor,
+                    roundLevelScale, roundLevelWidth, roundLevelRange, wallPeriodMinutes, wallDeadZone, wallStrength, wallCap,
+                    DEFAULT_CASCADE_ENABLED, CascadeDepthCalculator.DEFAULT_COVER_PERCENT,
+                    CascadeDepthCalculator.DEFAULT_DEAD_BAND_PERCENT, CascadeDepthCalculator.DEFAULT_RAMP_PERCENT);
+        }
+
         /** Settings with the default slow-average wall (SM-340). */
         public Settings(float volumeScale, float speed, float accumulationRate, float decumulationRate, boolean resetVolume,
                         float trendPeriodMinutes, float trendGain, float trendMaxFactor,
@@ -81,21 +100,31 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
         /** @return a copy with other trend accumulation parameters */
         public Settings withTrend(float periodMinutes, float gain, float maxFactor) {
             return new Settings(volumeScale, speed, accumulationRate, decumulationRate, resetVolume, periodMinutes, gain, maxFactor,
-                    roundLevelScale, roundLevelWidth, roundLevelRange, wallPeriodMinutes, wallDeadZone, wallStrength, wallCap);
+                    roundLevelScale, roundLevelWidth, roundLevelRange, wallPeriodMinutes, wallDeadZone, wallStrength, wallCap,
+                    cascadeEnabled, cascadeCoverPercent, cascadeDeadBandPercent, cascadeRampPercent);
         }
 
         /** @return a copy with other T-212 round-level cluster parameters */
         public Settings withRoundLevels(float scale, float width, float range) {
             return new Settings(volumeScale, speed, accumulationRate, decumulationRate, resetVolume,
                     trendPeriodMinutes, trendGain, trendMaxFactor, scale, width, range,
-                    wallPeriodMinutes, wallDeadZone, wallStrength, wallCap);
+                    wallPeriodMinutes, wallDeadZone, wallStrength, wallCap,
+                    cascadeEnabled, cascadeCoverPercent, cascadeDeadBandPercent, cascadeRampPercent);
         }
 
         /** @return a copy with other SM-340 slow-average wall parameters */
         public Settings withWall(float periodMinutes, float deadZone, float strength, float cap) {
             return new Settings(volumeScale, speed, accumulationRate, decumulationRate, resetVolume,
                     trendPeriodMinutes, trendGain, trendMaxFactor, roundLevelScale, roundLevelWidth, roundLevelRange,
-                    periodMinutes, deadZone, strength, cap);
+                    periodMinutes, deadZone, strength, cap,
+                    cascadeEnabled, cascadeCoverPercent, cascadeDeadBandPercent, cascadeRampPercent);
+        }
+
+        /** @return a copy with other SM-437 cascade depth parameters */
+        public Settings withCascade(boolean enabled, float coverPercent, float deadBandPercent, float rampPercent) {
+            return new Settings(volumeScale, speed, accumulationRate, decumulationRate, resetVolume,
+                    trendPeriodMinutes, trendGain, trendMaxFactor, roundLevelScale, roundLevelWidth, roundLevelRange,
+                    wallPeriodMinutes, wallDeadZone, wallStrength, wallCap, enabled, coverPercent, deadBandPercent, rampPercent);
         }
 
         public static final StreamCodec<ByteBuf, Settings> CODEC = new StreamCodec<>() {
@@ -120,8 +149,13 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
                 float wDead = buf.isReadable() ? buf.readFloat() : DEFAULT_WALL_DEAD_ZONE;
                 float wStrength = buf.isReadable() ? buf.readFloat() : DEFAULT_WALL_STRENGTH;
                 float wCap = buf.isReadable() ? buf.readFloat() : DEFAULT_WALL_CAP;
+                // SM-437 cascade depth, appended after the wall floats (older payloads: defaults)
+                boolean cOn = buf.isReadable() ? buf.readBoolean() : DEFAULT_CASCADE_ENABLED;
+                float cCover = buf.isReadable() ? buf.readFloat() : CascadeDepthCalculator.DEFAULT_COVER_PERCENT;
+                float cDead = buf.isReadable() ? buf.readFloat() : CascadeDepthCalculator.DEFAULT_DEAD_BAND_PERCENT;
+                float cRamp = buf.isReadable() ? buf.readFloat() : CascadeDepthCalculator.DEFAULT_RAMP_PERCENT;
                 return new Settings(scale, speed, acc, dec, reset, period, gain, max, rlScale, rlWidth, rlRange,
-                        wPeriod, wDead, wStrength, wCap);
+                        wPeriod, wDead, wStrength, wCap, cOn, cCover, cDead, cRamp);
             }
             @Override
             public void encode(ByteBuf buf, Settings s) {
@@ -140,6 +174,10 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
                 buf.writeFloat(s.wallDeadZone());
                 buf.writeFloat(s.wallStrength());
                 buf.writeFloat(s.wallCap());
+                buf.writeBoolean(s.cascadeEnabled());
+                buf.writeFloat(s.cascadeCoverPercent());
+                buf.writeFloat(s.cascadeDeadBandPercent());
+                buf.writeFloat(s.cascadeRampPercent());
             }
         };
     }
@@ -151,9 +189,16 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
     public record RuntimeStreamData(List<MarketDistribution> entries) {
         /**
          * Sampled default volume of one market: {@code volumes[k]} is the raw volume per backend price
-         * point at real price {@code startPrice + k * priceStep}.
+         * point at real price {@code startPrice + k * priceStep}. SM-437: plus the open interest long and short
+         * (real items) the cascade depth is sized from, shown read-only in the settings GUI.
          */
-        public record MarketDistribution(short itemId, double startPrice, double priceStep, float[] volumes) {
+        public record MarketDistribution(short itemId, double startPrice, double priceStep, float[] volumes,
+                                         double openInterestLong, double openInterestShort) {
+            /** A distribution without open interest (SM-437 values 0). */
+            public MarketDistribution(short itemId, double startPrice, double priceStep, float[] volumes) {
+                this(itemId, startPrice, priceStep, volumes, 0, 0);
+            }
+
             /**
              * Linearly interpolates the sampled volume at {@code price}.
              *
@@ -185,7 +230,9 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
                     for (int j = 0; j < volCount; j++) {
                         volumes[j] = buf.readFloat();
                     }
-                    entries.add(new MarketDistribution(itemId, startPrice, priceStep, volumes));
+                    double oiLong = buf.readDouble();
+                    double oiShort = buf.readDouble();
+                    entries.add(new MarketDistribution(itemId, startPrice, priceStep, volumes, oiLong, oiShort));
                 }
                 return new RuntimeStreamData(entries);
             }
@@ -200,6 +247,8 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
                     for (float v : e.volumes()) {
                         buf.writeFloat(v);
                     }
+                    buf.writeDouble(e.openInterestLong());
+                    buf.writeDouble(e.openInterestShort());
                 }
             }
         };
@@ -551,6 +600,9 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
     /** Trend accumulation: side factor clamp (1 = off). */
     public static final float DEFAULT_TREND_MAX_FACTOR = 4f;
 
+    /** SM-437: cascade depth on by default; a market without open interest is unchanged either way. */
+    public static final boolean DEFAULT_CASCADE_ENABLED = true;
+
     // ---- SM-340 slow-average wall ----
     /**
      * SM-340: default time constant of the slow average: 2 days. Offline estimate (floodBuy, 3,200 diamonds a
@@ -644,6 +696,15 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
          * calculator on the order book instead of the plugin's); null = none.
          */
         public DistributionCalculator wallMirror = null;
+        /** SM-437: cascade depth layer, registered on the order book next to {@link #calculator}. */
+        public final CascadeDepthCalculator cascade = new CascadeDepthCalculator();
+        public boolean cascadeEnabled = DEFAULT_CASCADE_ENABLED;
+        public float cascadeCoverPercent = CascadeDepthCalculator.DEFAULT_COVER_PERCENT;
+        public float cascadeDeadBandPercent = CascadeDepthCalculator.DEFAULT_DEAD_BAND_PERCENT;
+        public float cascadeRampPercent = CascadeDepthCalculator.DEFAULT_RAMP_PERCENT;
+        /** SM-437: open interest read on the last update (real items), streamed to the settings GUI. */
+        public double openInterestLong = 0;
+        public double openInterestShort = 0;
 
         // ---- Target-distribution cache ----
         // The expensive distribution targets (Math.pow/exp/sqrt per price level) are cached
@@ -657,6 +718,8 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
         public float cachedVolumeScale = Float.NaN;     // effective calculator volume scale used (changes via settings/load)
         public double cachedDefaultPrice = Double.NaN;  // calculator default/fair price used
         public double cachedWallLnMA = Double.NaN;      // SM-340: slow average the wall was computed for (NaN = off)
+        public long cachedCascadeRevision = -1;         // SM-437: cascade layer revision the targets include
+        public double cachedCascadeCentre = Double.NaN; // SM-437: cascade centre (target price) used, NaN = no layer
 
         public RuntimeData()
         {
@@ -753,12 +816,35 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
             if(!market.market.isVirtualOrderbookEnabled())
                 continue;
             data.currentMarketPrice = (float) market.market.getPrice();
+            updateCascade(market.market, data);
             updateTrend(market, data);
             updateWall(data);
             boolean mayRefreshTargets =
                     ((i - rotationStart + marketCount) % marketCount) < MAX_TARGET_REFRESHES_PER_UPDATE;
             updateForMarket(market, data, mayRefreshTargets);
         }
+    }
+
+    /**
+     * SM-437: reads the open interest and hands the cascade layer its state for this tick: centred on the target
+     * price (the price the bot steers to, so a trade cannot drag the layer along; the equilibrium if no target is
+     * set yet), sized from the larger of long and short open interest, shaped by the settings.
+     */
+    private static void updateCascade(IPluginMarket market, RuntimeData data)
+    {
+        data.openInterestLong = market.getOpenInterestLong();
+        data.openInterestShort = market.getOpenInterestShort();
+        double centre = market.getTargetPrice();
+        if (!(centre > 0) || !Double.isFinite(centre)) centre = market.getEquilibriumPrice();
+        data.cascade.set(data.cascadeEnabled, centre, data.openInterestLong, data.openInterestShort,
+                CascadeDepthCalculator.shape(data.cascadeCoverPercent, data.cascadeDeadBandPercent, data.cascadeRampPercent));
+    }
+
+    /** @return a subscribed market's cascade layer, null if not subscribed (tests) */
+    public CascadeDepthCalculator test_getCascadeCalculator(ItemID marketID)
+    {
+        RuntimeData data = marketData.get(marketID);
+        return data == null ? null : data.cascade;
     }
 
     /**
@@ -902,7 +988,13 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
         double wallLnMA = wall == null ? Double.NaN : wall.lnMA();
         boolean wallValid = Double.isNaN(wallLnMA) ? Double.isNaN(data.cachedWallLnMA)
                 : Math.abs(wallLnMA - data.cachedWallLnMA) <= CENTER_REFRESH_MOVE;
-        boolean cacheValid = rangeMatches && wallValid
+        // SM-437: the cascade layer moves with the target price and changes with the open interest
+        CascadeDepthCalculator cascade = data.cascade;
+        double cascadeCentre = cascade.getDensity() > 0 ? cascade.getCentre() : Double.NaN;
+        boolean cascadeValid = cascade.getRevision() == data.cachedCascadeRevision
+                && (Double.isNaN(cascadeCentre) ? Double.isNaN(data.cachedCascadeCentre)
+                    : Math.abs(cascadeCentre - data.cachedCascadeCentre) <= CENTER_REFRESH_MOVE * data.cachedCascadeCentre);
+        boolean cacheValid = rangeMatches && wallValid && cascadeValid
                 && data.cachedMarketPrice == data.currentMarketPrice
                 && Math.abs(center - data.cachedCenter) <= CENTER_REFRESH_MOVE * data.cachedCenter
                 && data.cachedVolumeScale == data.calculator.volumeScale
@@ -925,6 +1017,8 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
             data.cachedVolumeScale = data.calculator.volumeScale;
             data.cachedDefaultPrice = data.calculator.defaultPrice;
             data.cachedWallLnMA = wallLnMA;
+            data.cachedCascadeRevision = cascade.getRevision();
+            data.cachedCascadeCentre = cascadeCentre;
         }
         float[] targets = data.cachedTargets;
 
@@ -995,6 +1089,7 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
             return;
         refreshDepth(data, interf.market, false);
         interf.oderBook.registerDefaultVolumeDistributionCalculator(data.calculator);
+        interf.oderBook.registerDefaultVolumeDistributionCalculator(data.cascade);   // SM-437
         interf.oderBook.resetVirtualVolume();
     }
 
@@ -1008,6 +1103,7 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
         if(interf == null)
             return;
         interf.oderBook.unregisterDefaultVolumeDistributionCalculator(data.calculator);
+        interf.oderBook.unregisterDefaultVolumeDistributionCalculator(data.cascade);   // SM-437
         interf.oderBook.setVirtualDepthSideFactors(1f, 1f);
     }
 
@@ -1043,6 +1139,10 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
             marketTag.putFloat("wallStrength", entry.getValue().wallStrength);
             marketTag.putFloat("wallCap", entry.getValue().wallCap);
             if (!Double.isNaN(entry.getValue().wallLnMA)) marketTag.putDouble("wallLnMA", entry.getValue().wallLnMA);
+            marketTag.putBoolean("cascadeEnabled", entry.getValue().cascadeEnabled);
+            marketTag.putFloat("cascadeCoverPercent", entry.getValue().cascadeCoverPercent);
+            marketTag.putFloat("cascadeDeadBandPercent", entry.getValue().cascadeDeadBandPercent);
+            marketTag.putFloat("cascadeRampPercent", entry.getValue().cascadeRampPercent);
             marketTag.putInt(DEPTH_MODEL_KEY, DEPTH_MODEL);
             marketDataTag.add(marketTag);
         }
@@ -1081,6 +1181,11 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
                         if (marketTag.contains("wallStrength")) data.wallStrength = NbtCompat.getFloat(marketTag, "wallStrength");
                         if (marketTag.contains("wallCap")) data.wallCap = NbtCompat.getFloat(marketTag, "wallCap");
                         data.wallLnMA = marketTag.contains("wallLnMA") ? NbtCompat.getDouble(marketTag, "wallLnMA") : Double.NaN;
+                        // SM-437 cascade depth (older saves: defaults)
+                        if (marketTag.contains("cascadeEnabled")) data.cascadeEnabled = NbtCompat.getBoolean(marketTag, "cascadeEnabled");
+                        if (marketTag.contains("cascadeCoverPercent")) data.cascadeCoverPercent = NbtCompat.getFloat(marketTag, "cascadeCoverPercent");
+                        if (marketTag.contains("cascadeDeadBandPercent")) data.cascadeDeadBandPercent = NbtCompat.getFloat(marketTag, "cascadeDeadBandPercent");
+                        if (marketTag.contains("cascadeRampPercent")) data.cascadeRampPercent = NbtCompat.getFloat(marketTag, "cascadeRampPercent");
 
                         // T-214: books saved before the price-normalised depth are rebuilt once
                         if (!marketTag.contains(DEPTH_MODEL_KEY) || NbtCompat.getInt(marketTag, DEPTH_MODEL_KEY) < DEPTH_MODEL)
@@ -1124,6 +1229,10 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
         data.wallDeadZone = settings.wallDeadZone();
         data.wallStrength = settings.wallStrength();
         data.wallCap = settings.wallCap();
+        data.cascadeEnabled = settings.cascadeEnabled();
+        data.cascadeCoverPercent = settings.cascadeCoverPercent();
+        data.cascadeDeadBandPercent = settings.cascadeDeadBandPercent();
+        data.cascadeRampPercent = settings.cascadeRampPercent();
 
         MarketInterface interf = getMarketInterface(marketID);
         if (interf != null) refreshDepth(data, interf.market, false);   // else the next update() applies it
@@ -1170,7 +1279,7 @@ public class DefaultOrderbookVolumeDistributionPlugin extends ServerPlugin<Defau
                 volumes[i] = interf.oderBook.getDefaultRawVolume(price);
             }
             entries.add(new RuntimeStreamData.MarketDistribution(
-                    entry.getKey().getShort(), startPrice, priceStep, volumes));
+                    entry.getKey().getShort(), startPrice, priceStep, volumes, data.openInterestLong, data.openInterestShort));
         }
         return new RuntimeStreamData(entries);
     }
