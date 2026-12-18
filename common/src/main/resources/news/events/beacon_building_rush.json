@@ -1,0 +1,48 @@
+{
+  "id": "beacon_building_rush",
+  "picture": "beacon_building_rush.png",
+  "headline": {
+    "en_us": "Every guild wants a beacon - nether stars soar",
+    "zh_cn": "每个公会都想要信标——下界之星飙升",
+    "de_de": "Jede Gilde will ein Leuchtfeuer - Netherstern-Preise steigen"
+  },
+  "text": {
+    "en_us": "Guild halls are competing to light the tallest beacon in the city, and nether stars are suddenly the most wanted trophy. Wither hunters are booking passage to the fortresses, and skull prices are climbing too.",
+    "zh_cn": "各公会大厅竞相点亮城中最高的信标，下界之星骤然成为最抢手的战利品。凋灵猎人纷纷订票前往要塞，头颅的价格也随之攀升。",
+    "de_de": "Die Gildenhallen wetteifern darum, das höchste Leuchtfeuer der Stadt zu entzünden, und Nethersterne sind plötzlich die begehrteste Trophäe. Witherjäger buchen Überfahrten zu den Festungen, und auch die Schädelpreise klettern."
+  },
+  "category": "technology",
+  "weight": 3,
+  "cooldownSeconds": 28800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.32,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3600,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "minecraft:nether_star",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:beacon",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:wither_skeleton_skull",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:iron_block",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:gold_block",
+      "weightFactor": 0.2
+    }
+  ]
+}

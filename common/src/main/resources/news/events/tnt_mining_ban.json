@@ -1,0 +1,48 @@
+{
+  "id": "tnt_mining_ban",
+  "picture": "tnt_mining_ban.png",
+  "headline": {
+    "en_us": "Council bans TNT in the city mines",
+    "zh_cn": "议会禁止在城市矿井中使用TNT",
+    "de_de": "Rat verbietet TNT in den Stadtminen"
+  },
+  "text": {
+    "en_us": "After the third cave-in this season, the council has banned TNT in every mine within the city limits. Blasters are dumping their stock, and the gunpowder mills have lost their best customers.",
+    "zh_cn": "本季第三次塌方后，议会禁止在城区所有矿井中使用TNT。爆破工纷纷抛售库存，火药坊也失去了最好的客户。",
+    "de_de": "Nach dem dritten Einsturz dieser Saison hat der Rat TNT in allen Minen innerhalb der Stadtgrenzen verboten. Die Sprengmeister stoßen ihre Bestände ab, und die Pulvermühlen haben ihre besten Kunden verloren."
+  },
+  "category": "politics",
+  "weight": 3,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.22,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "none"
+  },
+  "markets": [
+    {
+      "item": "minecraft:tnt",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:tnt_minecart",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:gunpowder",
+      "weightFactor": 0.4
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyNotEquals",
+      "key": "tnt_law",
+      "value": "banned"
+    }
+  ],
+  "records": {
+    "tnt_law": "banned"
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "id": "ancient_city_expedition",
+  "picture": "ancient_city_expedition.png",
+  "headline": {
+    "en_us": "Expedition descends into an ancient city of the deep dark",
+    "zh_cn": "探险队深入幽暗深处的远古城市",
+    "de_de": "Expedition steigt in eine antike Stadt der Tiefen Dunkelheit hinab"
+  },
+  "text": {
+    "en_us": "A well-funded expedition has found an ancient city deep below the mountains, its halls crusted with sculk. Collectors expect a stream of sensors and strange relics - if the crew keeps quiet enough to come back.",
+    "zh_cn": "一支资金雄厚的探险队在山脉深处发现了一座远古城市，大厅里长满幽匿块。收藏家预计会有源源不断的感测体和奇异遗物——前提是队员们足够安静，能活着回来。",
+    "de_de": "Eine gut finanzierte Expedition hat tief unter den Bergen eine antike Stadt gefunden, deren Hallen von Sculk überzogen sind. Sammler erwarten einen Strom von Sensoren und seltsamen Relikten - sofern die Mannschaft leise genug ist, um zurückzukehren."
+  },
+  "category": "commodities",
+  "weight": 4,
+  "cooldownSeconds": 28800,
+  "sequences": [
+    {
+      "name": "expedition",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "descent",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": -0.1,
+          "curve": "linear",
+          "noise": 0.03
+        },
+        {
+          "name": "haul",
+          "durationSeconds": {
+            "min": 900,
+            "max": 1800
+          },
+          "targetFactor": -0.3,
+          "curve": "linear",
+          "noise": 0.05
+        },
+        {
+          "name": "return",
+          "durationSeconds": {
+            "min": 1800,
+            "max": 3000
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential"
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:sculk_sensor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:calibrated_sculk_sensor",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:sculk",
+      "weightFactor": 0.6
+    }
+  ],
+  "chains": [
+    {
+      "eventId": "warden_awakens",
+      "on": "step",
+      "step": "haul",
+      "chance": 0.35,
+      "delaySeconds": {
+        "min": 120,
+        "max": 600
+      }
+    }
+  ]
+}

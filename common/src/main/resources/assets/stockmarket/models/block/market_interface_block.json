@@ -1,6 +1,12 @@
 {
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/cube",
   "textures": {
-    "all": "stockmarket:block/market_interface_block"
+    "particle": "stockmarket:block/market_interface_block_side",
+    "down": "stockmarket:block/market_interface_block_bottom",
+    "up": "stockmarket:block/market_interface_block_bottom",
+    "north": "stockmarket:block/market_interface_block",
+    "south": "stockmarket:block/market_interface_block_back",
+    "east": "stockmarket:block/market_interface_block_side",
+    "west": "stockmarket:block/market_interface_block_side"
   }
 }

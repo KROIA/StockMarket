@@ -420,7 +420,7 @@ public class ClientMarketManager implements IClientMarketManager
 
     // The log helpers skip logging without a client backend (offline tests, dedicated server test runs).
     protected void info(String message) {
-        if (BACKEND_INSTANCES != null) BACKEND_INSTANCES.LOGGER.info("[ClientMarketManager]: "+message);
+        if (BACKEND_INSTANCES != null) BACKEND_INSTANCES.LOGGER.debug("[ClientMarketManager]: "+message);
     }
     protected void error(String message) {
         if (BACKEND_INSTANCES != null) BACKEND_INSTANCES.LOGGER.error("[ClientMarketManager]: "+message);

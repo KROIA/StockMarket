@@ -1,0 +1,44 @@
+{
+  "id": "turtle_beach_protection",
+  "picture": "turtle_beach_protection.png",
+  "headline": {
+    "en_us": "Council declares the turtle beaches protected",
+    "zh_cn": "议会宣布海龟海滩为保护区",
+    "de_de": "Rat stellt die Schildkrötenstrände unter Schutz"
+  },
+  "text": {
+    "en_us": "Turtle egg collecting is now forbidden on every beach under the council's protection. Existing eggs and turtle shell helmets become rare goods overnight, and dealers expect prices to stay high for as long as the law stands.",
+    "zh_cn": "如今在议会保护的所有海滩上都禁止采集海龟蛋。现存的海龟蛋和海龟壳头盔一夜之间成了稀缺品，商贩预计只要法令有效，价格就会一直居高不下。",
+    "de_de": "Das Sammeln von Schildkröteneiern ist an allen Stränden unter dem Schutz des Rates verboten. Vorhandene Eier und Schildkrötenpanzer werden über Nacht zur Rarität, und Händler erwarten hohe Preise, solange das Gesetz gilt."
+  },
+  "category": "politics",
+  "weight": 2,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.25,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "none"
+  },
+  "markets": [
+    {
+      "item": "minecraft:turtle_egg",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:turtle_helmet",
+      "weightFactor": 0.6
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyNotEquals",
+      "key": "turtle_beaches",
+      "value": "protected"
+    }
+  ],
+  "records": {
+    "turtle_beaches": "protected"
+  }
+}

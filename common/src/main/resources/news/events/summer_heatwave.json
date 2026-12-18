@@ -1,0 +1,88 @@
+{
+  "id": "summer_heatwave",
+  "picture": "summer_heatwave.png",
+  "headline": {
+    "en_us": "Heatwave bakes the lowlands - ice merchants rejoice",
+    "zh_cn": "热浪炙烤低地——冰商喜出望外",
+    "de_de": "Hitzewelle dörrt das Tiefland aus - die Eishändler jubeln"
+  },
+  "text": {
+    "en_us": "A week of scorching sun has left the lowlands parched. Ice from the northern glaciers fetches record prices in the taverns, while melons pile up in the fields faster than anyone can eat them.",
+    "zh_cn": "一周的烈日让低地干裂。来自北方冰川的冰块在酒馆里卖出了创纪录的价格，而田里的西瓜堆积的速度远超人们吃掉的速度。",
+    "de_de": "Eine Woche glühender Sonne hat das Tiefland ausgedörrt. Eis von den nördlichen Gletschern erzielt in den Tavernen Rekordpreise, während sich die Melonen auf den Feldern schneller stapeln, als jemand sie essen kann."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "sequences": [
+    {
+      "name": "heatwave",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "warming",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.15,
+          "curve": "linear",
+          "noise": 0.03
+        },
+        {
+          "name": "scorcher",
+          "durationSeconds": {
+            "min": 900,
+            "max": 1800
+          },
+          "targetFactor": 0.4,
+          "curve": "linear",
+          "noise": 0.05
+        },
+        {
+          "name": "thunder_breaks_it",
+          "durationSeconds": {
+            "min": 300,
+            "max": 600
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential",
+          "noise": 0.04
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "minecraft:ice",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:packed_ice",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:blue_ice",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:water_bucket",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:melon_slice",
+      "weightFactor": -0.2
+    }
+  ],
+  "chains": [
+    {
+      "eventId": "thunderstorm_week",
+      "on": "completion",
+      "chance": 0.3,
+      "delaySeconds": {
+        "min": 300,
+        "max": 900
+      }
+    }
+  ]
+}

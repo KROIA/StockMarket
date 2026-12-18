@@ -257,6 +257,16 @@ public class PluginOrderBook implements IPluginOrderBook
         return computeDefaultRealVolume((float) centerPrice, (float) centerPrice, pickPrice, true);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public long getDefaultVolumeRevision()
+    {
+        long sum = 0;
+        for (IVolumeDistributionCalculator c : volumeDistributionCalculators)
+            sum += c.getRevision();
+        return sum;
+    }
+
     @Override
     public float getDefaultRawVolume(double pickPrice)
     {
