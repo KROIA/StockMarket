@@ -83,11 +83,11 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     /** Wait for one server round trip (admin flag, ItemID, market create/delete). */
     private static final long WAIT_MS = 10_000;
     /** Item of the temporary market the +10 and management tests use (also used by CrossServerTradeScenarioSuite, never at the same time). */
-    private static final ItemStack ITEM = new ItemStack(Items.DEAD_BUSH);
+    private static ItemStack item() { return new ItemStack(Items.DEAD_BUSH); }
     /** Second temporary market, the "want" side of the pair-mode test. */
-    private static final ItemStack PAIR_ITEM = new ItemStack(Items.FERN);
+    private static ItemStack pairItem() { return new ItemStack(Items.FERN); }
     /** SM-386: a market no other test creates, so it has no stored prices when its chart opens. */
-    private static final ItemStack NO_HISTORY_ITEM = new ItemStack(Items.LARGE_FERN);
+    private static ItemStack noHistoryItem() { return new ItemStack(Items.LARGE_FERN); }
 
     @Override
     public TestCategory getCategory() {
@@ -208,7 +208,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         if (client == null) return skip("not in a world");
         MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
         if (server == null) return skip("needs the integrated server (singleplayer) to place a display");
-        return withTemporaryMarket(client, a -> withTemporaryMarket(client, PAIR_ITEM, b -> {
+        return withTemporaryMarket(client, a -> withTemporaryMarket(client, pairItem(), b -> {
             // Two blocks in front of the player at eye level, the screen facing the player (displayFacingNorth): the
             // in-world chart is drawn every frame, as for a player looking at it. The block in between is cleared.
             BlockPos feet = Gui.onClient(() -> Minecraft.getInstance().player.blockPosition());
@@ -701,7 +701,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     }
 
     /**
-     * SM-386: the trade screen chart of a market with no stored prices yet (created just now, {@link #NO_HISTORY_ITEM})
+     * SM-386: the trade screen chart of a market with no stored prices yet (created just now, {@link #noHistoryItem()})
      * has no candle at price 0. The history answer for such a market used to hold one candle at price 0: the chart
      * fitted its range to 0..0 and then drew a spike from 0 up to the price. Now, once the price is in view, every
      * candle lies at a real price. Runs where {@link #withTemporaryMarket} can create the market (sp, mp).
@@ -709,7 +709,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     private TestResult test_newMarketChartHasNoZeroCandle() {
         StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
         if (client == null) return skip("not in a world");
-        return withTemporaryMarket(client, NO_HISTORY_ITEM, id -> {
+        return withTemporaryMarket(client, noHistoryItem(), id -> {
             GuiNode node = openTradeChart(id);
             if (node == null) return skip("needs the ModUtilities GuiLocator (no chart node on the trade screen)");
             CandlestickChart chart = (CandlestickChart) node.handle();
@@ -808,7 +808,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     private TestResult test_pairRateNames() {
         StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
         if (client == null) return skip("not in a world");
-        return withTemporaryMarket(client, have -> withTemporaryMarket(client, PAIR_ITEM, want -> {
+        return withTemporaryMarket(client, have -> withTemporaryMarket(client, pairItem(), want -> {
             ItemID[] oldPair = Gui.onClient(() -> {
                 PlayerPreferences prefs = StockMarketGuiElement.getPlayerPreferences();
                 ItemID[] old = {prefs.getLastPairHaveMarketID(), prefs.getLastPairWantMarketID()};
@@ -936,7 +936,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
      * Clicking the shown order panel's "+10" button raises the quantity in that panel's amount box by 10.
      * <p>
      * The order panels are hidden while no market is shown (an --only run starts in a world without markets), so the
-     * test runs on a temporary market for {@link #ITEM} ({@link #withTemporaryMarket}).
+     * test runs on a temporary market for {@link #item()} ({@link #withTemporaryMarket}).
      * <p>
      * On an untrusted slave the order panels are hidden for players (T-123) and the master answers no admin-flag
      * read, so nothing is clicked or awaited there: the test checks the hidden state instead
@@ -1093,17 +1093,17 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     }
 
     /**
-     * @return how many icons of the Management screen's Overview market grid show {@link #ITEM}. Counts only
+     * @return how many icons of the Management screen's Overview market grid show {@link #item()}. Counts only
      * {@code MarketItemView}s: the Create tab's preset grid holds other ItemViews.
      */
     private static int marketIcons() {
         List<GuiNode> icons = Gui.findAll(n -> "MarketItemView".equals(n.type()));
         return Gui.onClient(() -> (int) icons.stream()
-                .filter(n -> ((ItemView) n.handle()).getItemStack().is(ITEM.getItem())).count());
+                .filter(n -> ((ItemView) n.handle()).getItemStack().is(item().getItem())).count());
     }
 
     /**
-     * Runs {@code body} with a temporary market for {@link #ITEM}, created the way the management screen does: the
+     * Runs {@code body} with a temporary market for {@link #item()}, created the way the management screen does: the
      * player gets the StockMarket admin flag with {@code /stockmarket op} (the autotest player is an op; master only)
      * and the create request goes out from the client. Before {@code body} runs, the client has the market cached.
      * In {@code finally}, also when the body fails, the open screen is closed, the market deleted and the admin flag
@@ -1117,7 +1117,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
      * @param body   the test; gets the market's ItemID, its result is returned
      */
     private TestResult withTemporaryMarket(StockMarketModBackend.ClientInstances client, Function<ItemID, TestResult> body) {
-        return withTemporaryMarket(client, ITEM, body);
+        return withTemporaryMarket(client, item(), body);
     }
 
     /** {@link #withTemporaryMarket(StockMarketModBackend.ClientInstances, Function)} for the market of {@code item}. */
