@@ -221,7 +221,8 @@ public class MarketSeriesTestSuite extends TestSuite
         try {
             backend.SERVER_SETTINGS.MARKET.CANDLE_TIME.set(1000L);
             long bucket = 15 * 60_000L;
-            long now = System.currentTimeMillis();
+            // noon UTC of the previous day: the "same day" rows below never straddle midnight, whatever the real time is
+            long now = Math.floorDiv(System.currentTimeMillis(), 86_400_000L) * 86_400_000L - 12 * 3_600_000L;
             long base = Math.floorDiv(now - 3 * 86_400_000L, bucket) * bucket; // start of a 15 minute bucket three days ago
             for (int k = 0; k < 10; k++) record(OI_LONG, id, k + 1, base + k * 1000L); // ten rows in that bucket
             record(OI_LONG, id, 50, now - 60_000L);                                    // a young row
