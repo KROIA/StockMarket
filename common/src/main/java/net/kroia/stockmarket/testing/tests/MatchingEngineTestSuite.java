@@ -7,6 +7,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
+import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.StockMarketModSettings;
 import net.kroia.stockmarket.api.market.IServerMarket;
@@ -256,6 +257,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Expected 0 filled volume, got: " + limitBuy.getFilledVolume());
             return pass("Limit buy below market price correctly placed into orderbook");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_limitBuyBelowMarket_goesToOrderbook failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -274,6 +276,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Expected 0 filled volume, got: " + limitSell.getFilledVolume());
             return pass("Limit sell above market price correctly placed into orderbook");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_limitSellAboveMarket_goesToOrderbook failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -290,6 +293,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Limit buy at/above market price should be filled, but filledVolume=" + limitBuy.getFilledVolume());
             return pass("Limit buy at/above market price triggers matching immediately");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_limitBuyAtOrAboveMarket_matchesImmediately failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -306,6 +310,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Limit sell at/below market price should be filled, but filledVolume=" + limitSell.getFilledVolume());
             return pass("Limit sell at/below market price triggers matching immediately");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_limitSellAtOrBelowMarket_matchesImmediately failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -325,6 +330,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should walk up on buy, but went from " + priceBefore + " to " + serverMarket.getCurrentMarketPrice());
             return pass("Market buy order consumes sell-side volume, price walks up");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_marketBuyOrder_consumesSellSide failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -344,6 +350,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should walk down on sell, but went from " + priceBefore + " to " + serverMarket.getCurrentMarketPrice());
             return pass("Market sell order consumes buy-side volume, price walks down");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_marketSellOrder_consumesBuySide failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -364,6 +371,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Limit buy should be at least partially filled by virtual volume");
             return pass("Partially filled limit order remains in orderbook");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_unfilled_limitOrder_remainsInOrderbook failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -389,6 +397,7 @@ public class MatchingEngineTestSuite extends TestSuite {
 
             return pass("processSell iterates and removes orders without ConcurrentModificationException");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_processSell_iteratesAndRemoves failed", e);
             return fail("ConcurrentModificationException or other error: " + e.getMessage());
         }
     }
@@ -411,6 +420,7 @@ public class MatchingEngineTestSuite extends TestSuite {
 
             return pass("processBuy iterates and removes orders without ConcurrentModificationException");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_processBuy_iteratesAndRemoves failed", e);
             return fail("ConcurrentModificationException or other error: " + e.getMessage());
         }
     }
@@ -437,6 +447,7 @@ public class MatchingEngineTestSuite extends TestSuite {
         } catch (ArithmeticException e) {
             return fail("ArithmeticException overflow not caught: " + e.getMessage());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_costCalculation_largeValues failed", e);
             return fail("Unexpected exception: " + e.getMessage());
         }
     }
@@ -458,6 +469,7 @@ public class MatchingEngineTestSuite extends TestSuite {
         } catch (ArithmeticException e) {
             return fail("ArithmeticException not caught for max long price: " + e.getMessage());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_costCalculation_maxLongPrice failed", e);
             return fail("Unexpected exception: " + e.getMessage());
         }
     }
@@ -481,6 +493,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             // The fill should be capped by seller's actual stock
             return pass("Partial fill due to insufficient seller stock handled correctly");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_partialFill_sellerInsufficientStock failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -502,6 +515,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             // Fill should be capped to what buyer can afford
             return pass("Partial fill due to insufficient buyer funds handled correctly");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_partialFill_buyerInsufficientFunds failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -526,6 +540,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return pass("Order fills across multiple counterparties at different prices");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_partialFill_multipleCounterparties failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -558,6 +573,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return pass("Market sell fills the best bids first");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_marketSell_fillsBestBidsFirst failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -576,6 +592,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             // Should process without NPE or crash
             return pass("Bot sell order processes without requiring a bank account");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_botSell_noAccountRequired failed", e);
             return fail("Bot sell order caused exception: " + e.getMessage());
         }
     }
@@ -592,6 +609,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             // Should process without NPE or crash
             return pass("Bot buy order processes without requiring a bank account");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_botBuy_noAccountRequired failed", e);
             return fail("Bot buy order caused exception: " + e.getMessage());
         }
     }
@@ -619,6 +637,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Expected net player item flow -2 after partial fill, got: " + serverMarket.getNetPlayerItemFlow());
             return pass("Partial fill of a resting player limit order is credited to the player flow immediately");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_botSell_partialFillOfPlayerLimit_creditsFlowImmediately failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -639,6 +658,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should have changed after matching, but stayed at " + priceBefore);
             return pass("Price changed callback fired and updated market price from " + priceBefore + " to " + priceAfter);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_priceChangedCallback_fired failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -657,6 +677,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return pass("Market price walks up on buy: " + priceBefore + " -> " + serverMarket.getCurrentMarketPrice());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_marketPrice_walksUp_onBuy failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -675,6 +696,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return pass("Market price walks down on sell: " + priceBefore + " -> " + serverMarket.getCurrentMarketPrice());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_marketPrice_walksDown_onSell failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -701,6 +723,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return pass("Empty-book sell walk ended at the price floor in " + elapsed + "ms");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_emptyBookSell_endsAtPriceFloor failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -733,6 +756,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return pass("Empty-book buy walk ended at the price ceiling in " + elapsed + "ms");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_emptyBookBuy_endsAtPriceCeiling failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -799,6 +823,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should end at " + expected + " (every level consumed), was " + serverMarket.getCurrentMarketPrice());
             return pass("Filled on the way, price " + serverMarket.getCurrentMarketPrice() + ", far sell untouched");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_marketBuy_fillsBeforeFarSell failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -821,6 +846,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should be the far sell price, was " + serverMarket.getCurrentMarketPrice());
             return pass("Consumed " + virtual + " raw of virtual depth, then " + (volume - virtual) + " from the far sell");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_marketBuy_consumesGapBeforeFarSell failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -840,6 +866,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Nothing may rest, best bid " + bestRealBid());
             return pass("Limit buy filled at " + serverMarket.getCurrentMarketPrice() + ", far sell untouched");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_limitBuy_fillsBeforeFarSell failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -869,6 +896,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price dropped to the far bid: " + serverMarket.getCurrentMarketPrice());
             return pass("Sell filled down to " + serverMarket.getCurrentMarketPrice() + ", far bid untouched");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_marketSell_fillsBeforeFarBuy failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -896,6 +924,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should be the far sell price " + WALK_FAR + ", was " + serverMarket.getCurrentMarketPrice());
             return pass("Empty gap skipped, far sell filled at " + WALK_FAR);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_emptyGap_fillsFarSell failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -925,6 +954,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass("Small limit buy filled on the way; big one consumed all depth and rests at " + WALK_FAR + " = market price");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_limitBuyFarAbove_neverRestsAboveMarket failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -948,6 +978,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass("Small limit sell filled on the way; big one rests at " + limit + " = market price");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_limitSellFarBelow_neverRestsBelowMarket failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1001,6 +1032,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Pair profit " + profit + " > 0 (price after pump " + WALK_FAR + ", resting rest " + resting + ")");
             return pass("Pair profit " + profit + " <= 0 (resting rest " + resting + ", pair net items " + pairItems + ")");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_altSellExploit_noProfit failed", e);
             return fail("Exception: " + e.getMessage());
         } finally {
             ms.VIRTUAL_DEPTH_RECOVERY_HALF_LIFE_MINUTES.set(prevHalfLife);
@@ -1037,6 +1069,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Price should end at the ceiling " + ceiling + ", is " + serverMarket.getCurrentMarketPrice());
             return pass("Ceiling ended the walk at " + serverMarket.getCurrentMarketPrice() + " in " + ms0 + " ms, remainder canceled");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_priceCeiling_cancelsMarketRemainder failed", e);
             return fail("Exception: " + e.getMessage());
         } finally {
             ms.VIRTUAL_DEPTH_MAX_PRICE_MULTIPLIER.set(prevMult);
@@ -1094,6 +1127,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass("Identical fills {volume, money, end price}: " + out);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_depthMemory_maxOrder_sameFillsOnOff failed", e);
             return fail("Exception: " + e.getMessage());
         } finally {
             ms.VIRTUAL_DEPTH_RECOVERY_HALF_LIFE_MINUTES.set(prev);
@@ -1150,6 +1184,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass(out.toString());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_sideVolume_orderOfExactSizeStopsAtTarget failed", e);
             return fail("Exception: " + e.getMessage());
         } finally {
             ms.VIRTUAL_DEPTH_RECOVERY_HALF_LIFE_MINUTES.set(prev);
@@ -1194,6 +1229,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Sweep + immediate sell-back must lose with the memory on. " + report);
             return pass(report);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_depthMemory_sweepThenSellBack_loses failed", e);
             return fail("Exception: " + e.getMessage());
         } finally {
             ms.VIRTUAL_DEPTH_RECOVERY_HALF_LIFE_MINUTES.set(prev);
@@ -1234,6 +1270,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass("490,000-level empty gap: " + times);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_emptyGap_isFast failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1279,6 +1316,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass(out.toString());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_walk_diamondPreset_priceImpact failed", e);
             return fail("Exception: " + e.getMessage());
         } finally {
             serverMarket.test_setDefaultVolumeProviderFunction(this::uniformVolumeDistribution);
@@ -1426,6 +1464,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             }
             return pass("Identical walks and searches; " + out);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_zeroSlotSkip_sameResultsOnOff failed", e);
             return fail("Exception: " + e);
         } finally {
             VirtualOrderbook.test_setZeroSlotSkip(true);
@@ -1460,6 +1499,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (ms[1] < 10 * Math.max(1, ms[0])) return fail("Skip on " + ms[0] + " ms is not 10x faster than off " + ms[1] + " ms");
             return pass("Empty buy to the ceiling: skip on " + ms[0] + " ms, off " + ms[1] + " ms");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_zeroSlotSkip_emptyBuyToCeiling_isFast failed", e);
             return fail("Exception: " + e);
         } finally {
             VirtualOrderbook.test_setZeroSlotSkip(true);
@@ -1494,6 +1534,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             if (us[0] > 50_000) return fail("Too slow: " + msg);
             return pass(msg);
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_depthMemory_fadeStepTiming failed", e);
             return fail("Exception: " + e);
         } finally {
             mset.VIRTUAL_DEPTH_RECOVERY_HALF_LIFE_MINUTES.set(prevHalfLife);
@@ -1619,6 +1660,7 @@ public class MatchingEngineTestSuite extends TestSuite {
 
             return assertBothLegsCredited(imo, "Inter-market market order");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_interMarketMarketOrder_creditsFlowOnBothMarkets failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1645,6 +1687,7 @@ public class MatchingEngineTestSuite extends TestSuite {
 
             return assertBothLegsCredited(imo, "Inter-market limit order");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_interMarketLimitOrder_creditsFlowOnBothMarkets failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1692,6 +1735,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                         + orphanMoney.getLockedBalance() + " money still locked");
             return pass("Dropping a resting buy order mid-walk unlocks its reserved " + cost + " money");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_consumeBuySideDepth_droppedRestingOrder_unlocksFunds failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1745,6 +1789,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("Cancelled rest should be unlocked, still locked: " + itemBank.getLockedBalance());
             return pass("Filled " + -filled + " of " + target + " raw; flow and balance count only the fill");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_marketSell_thinBook_countsOnlyFilled failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1780,6 +1825,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                         + " (small fills lost)");
             return pass("Candle volume " + (long) got + " includes the " + smallFills + " small fills");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_candleTradedVolume_keepsSmallFillsAfterHugeFill failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1804,6 +1850,7 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail("mulDivSaturated(7, 9, 2) should be 31");
             return pass("Huge funds saturate, exact results otherwise");
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("test_affordableVolume_hugeFunds_saturates failed", e);
             return fail("Exception: " + e.getMessage());
         }
     }
@@ -1837,6 +1884,7 @@ public class MatchingEngineTestSuite extends TestSuite {
             serverMarket.resetNetPlayerItemFlow();
             return body.run(listenFills());
         } catch (Exception e) {
+            StockMarketMod.LOGGER.error("withInvestment failed", e);
             return fail("Exception: " + e);
         } finally {
             sm().setInvestmentFillListener(null);
