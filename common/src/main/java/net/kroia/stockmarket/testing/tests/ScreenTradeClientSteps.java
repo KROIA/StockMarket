@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import static net.kroia.stockmarket.testing.tests.CrossServerTradeScenarioSuite.ITEMS;
-import static net.kroia.stockmarket.testing.tests.ScreenTradeScenario.ITEM;
+import static net.kroia.stockmarket.testing.tests.ScreenTradeScenario.item;
 
 /**
  * SM-352: the client step bodies of {@link ScreenTradeScenario}. Client-only (GUI and screen classes): only the
@@ -54,7 +54,7 @@ final class ScreenTradeClientSteps {
     }
 
     /**
-     * Steps 4-5: opens the trade screen on the test market ({@link ScreenTradeScenario#ITEM}), selects the limit order tab, types {@link CrossServerTradeScenarioSuite#ITEMS}
+     * Steps 4-5: opens the trade screen on the test market ({@link ScreenTradeScenario#item()}), selects the limit order tab, types {@link CrossServerTradeScenarioSuite#ITEMS}
      * into the quantity box, takes the shown market price ("Market" button) and clicks Sell or Buy (visible elements
      * only). The sell passes when its open order shows in the orders list (no buyer yet), the buy when the bought
      * items show in the player's bank.
@@ -67,7 +67,7 @@ final class ScreenTradeClientSteps {
         if (Gui.onClient(StockMarketGuiElement::isUntrustedSlave))
             return fail("this client's server is an untrusted slave: its players may not trade");
         try {
-            ItemID id = get(Gui.onClient(() -> ItemID.getOrRegisterFromItemStackClientSide(ITEM)));
+            ItemID id = get(Gui.onClient(() -> ItemID.getOrRegisterFromItemStackClientSide(item())));
             // the master created the market after this client joined: load it if the create broadcast did not
             if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, 20)) {
                 Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
