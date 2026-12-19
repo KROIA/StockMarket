@@ -55,7 +55,7 @@ public class CrossServerTradeScenarioSuite extends TestSuite {
     /** Fake names only: never a real player's. */
     private static final String SELLER = "ScenarioSeller", BUYER = "ScenarioBuyer";
     /** A vanilla item no default preset trades; its market is recreated by every run. */
-    static final ItemStack ITEM = new ItemStack(Items.DEAD_BUSH);
+    static ItemStack item() { return new ItemStack(Items.DEAD_BUSH); }
     /** Items traded (real units). */
     static final int ITEMS = 2;
 
@@ -103,7 +103,7 @@ public class CrossServerTradeScenarioSuite extends TestSuite {
     /** Recreates the market (empty book), detaches its plugins, turns the virtual book off and funds both players. */
     private TestResult setUpOnMaster(MinecraftServer server, MasterState s) {
         ServerPlayer seller = FakePlayers.get(server, SELLER), buyer = FakePlayers.get(server, BUYER);
-        return setUpOnMaster(s, ITEM, seller.getUUID(), seller, SELLER, buyer.getUUID(), buyer, BUYER);
+        return setUpOnMaster(s, item(), seller.getUUID(), seller, SELLER, buyer.getUUID(), buyer, BUYER);
     }
 
     /**
@@ -111,7 +111,7 @@ public class CrossServerTradeScenarioSuite extends TestSuite {
      * seller with {@link #ITEMS} items and the buyer with enough money, and remembers item, price and balances in
      * {@code s}. Shared with {@link ScreenTradeScenarioSuite} (real players instead of fake ones).
      *
-     * @param item         the market's item: {@link #ITEM} here, {@link ScreenTradeScenario#ITEM} for the screen
+     * @param item         the market's item: {@link #item()} here, {@link ScreenTradeScenario#item()} for the screen
      *                     trade (both scenarios run at once in slave2-clients, so they must not share a market)
      * @param sellerPlayer the seller to add as a BankSystem user if it is none yet, or null for a real player (its
      *                     join adds it)
@@ -296,8 +296,8 @@ public class CrossServerTradeScenarioSuite extends TestSuite {
         if (!MultiServerUtils.canInteractWithStockMarket()) return fail("not connected to the master");
         if (!Boolean.TRUE.equals(SlaveTrustCache.get())) return fail("this slave is not trusted by the master (players may not trade)");
 
-        ItemID item = await(ItemIDManager.registerItemStackServerSide(ITEM), WAIT_MS);
-        if (!item.isValid()) return fail("no ItemID for " + ITEM + " on this slave");
+        ItemID item = await(ItemIDManager.registerItemStackServerSide(item()), WAIT_MS);
+        if (!item.isValid()) return fail("no ItemID for " + item() + " on this slave");
         IAsyncMarket market = await(b.MARKET_MANAGER.getAsync().getMarketAsync(item), WAIT_MS);
         if (market == null) return fail("the master's market for " + item + " is not visible here");
         long price = await(market.getCurrentMarketPriceAsync(), WAIT_MS);
