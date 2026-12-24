@@ -1410,7 +1410,9 @@ public class NewsChainsTestSuite extends TestSuite {
             r = assertEquals("luxury_tax_repealed reverts the luxury tax", "luxury_goods_tax",
                     library.getDefinition("luxury_tax_repealed").getUndoesEventId());
             if (!r.passed()) return r;
-            return assertEquals("14 shipped permanent events", 14, permanent);
+            // SM-523: the Create blaze burner ban is a fifteenth one where Create is installed
+            int expected = net.kroia.stockmarket.news.DefaultNewsEvents.isAvailable("create_blaze_burner_ban") ? 15 : 14;
+            return assertEquals("shipped permanent events", expected, permanent);
         } catch (IOException e) {
             return fail("setup failed: " + e);
         } finally {

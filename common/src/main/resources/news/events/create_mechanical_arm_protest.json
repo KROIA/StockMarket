@@ -1,0 +1,43 @@
+{
+  "id": "create_mechanical_arm_protest",
+  "picture": "create_mechanical_arm_protest.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Workers protest against mechanical arms",
+    "zh_cn": "工人抗议动力臂抢走饭碗",
+    "de_de": "Arbeiter protestieren gegen mechanische Arme"
+  },
+  "text": {
+    "en_us": "Crowds of craftsmen are blocking the factory gates, demanding that hands and not machines do the work. Wary owners are putting off their orders for arms, deployers and crafters.",
+    "zh_cn": "成群的工匠堵住了工厂大门，要求用人手而不是机器干活。心存顾虑的业主推迟了动力臂、机械手和动力合成器的订单。",
+    "de_de": "Handwerker blockieren in Scharen die Fabriktore und verlangen, dass Hände statt Maschinen die Arbeit tun. Vorsichtige Besitzer verschieben ihre Bestellungen für Arme, Einsatzgeräte und mechanische Handwerkseinheiten."
+  },
+  "category": "labor",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:mechanical_arm",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:deployer",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "create:mechanical_crafter",
+      "weightFactor": 0.5
+    }
+  ]
+}
