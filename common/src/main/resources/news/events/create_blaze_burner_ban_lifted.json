@@ -1,0 +1,62 @@
+{
+  "id": "create_blaze_burner_ban_lifted",
+  "picture": "create_blaze_burner_ban_lifted.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Blaze burners are allowed again",
+    "zh_cn": "烈焰人燃烧室解禁",
+    "de_de": "Lohenbrenner wieder erlaubt"
+  },
+  "text": {
+    "en_us": "Faced with idle mixers and empty order books, the council has lifted its ban in return for stricter fire rules. Workshops are relighting their burners, and demand is expected to return.",
+    "zh_cn": "面对停转的搅拌机和空空的订单簿，议会以更严格的防火规定为条件解除了禁令。工坊重新点燃燃烧室，需求有望回升。",
+    "de_de": "Angesichts stillstehender Mischer und leerer Auftragsbücher hat der Rat sein Verbot gegen strengere Brandschutzregeln aufgehoben. Die Werkstätten heizen ihre Brenner wieder an, und die Nachfrage dürfte zurückkehren."
+  },
+  "category": "politics",
+  "weight": 10,
+  "markets": [
+    {
+      "item": "create:blaze_burner",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:empty_blaze_burner",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:blaze_cake",
+      "weightFactor": 0.8
+    }
+  ],
+  "undoes": "create_blaze_burner_ban",
+  "undoDelaySeconds": {
+    "min": 259200,
+    "max": 1814400
+  },
+  "undoRepeatDelaySeconds": {
+    "min": 86400,
+    "max": 259200
+  },
+  "sequences": [
+    {
+      "name": "reversal",
+      "steps": [
+        {
+          "name": "reversal",
+          "durationSeconds": {
+            "min": 28800,
+            "max": 86400
+          },
+          "targetFactor": 0.35,
+          "curve": "linear",
+          "permanent": true
+        }
+      ]
+    }
+  ],
+  "records": {
+    "create_blaze_burner_ban": "lifted"
+  }
+}

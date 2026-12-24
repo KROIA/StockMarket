@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.kroia.modutilities.JsonUtilities;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.util.ModPresence;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -185,6 +186,7 @@ public final class DefaultNewsEvents {
      * Writes {@code DefaultEvents/<id>.json} with the shipped resource text for each given id
      * whose file does not exist yet. An existing file (admin edit, even a broken one) is never
      * touched, so the caller must only pass ids defined nowhere in the news folder tree.
+     * Events of an absent mod are not written ({@link #isAvailable}).
      *
      * @param newsDir the news config directory
      * @param ids     shipped default ids to write
@@ -198,11 +200,30 @@ public final class DefaultNewsEvents {
         for (String id : ids) {
             String text = EVENT_TEXTS.get(id);
             Path file = dir.resolve(id + ".json");
-            if (text == null || Files.exists(file)) continue;
+            if (text == null || Files.exists(file) || !isAvailable(id)) continue;
             Files.writeString(file, text, StandardCharsets.UTF_8);
             written++;
         }
         return written;
+    }
+
+    /**
+     * SM-523: whether a shipped default event applies to this installation. Gates its event
+     * file and its picture; both are written by the self-healing once the mods are there.
+     *
+     * @param id a shipped default event id
+     * @return false if the id is not shipped or one of its {@code requiredMods} is absent
+     */
+    public static boolean isAvailable(String id) {
+        String text = EVENT_TEXTS.get(id);
+        if (text == null) return false;
+        List<String> mods = NewsEventDefinition.readRequiredMods(JsonParser.parseString(text).getAsJsonObject());
+        return mods != null && ModPresence.allLoaded(mods);
+    }
+
+    /** @return the ids of the shipped default events that apply to this installation, in index order */
+    public static List<String> availableEventIds() {
+        return DEFAULT_EVENT_IDS.stream().filter(DefaultNewsEvents::isAvailable).toList();
     }
 
     /** @return the shipped scheduler block wrapped as {@code {"scheduler": {...}}} (content of {@link #SCHEDULER_FILE_NAME}) */
