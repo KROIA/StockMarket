@@ -1,0 +1,38 @@
+{
+  "id": "create_crushing_wheel_accident",
+  "picture": "create_crushing_wheel_accident.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Crushing wheel accident shakes the ore mills",
+    "zh_cn": "粉碎轮事故震动矿石磨坊",
+    "de_de": "Unfall am Mahlwerkrad erschüttert die Erzmühlen"
+  },
+  "text": {
+    "en_us": "A serious accident at an ore mill has put crushing wheels under suspicion. Owners are cancelling orders until better guards are fitted and are falling back on the slow but harmless millstone.",
+    "zh_cn": "一家矿石磨坊发生严重事故，粉碎轮因此备受质疑。业主纷纷取消订单，在加装更好的护栏之前，改用缓慢但无害的石磨。",
+    "de_de": "Ein schwerer Unfall in einer Erzmühle hat die Mahlwerkräder in Verruf gebracht. Die Besitzer stornieren Bestellungen, bis bessere Schutzgitter montiert sind, und greifen auf den langsamen, aber harmlosen Mahlstein zurück."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:crushing_wheel",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:millstone",
+      "weightFactor": -0.6
+    }
+  ]
+}

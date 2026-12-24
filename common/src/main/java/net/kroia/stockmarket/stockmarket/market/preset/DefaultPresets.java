@@ -91,6 +91,114 @@ public class DefaultPresets {
         return fromStack(stack, price, abundance);
     }
 
+    // ── mod-specific categories (SM-523) ───────────────────────────────
+
+    /**
+     * A default category that only exists with another mod.
+     *
+     * @param modId    the mod that has to be loaded
+     * @param category the presets; the category name doubles as the "already generated" marker
+     */
+    public record ModCategory(String modId, MarketPresetCategory category) {}
+
+    /**
+     * Default categories of other mods. Not part of {@link #generate}:
+     * {@link MarketPresetManager#addModCategories} adds each one once, when its mod is loaded.
+     */
+    public static List<ModCategory> modCategories() {
+        return List.of(
+                new ModCategory("create", createMaterials()),
+                new ModCategory("create", createMachines()),
+                new ModCategory("create", createLogistics()),
+                new ModCategory("create", createGoods())
+        );
+    }
+
+    // SM-523: Create. Crafted items: the combined default prices of their recipe ingredients.
+
+    private static MarketPresetCategory createMaterials() {
+        return new MarketPresetCategory("CreateMaterials", List.of(
+                p("create:zinc_ore", 6, 35),
+                p("create:deepslate_zinc_ore", 6, 30),
+                p("create:raw_zinc", 7, 45),
+                p("create:zinc_ingot", 9, 40),
+                p("create:zinc_nugget", 1, 60),
+                p("create:zinc_block", 81, 10),
+                p("create:brass_ingot", 9, 35),
+                p("create:brass_nugget", 1, 60),
+                p("create:brass_block", 81, 8),
+                p("create:andesite_alloy", 2, 80),
+                p("create:iron_sheet", 15, 30),
+                p("create:copper_sheet", 9, 40),
+                p("create:golden_sheet", 40, 15),
+                p("create:brass_sheet", 9, 35),
+                p("create:sturdy_sheet", 3.75f, 20),
+                p("create:rose_quartz", 42, 15),
+                p("create:polished_rose_quartz", 42, 15),
+                p("create:electron_tube", 57, 12),
+                p("create:precision_mechanism", 104.17f, 6),
+                p("create:cardboard", 8, 60)
+        ));
+    }
+
+    private static MarketPresetCategory createMachines() {
+        return new MarketPresetCategory("CreateMachines", List.of(
+                p("create:shaft", 0.33f, 80),
+                p("create:cogwheel", 2.33f, 80),
+                p("create:large_cogwheel", 4.33f, 60),
+                p("create:belt_connector", 6, 50),
+                p("create:andesite_casing", 11, 50),
+                p("create:copper_casing", 18, 30),
+                p("create:brass_casing", 18, 25),
+                p("create:millstone", 14.33f, 25),
+                p("create:water_wheel", 16.33f, 20),
+                p("create:large_water_wheel", 32.33f, 12),
+                p("create:windmill_bearing", 2.33f, 20),
+                p("create:encased_fan", 73.33f, 10),
+                p("create:mechanical_press", 141.33f, 6),
+                p("create:mechanical_mixer", 92.33f, 10),
+                p("create:mechanical_drill", 32, 15),
+                p("create:mechanical_saw", 71, 10),
+                p("create:deployer", 106, 6),
+                p("create:mechanical_arm", 151.17f, 4),
+                p("create:mechanical_crafter", 26.67f, 12),
+                p("create:crushing_wheel", 20.5f, 10),
+                p("create:steam_engine", 122, 5),
+                p("create:fluid_tank", 26, 20),
+                p("create:empty_blaze_burner", 60.2f, 8),
+                p("create:blaze_burner", 60.2f, 6),
+                p("create:schematicannon", 292, 3)
+        ));
+    }
+
+    private static MarketPresetCategory createLogistics() {
+        return new MarketPresetCategory("CreateLogistics", List.of(
+                p("create:track", 2.5f, 60),
+                p("create:track_station", 20.88f, 8),
+                p("create:track_signal", 19.69f, 12),
+                p("create:railway_casing", 21.75f, 15),
+                p("create:packager", 100, 8),
+                p("create:package_frogport", 50, 8),
+                p("create:stock_link", 84, 8),
+                p("create:chute", 11.25f, 25),
+                p("create:andesite_funnel", 1.5f, 50),
+                p("create:brass_funnel", 33.5f, 12)
+        ));
+    }
+
+    private static MarketPresetCategory createGoods() {
+        return new MarketPresetCategory("CreateGoods", List.of(
+                p("create:goggles", 46, 10),
+                p("create:wrench", 123.33f, 5),
+                p("create:super_glue", 37, 12),
+                p("create:potato_cannon", 144.42f, 4),
+                p("create:bar_of_chocolate", 4, 40),
+                p("create:builders_tea", 5, 35),
+                p("create:sweet_roll", 6, 30),
+                p("create:blaze_cake", 4.2f, 20)
+        ));
+    }
+
     // ── main generate method ───────────────────────────────────────────
 
     /**

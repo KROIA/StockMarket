@@ -1,0 +1,47 @@
+{
+  "id": "create_schematicannon_building_boom",
+  "picture": "create_schematicannon_building_boom.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Building boom puts schematicannons to work",
+    "zh_cn": "建筑热潮让蓝图加农炮大显身手",
+    "de_de": "Bauboom bringt die Bauplankanonen zum Glühen"
+  },
+  "text": {
+    "en_us": "A whole new district is to rise from the drawing boards, and the builders want it now. Schematicannons are booked solid, and glue, gunpowder and smooth stone are being bought by the crate.",
+    "zh_cn": "一整个新城区要从图纸上拔地而起，而且建筑商希望马上完工。蓝图加农炮档期排满，强力胶、火药和平滑石被整箱买走。",
+    "de_de": "Ein ganz neues Viertel soll vom Reißbrett in die Höhe wachsen, und zwar sofort. Die Bauplankanonen sind ausgebucht, und Sekundenkleber, Schwarzpulver und glatter Stein werden kistenweise gekauft."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:schematicannon",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:super_glue",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:gunpowder",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:smooth_stone",
+      "weightFactor": 0.2
+    }
+  ]
+}
