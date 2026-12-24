@@ -16,6 +16,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
+import net.kroia.stockmarket.util.ModPresence;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ public final class NewsEventDefinition {
     private static final Set<String> KNOWN_EVENT_KEYS = Set.of(
             "id", "headline", "text", "category", "weight", "cooldownSeconds",
             "adminOnly", "announceDelayMs", "impact", "sequences", "markets", "picture",
-            "requires", "records", "chains", "undoes", "undoDelaySeconds", "undoRepeatDelaySeconds");
+            "requiredMods", "requires", "records", "chains", "undoes", "undoDelaySeconds", "undoRepeatDelaySeconds");
     private static final Set<String> KNOWN_IMPACT_KEYS = Set.of(
             "type", "peakFactor", "rampUpSeconds", "durationSeconds",
             "reversal", "reversalSeconds", "noise");
@@ -894,6 +895,28 @@ public final class NewsEventDefinition {
         }
     }
 
+    /**
+     * SM-523: reads the optional {@code "requiredMods"} field: the mod ids that must all be
+     * loaded, or the event does not exist.
+     *
+     * @param json the event object
+     * @return the mod ids (empty when the field is absent), or null if it is malformed
+     */
+    static @Nullable List<String> readRequiredMods(JsonObject json) {
+        JsonElement el = json.get("requiredMods");
+        if (el == null) return List.of();
+        if (!el.isJsonArray()) return null;
+        List<String> mods = new ArrayList<>();
+        for (JsonElement mod : el.getAsJsonArray()) {
+            if (!mod.isJsonPrimitive() || !mod.getAsJsonPrimitive().isString()
+                    || mod.getAsString().isBlank()) {
+                return null;
+            }
+            mods.add(mod.getAsString().trim());
+        }
+        return mods;
+    }
+
     private static @Nullable NewsEventDefinition parseInternal(JsonObject json, String file,
                                                                ValidationReport report) {
         int errorsBefore = report.errorCount();
@@ -904,6 +927,17 @@ public final class NewsEventDefinition {
             return null;
         }
         id = id.trim();
+
+        // SM-523: decided before any other check, so an event of an absent mod reports nothing.
+        List<String> requiredMods = readRequiredMods(json);
+        if (requiredMods == null) {
+            report.addError(file, id, "'requiredMods' must be an array of mod id strings — event skipped");
+            return null;
+        }
+        if (!ModPresence.allLoaded(requiredMods)) {
+            report.addInactive(id, json);
+            return null;
+        }
 
         warnUnknownKeys(json, KNOWN_EVENT_KEYS, "event", file, id, report);
 

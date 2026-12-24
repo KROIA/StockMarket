@@ -260,5 +260,119 @@
   ],
   "margin_call_crash": [
     "601e8254ed4c9eafe9ec2a39be951548eb75f6a0"
+  ],
+  "piston_workshop_automation": [
+    "aca876110c36e2eab9d6a95f69a3719e3213fb12"
+  ],
+  "observer_patent_dispute": [
+    "3b4b5294d9bcf210b5cd908839bd888c1b1e4c1e"
+  ],
+  "trial_chamber_unearthed": [
+    "682f1f02d41f51a20b5a07e13c50a5a1994b7987"
+  ],
+  "forged_pottery_scandal": [
+    "7dfabee7db5db40ac44e60117dfc6ccbfdca3f84"
+  ],
+  "turtle_protection_lifted": [
+    "ffcc04f50f5768c07001fff4d8c193bfda2b9ce9"
+  ],
+  "kelp_farm_boom": [
+    "6fd1434dcac9faeb13d9791c8578a9c2647309e6"
+  ],
+  "pufferfish_poisoning_scare": [
+    "268a0bb603b6e05bf962fde0981c40046fd87989"
+  ],
+  "zombie_siege_night": [
+    "e93f4f5ad3927d12fb9b9f010a13714daf3e0756"
+  ],
+  "phantom_swarm_sleepless": [
+    "9b92bf552d9267f7788eb0e2c8e536a3272ddd28"
+  ],
+  "slime_chunk_discovered": [
+    "0062abb7b4dad886bde24c58fc99b8eed0cb8bbd"
+  ],
+  "spider_silk_shortage": [
+    "5ad19d180460b454e910b0934a06c628e0469c36"
+  ],
+  "gunpowder_shortage": [
+    "ad6bb1e496544fc0b6436235796e7127bd79e02f"
+  ],
+  "skeleton_horde_bone_glut": [
+    "edd9a07259b54323b646fb5058fcee388e9e9430"
+  ],
+  "sweet_berry_jam_fad": [
+    "5464d2368db97d66539634f62cd311a6cd15b71d"
+  ],
+  "apple_orchard_frost": [
+    "90d0e883d2150bd858f903679f56a6982aec55ff"
+  ],
+  "pig_farm_expansion": [
+    "4bb4be1190c77aeb851740460c9287a3d6490385"
+  ],
+  "tulip_mania": [
+    "4f39a3994af0d3ee5712571c5d07526171308f41"
+  ],
+  "cherry_blossom_festival": [
+    "c0272c0d0363c25c8f5aba675f28ce2e98fabca4"
+  ],
+  "candlemakers_festival": [
+    "1c992b685772b2ed77618d1fd928d9d4238c1f41"
+  ],
+  "moss_garden_craze": [
+    "07fc0ff3706bd551264ee001f9b6d4395800fc4c"
+  ],
+  "glassworks_strike": [
+    "9e2f936c6959e484c1947248dfbf321a2242dd09"
+  ],
+  "mud_brick_housing_program": [
+    "d931025d1ae75786620104511cc78dc39f61200d"
+  ],
+  "summer_heatwave": [
+    "dbe73173a14f45639d2d28bd4f72fd25a39c8c2c"
+  ],
+  "thunderstorm_week": [
+    "a852e07f35dfe9522d57c0015010bccda79a6a9b"
+  ],
+  "blizzard_snowed_in": [
+    "342aed26d3758ccc7eed8ca28f8e90632cb147e7"
+  ],
+  "bamboo_scaffolding_boom": [
+    "f0ccbe24032f3c232afc5a67cfa0d5edff2320e8"
+  ],
+  "royal_library_founded": [
+    "0e11023b5ddb48a1620a4428bd705f62722175d2"
+  ],
+  "royal_coronation_feast": [
+    "d2225c5694587100e8e64bfdd8862bef3f87a626"
+  ],
+  "dragon_egg_auction": [
+    "0ef5f7400328f9cb533248e7c15bb5dc6299387b"
+  ],
+  "totem_insurance_boom": [
+    "bd8caa7100f180253637dff63fe93f995d3c564a"
+  ],
+  "beacon_building_rush": [
+    "3994777e3f79071920497f339000efe5cf71f910"
+  ],
+  "tnt_mining_ban": [
+    "14501f116f790059fa6bfd559244737587198e60"
+  ],
+  "tnt_ban_lifted": [
+    "3c93b00f7e806b342db0aa6baa0225b2650a4b93"
+  ],
+  "old_growth_logging_ban": [
+    "8b1317b645c384d495d2a07e5cba739d9fa3282f"
+  ],
+  "logging_ban_lifted": [
+    "8fac8ebdfd90d70d8233a5c96fe67588f35e02f9"
+  ],
+  "bank_run_panic": [
+    "fd5577c418c299dca7d47a4a9a73de81076bf87c"
+  ],
+  "guild_credit_crunch": [
+    "e134b2db07c29eee90ca7803744cde83065a3eb4"
+  ],
+  "smithing_apprentice_strike": [
+    "281550ef585553a8e0596eed2af25e26f77ae8a1"
   ]
 }

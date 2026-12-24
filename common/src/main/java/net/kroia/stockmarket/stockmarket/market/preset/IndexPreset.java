@@ -45,6 +45,11 @@ public class IndexPreset {
     public List<Integer> leverages = new ArrayList<>();
     /** The legs; unticked legs of an editor are saved too, the editor keeps its include flags itself. */
     public List<Leg> legs = new ArrayList<>();
+    /**
+     * SM-523: mod ids that must all be loaded or the preset is not listed; empty (also in files without the field) =
+     * always listed. Only in the file, not sent to clients: {@link IndexPresetManager#save} keeps it.
+     */
+    public List<String> requiredMods = new ArrayList<>();
 
     public IndexPreset() {}
 

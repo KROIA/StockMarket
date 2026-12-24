@@ -1,0 +1,55 @@
+{
+  "id": "create_railway_boom",
+  "picture": "create_railway_boom.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Railway boom: every town wants a station",
+    "zh_cn": "铁路热潮：每个城镇都想要车站",
+    "de_de": "Eisenbahnfieber: Jede Stadt will einen Bahnhof"
+  },
+  "text": {
+    "en_us": "The council has opened new land to the railways, and towns are racing to be connected first. Track layers are buying up rails, signals and casings faster than the workshops can press them.",
+    "zh_cn": "议会向铁路开放了新的土地，各城镇争先恐后地想要最早通车。铺轨队收购铁轨、信号机和机壳的速度远超工坊的产量。",
+    "de_de": "Der Rat hat neues Land für die Eisenbahn freigegeben, und die Städte wetteifern darum, zuerst angeschlossen zu werden. Gleisbauer kaufen Schienen, Signale und Gehäuse schneller auf, als die Werkstätten sie pressen können."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:track",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:track_station",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:track_signal",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:railway_casing",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "create:sturdy_sheet",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:iron_ingot",
+      "weightFactor": 0.1
+    }
+  ]
+}

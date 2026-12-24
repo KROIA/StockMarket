@@ -1,0 +1,39 @@
+{
+  "id": "create_cardboard_flood",
+  "picture": "create_cardboard_flood.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Cardboard flood buries the dealers",
+    "zh_cn": "纸板泛滥，经销商不堪重负",
+    "de_de": "Kartonflut begräbt die Händler"
+  },
+  "text": {
+    "en_us": "Emptied parcels are coming back by the wagonload, and recyclers have nowhere left to put them. Cardboard is going for next to nothing, and paper is getting cheaper with it.",
+    "zh_cn": "拆空的包裹整车整车地运回来，回收商已无处堆放。纸板几乎是白送，纸张也跟着降价。",
+    "de_de": "Leere Pakete kommen wagenweise zurück, und die Altwarenhändler wissen nicht mehr, wohin damit. Karton wird fast verschenkt, und auch Papier wird billiger."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "create:cardboard",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:paper",
+      "weightFactor": 0.2
+    }
+  ]
+}

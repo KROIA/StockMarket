@@ -1,0 +1,54 @@
+{
+  "id": "create_rose_quartz_shortage",
+  "picture": "create_rose_quartz_shortage.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Rose quartz shortage stalls the tube makers",
+    "zh_cn": "玫瑰石英短缺，电子管停产",
+    "de_de": "Rosenquarzmangel bremst die Röhrenbauer"
+  },
+  "text": {
+    "en_us": "The quartz caravans from the Nether are overdue, and without them no rose quartz can be made. Electron tube workshops are hoarding what they have left and paying more for every crystal.",
+    "zh_cn": "来自下界的石英商队迟迟未到，没有石英就做不出玫瑰石英。电子管工坊囤积存货，并以更高的价格收购每一块晶体。",
+    "de_de": "Die Quarzkarawanen aus dem Nether sind überfällig, und ohne sie gibt es keinen Rosenquarz. Die Röhrenwerkstätten horten ihre Reste und zahlen für jeden Kristall mehr."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:rose_quartz",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:polished_rose_quartz",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:electron_tube",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "create:deployer",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:quartz",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:redstone",
+      "weightFactor": 0.2
+    }
+  ]
+}
