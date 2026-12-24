@@ -1,0 +1,59 @@
+{
+  "id": "create_steam_engine_breakthrough",
+  "picture": "create_steam_engine_breakthrough.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "New boiler design doubles steam engine output",
+    "zh_cn": "新式锅炉让蒸汽机功率翻倍",
+    "de_de": "Neuer Kessel verdoppelt die Leistung der Dampfmaschine"
+  },
+  "text": {
+    "en_us": "An engineer's improved boiler has factory owners tearing out their water wheels and windmills. Steam engines and tanks are in demand, and the old wheels are gathering dust in the yards.",
+    "zh_cn": "一位工程师改良的锅炉让工厂主纷纷拆掉水车和风车。蒸汽机和储罐供不应求，旧水车则堆在院子里积灰。",
+    "de_de": "Der verbesserte Kessel einer Ingenieurin lässt Fabrikbesitzer ihre Wasserräder und Windmühlen herausreißen. Dampfmaschinen und Tanks sind gefragt, während die alten Räder in den Höfen verstauben."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:steam_engine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:fluid_tank",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:copper_block",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:coal",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "create:water_wheel",
+      "weightFactor": -0.4
+    },
+    {
+      "item": "create:large_water_wheel",
+      "weightFactor": -0.4
+    },
+    {
+      "item": "create:windmill_bearing",
+      "weightFactor": -0.4
+    }
+  ]
+}
