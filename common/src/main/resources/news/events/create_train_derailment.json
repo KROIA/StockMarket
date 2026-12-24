@@ -1,0 +1,46 @@
+{
+  "id": "create_train_derailment",
+  "picture": "create_train_derailment.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Freight train derails - rail projects on hold",
+    "zh_cn": "货运列车脱轨——铁路工程暂停",
+    "de_de": "Güterzug entgleist - Bahnprojekte liegen auf Eis"
+  },
+  "text": {
+    "en_us": "A heavily loaded freight train left the rails on a mountain curve. Until inspectors have walked every line, new track is not being laid, and cautious traders are sending their goods by minecart.",
+    "zh_cn": "一列满载的货运列车在山区弯道脱轨。在检查员走遍每条线路之前，新轨道一律停铺，谨慎的商人改用矿车运货。",
+    "de_de": "Ein schwer beladener Güterzug ist in einer Bergkurve aus den Schienen gesprungen. Bis die Prüfer jede Strecke abgegangen sind, werden keine neuen Gleise verlegt, und vorsichtige Händler verschicken ihre Waren per Lore."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:track",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:track_station",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:railway_casing",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:minecart",
+      "weightFactor": -0.3
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "create_parcel_service_launch",
+  "picture": "create_parcel_service_launch.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Parcel service launches - shops rush to join",
+    "zh_cn": "包裹服务开张，商铺争相加入",
+    "de_de": "Paketdienst startet - die Läden stehen Schlange"
+  },
+  "text": {
+    "en_us": "A new parcel network promises delivery from warehouse to doorstep, frogs included. Every merchant wants to be on it, and packagers, stock links and cardboard are flying off the shelves.",
+    "zh_cn": "一个全新的包裹网络承诺从仓库直送家门口，还配有青蛙接驳。每个商人都想加入，打包机、仓储链接站和纸板被抢购一空。",
+    "de_de": "Ein neues Paketnetz verspricht Lieferung vom Lager bis vor die Haustür, Frösche inklusive. Jeder Händler will dabei sein, und Verpacker, Lagerverbindungen und Karton gehen weg wie warme Brötchen."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:packager",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:package_frogport",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:stock_link",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:cardboard",
+      "weightFactor": 0.8
+    }
+  ]
+}

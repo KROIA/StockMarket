@@ -1,0 +1,58 @@
+{
+  "id": "create_brass_shortage",
+  "picture": "create_brass_shortage.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Brass runs short - workshops fight over every ingot",
+    "zh_cn": "黄铜告急——工坊争抢每一块黄铜锭",
+    "de_de": "Messing wird knapp - Werkstätten streiten um jeden Barren"
+  },
+  "text": {
+    "en_us": "A cracked crucible has halted the largest brass foundry, and its order books were full. Engineers are paying steep premiums for ingots and sheets to keep their machines on schedule.",
+    "zh_cn": "最大的黄铜铸造厂因坩埚开裂而停工，而它的订单早已排满。工程师们正高价收购黄铜锭和黄铜板，好让机器按期交付。",
+    "de_de": "Ein gerissener Tiegel hat die größte Messinggießerei lahmgelegt, und ihre Auftragsbücher waren voll. Ingenieure zahlen happige Aufschläge für Barren und Bleche, um ihre Maschinen termingerecht fertigzubekommen."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:brass_ingot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:brass_sheet",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:brass_block",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:brass_casing",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "create:brass_funnel",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "create:zinc_ingot",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:copper_ingot",
+      "weightFactor": 0.2
+    }
+  ]
+}
