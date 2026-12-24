@@ -1,0 +1,47 @@
+{
+  "id": "create_chocolate_craze",
+  "picture": "create_chocolate_craze.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Chocolate craze sweeps the markets",
+    "zh_cn": "巧克力热潮席卷市场",
+    "de_de": "Schokoladenfieber erfasst die Märkte"
+  },
+  "text": {
+    "en_us": "A travelling confectioner handed out samples at the fair, and now nobody will go without. Chocolate bars sell out by noon, and the cocoa and sugar stalls are nearly bare.",
+    "zh_cn": "一位巡游糖果师在集市上派发试吃品，如今人人都离不开它。巧克力棒不到中午就卖光，可可和糖的摊位也几近空空。",
+    "de_de": "Ein fahrender Zuckerbäcker hat auf dem Jahrmarkt Kostproben verteilt, und nun will niemand mehr darauf verzichten. Die Tafeln sind bis Mittag ausverkauft, und an den Kakao- und Zuckerständen herrscht fast Leere."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:bar_of_chocolate",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:sweet_roll",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:cocoa_beans",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:sugar",
+      "weightFactor": 0.2
+    }
+  ]
+}

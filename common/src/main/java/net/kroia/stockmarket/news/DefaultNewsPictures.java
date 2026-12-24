@@ -116,6 +116,7 @@ public final class DefaultNewsPictures {
             for (String eventId : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
                 Path target = picturesDir.resolve(eventId + ".png");
                 if (Files.exists(target)) continue; // admin art / modified default — hands off
+                if (!DefaultNewsEvents.isAvailable(eventId)) continue; // SM-523: absent mod
                 byte[] png = loadBakedOrGenerate(eventId);
                 if (png == null) continue; // problem already logged
                 Files.write(target, png);
@@ -248,6 +249,7 @@ public final class DefaultNewsPictures {
 
             int written = 0;
             for (String eventId : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
+                if (!DefaultNewsEvents.isAvailable(eventId)) continue; // SM-523: absent mod
                 byte[] png = loadBakedOrGenerate(eventId);
                 if (png == null) continue; // problem already logged
                 Files.write(picturesDir.resolve(eventId + ".png"), png);

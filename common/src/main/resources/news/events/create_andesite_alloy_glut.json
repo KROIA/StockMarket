@@ -1,0 +1,55 @@
+{
+  "id": "create_andesite_alloy_glut",
+  "picture": "create_andesite_alloy_glut.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Andesite alloy glut clogs the warehouses",
+    "zh_cn": "安山合金过剩，仓库爆满",
+    "de_de": "Andesitlegierung im Überfluss verstopft die Lager"
+  },
+  "text": {
+    "en_us": "Quarries and mixers have been running at full tilt for too long. Crates of alloy, shafts and cogwheels are stacked to the rafters, and dealers are cutting prices to make room.",
+    "zh_cn": "采石场和搅拌机满负荷运转得太久了。一箱箱合金、传动杆和齿轮堆到了房梁，商人只好降价腾地方。",
+    "de_de": "Steinbrüche und Mischer liefen zu lange auf Hochtouren. Kisten voller Legierung, Wellen und Zahnräder stapeln sich bis unters Dach, und die Händler senken die Preise, um Platz zu schaffen."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "create:andesite_alloy",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:shaft",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "create:cogwheel",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "create:large_cogwheel",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "create:andesite_casing",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "create:andesite_funnel",
+      "weightFactor": 0.5
+    }
+  ]
+}
