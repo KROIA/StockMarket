@@ -1,12 +1,18 @@
 package net.kroia.stockmarket.news;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Structured result of a {@link NewsEventLibrary#reload()} pass.
@@ -58,6 +64,44 @@ public final class ValidationReport {
     }
 
     private final List<Entry> entries = new ArrayList<>();
+    // SM-523: events skipped because a required mod is absent. Not problems (no entries); kept so
+    // that pool-wide checks don't warn about references to or from them.
+    private final Set<String> inactiveIds = new HashSet<>();
+    private final Set<String> inactiveUndoes = new HashSet<>();
+    private final Set<String> inactiveChainTargets = new HashSet<>();
+
+    /**
+     * Records an event that is not loaded because one of its {@code requiredMods} is absent.
+     *
+     * @param id    the event id
+     * @param event the event object, read for its {@code undoes} and {@code chains} targets
+     */
+    void addInactive(String id, JsonObject event) {
+        inactiveIds.add(id);
+        if (event.get("undoes") instanceof JsonPrimitive undoes) inactiveUndoes.add(undoes.getAsString());
+        if (event.get("chains") instanceof JsonArray chains) {
+            for (JsonElement chain : chains) {
+                if (chain instanceof JsonObject o && o.get("eventId") instanceof JsonPrimitive target) {
+                    inactiveChainTargets.add(target.getAsString());
+                }
+            }
+        }
+    }
+
+    /** @return true if the event was skipped because a required mod is absent */
+    public boolean isInactive(String id) {
+        return inactiveIds.contains(id);
+    }
+
+    /** @return true if an event of an absent mod reverts ({@code undoes}) the given event */
+    boolean isUndoneByInactive(String id) {
+        return inactiveUndoes.contains(id);
+    }
+
+    /** @return true if an event of an absent mod chains to the given event */
+    boolean isChainedByInactive(String id) {
+        return inactiveChainTargets.contains(id);
+    }
 
     /**
      * Adds an ERROR entry (content was skipped or only partially applied).

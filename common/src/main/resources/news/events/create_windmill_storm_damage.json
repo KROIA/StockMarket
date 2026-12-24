@@ -1,0 +1,46 @@
+{
+  "id": "create_windmill_storm_damage",
+  "picture": "create_windmill_storm_damage.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Storm tears the sails off the windmills",
+    "zh_cn": "风暴撕裂了风车的帆叶",
+    "de_de": "Sturm reißt den Windmühlen die Flügel ab"
+  },
+  "text": {
+    "en_us": "A night of fierce gales has wrecked windmills across the plains. Millers need new bearings and wool for the sails, and those who cannot wait are buying water wheels and engines instead.",
+    "zh_cn": "一夜狂风摧毁了平原上的许多风车。磨坊主急需新轴承和做帆的羊毛，等不及的人干脆改买水车和蒸汽机。",
+    "de_de": "Eine stürmische Nacht hat überall auf den Ebenen Windmühlen zerlegt. Die Müller brauchen neue Lager und Wolle für die Flügel, und wer nicht warten kann, kauft Wasserräder und Maschinen."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:windmill_bearing",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:white_wool",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "create:water_wheel",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "create:steam_engine",
+      "weightFactor": 0.3
+    }
+  ]
+}

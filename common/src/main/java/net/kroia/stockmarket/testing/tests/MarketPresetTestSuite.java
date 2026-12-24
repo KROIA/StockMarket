@@ -13,12 +13,19 @@ import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.api.marketmanager.ISyncServerMarketManager;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.preset.DefaultPresets;
+import net.kroia.stockmarket.stockmarket.market.preset.IndexPreset;
+import net.kroia.stockmarket.stockmarket.market.preset.IndexPresetManager;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetManager;
+import net.kroia.stockmarket.util.ModPresence;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -55,6 +62,9 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-373: every default category name is translated in every shipped language
         addTest("default_categories_translated", this::test_defaultCategoriesTranslated);
         addTest("preset_replacement_in_category", this::test_presetReplacementInCategory);
+        // SM-523: default categories of other mods
+        addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
+        addTest("mod_index_presets_follow_the_mod", this::test_modIndexPresets);
         // T-166 max order volume
         addTest("max_order_volume_derived_default", this::test_maxOrderVolume_derivedDefault);
         addTest("max_order_volume_forward_merge", this::test_maxOrderVolume_forwardMerge);
@@ -272,6 +282,104 @@ public class MarketPresetTestSuite extends TestSuite {
         r = assertEquals("naturalAbundance preserved", 15.0f, found.getNaturalAbundance());
         if (!r.passed()) return r;
         return pass("JSON round-trip preserves preset values exactly");
+    }
+
+    /**
+     * SM-523: a mod category is not generated without its mod, is added to a preset folder once the mod is
+     * there, and does not come back after it was deleted.
+     */
+    private TestResult test_modCategoryAddedOnce() {
+        var previous = ModPresence.isLoaded;
+        List<DefaultPresets.ModCategory> mods = List.of(new DefaultPresets.ModCategory("fakemod",
+                new MarketPresetCategory("FakeMod", List.of(new MarketPreset("fakemod:gear", 5f, 10f)))));
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_test");
+            Path file = dir.resolve("FakeMod.json");
+            MarketPresetManager manager = new MarketPresetManager();
+
+            ModPresence.isLoaded = mod -> false;
+            manager.addModCategories(dir, mods);
+            TestResult r = assertFalse("not generated without the mod", Files.exists(file));
+            if (!r.passed()) return r;
+
+            ModPresence.isLoaded = "fakemod"::equals;
+            manager.addModCategories(dir, mods);
+            r = assertTrue("generated with the mod", Files.exists(file) && manager.getCategory("FakeMod") != null);
+            if (!r.passed()) return r;
+
+            Files.delete(file);
+            new MarketPresetManager().addModCategories(dir, mods);
+            return assertFalse("deleted category stays deleted", Files.exists(file));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /**
+     * SM-523: index presets of another mod are written once when it is loaded (also into an existing folder), listed
+     * only while it is, stay deleted, and keep their requiredMods when saved from the editor. A file without the field
+     * is always listed.
+     */
+    private TestResult test_modIndexPresets() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_index_preset_test");
+            Path indices = dir.resolve("indices");
+            Path metals = indices.resolve("Create Metals.json");
+
+            ModPresence.isLoaded = mod -> false;
+            TestResult r = assertTrue("absent: not listed", find(IndexPresetManager.load(dir), "Create Metals") == null);
+            if (!r.passed()) return r;
+            r = assertFalse("absent: not written", Files.exists(metals));
+            if (!r.passed()) return r;
+            Files.writeString(indices.resolve("Old.json"), "{\"name\":\"Old\",\"legs\":[]}");
+
+            ModPresence.isLoaded = "create"::equals;
+            List<IndexPreset> list = IndexPresetManager.load(dir);
+            r = assertEquals("present: all Create presets added to the existing folder", 7L,
+                    list.stream().filter(p -> p.requiredMods.contains("create")).count());
+            if (!r.passed()) return r;
+            r = assertTrue("file without the field listed", find(list, "Old") != null);
+            if (!r.passed()) return r;
+
+            // the editor sends a preset without requiredMods
+            IndexPresetManager.save(dir, new IndexPreset("Create Metals", "", List.of()));
+            ModPresence.isLoaded = mod -> false;
+            list = IndexPresetManager.load(dir);
+            r = assertTrue("requiredMods kept on save", find(list, "Create Metals") == null && Files.exists(metals));
+            if (!r.passed()) return r;
+            r = assertTrue("old file still listed", find(list, "Old") != null);
+            if (!r.passed()) return r;
+            IndexPresetManager.save(dir, new IndexPreset("Create Metals", "", List.of()));
+            r = assertTrue("saved without the mod: the admin's own preset",
+                    find(IndexPresetManager.load(dir), "Create Metals") != null);
+            if (!r.passed()) return r;
+
+            ModPresence.isLoaded = "create"::equals;
+            IndexPresetManager.delete(dir, "Create Metals");
+            return assertTrue("deleted preset stays deleted",
+                    find(IndexPresetManager.load(dir), "Create Metals") == null && !Files.exists(metals));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    private static IndexPreset find(List<IndexPreset> presets, String name) {
+        return presets.stream().filter(p -> p.name.equals(name)).findFirst().orElse(null);
+    }
+
+    private static void deleteTree(java.io.File file) {
+        java.io.File[] children = file.listFiles();
+        if (children != null) for (java.io.File child : children) deleteTree(child);
+        file.delete();
     }
 
     private TestResult test_categoryNamesUnique() {
