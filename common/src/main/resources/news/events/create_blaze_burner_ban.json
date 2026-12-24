@@ -1,0 +1,51 @@
+{
+  "id": "create_blaze_burner_ban",
+  "picture": "create_blaze_burner_ban.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Council bans blaze burners over fire risk",
+    "zh_cn": "议会因火灾隐患禁用烈焰人燃烧室",
+    "de_de": "Rat verbietet Lohenbrenner wegen Brandgefahr"
+  },
+  "text": {
+    "en_us": "After a string of workshop fires the trade council has banned the use of blaze burners inside town walls. Nobody is buying burners or blaze cakes, and the slump is expected to last as long as the ban.",
+    "zh_cn": "在接连发生数起工坊火灾后，贸易议会禁止在城墙内使用烈焰人燃烧室。燃烧室和烈焰蛋糕无人问津，预计禁令不解除，低迷就不会结束。",
+    "de_de": "Nach einer Reihe von Werkstattbränden hat der Handelsrat Lohenbrenner innerhalb der Stadtmauern verboten. Brenner und Lohenkuchen kauft niemand mehr, und die Flaute dürfte so lange anhalten wie das Verbot."
+  },
+  "category": "politics",
+  "weight": 2,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 2700,
+    "reversal": "none"
+  },
+  "markets": [
+    {
+      "item": "create:blaze_burner",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:empty_blaze_burner",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:blaze_cake",
+      "weightFactor": 0.8
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyNotEquals",
+      "key": "create_blaze_burner_ban",
+      "value": "active"
+    }
+  ],
+  "records": {
+    "create_blaze_burner_ban": "active"
+  }
+}

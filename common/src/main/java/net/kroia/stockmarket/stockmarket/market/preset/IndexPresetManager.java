@@ -3,6 +3,7 @@ package net.kroia.stockmarket.stockmarket.market.preset;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.util.ModPresence;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -18,10 +19,13 @@ import java.util.Locale;
  * A sub folder, so the market preset loader (which reads {@code *.json} of the folder above) never sees them.
  * Stateless: every call goes to the files (a handful of small files, only the admin screen calls it).
  * First use creates the shipped defaults (Metals, Gems, Farming, Foods, Wood, Mob drops, design 17.6).
+ * SM-523: presets of other mods are added once their mod is loaded and are only listed while it is.
  */
 public final class IndexPresetManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String SUB_DIR = "indices";
+    /** SM-523: file in the index folder listing the mod presets already generated, one name per line. */
+    public static final String MOD_PRESET_MARKER = "generated_mod_presets.txt";
 
     private IndexPresetManager() {}
 
@@ -33,7 +37,8 @@ public final class IndexPresetManager {
     }
 
     /**
-     * Loads every preset index; writes the defaults first when the folder does not exist yet.
+     * Loads every preset index whose {@code requiredMods} are loaded; writes the defaults first when the folder does
+     * not exist yet, and the defaults of newly installed mods once.
      *
      * @param presetDir the market preset folder
      * @return the presets sorted by name (case ignored); unreadable files are skipped and logged
@@ -46,11 +51,18 @@ public final class IndexPresetManager {
                 Files.createDirectories(dir);
                 for (IndexPreset p : defaults()) Files.writeString(dir.resolve(fileName(p.name)), GSON.toJson(p));
             }
+            MarketPresetManager.addOnce(dir.resolve(MOD_PRESET_MARKER), modDefaults(), p -> p.name,
+                    p -> ModPresence.allLoaded(p.requiredMods), p -> {
+                        Path file = dir.resolve(fileName(p.name));
+                        if (!Files.exists(file)) Files.writeString(file, GSON.toJson(p));
+                    });
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.json")) {
                 for (Path file : stream) {
                     try {
                         IndexPreset p = GSON.fromJson(Files.readString(file), IndexPreset.class);
                         if (p != null && p.name != null && !p.name.isBlank() && p.legs != null) {
+                            if (p.requiredMods == null) p.requiredMods = new ArrayList<>();
+                            if (!ModPresence.allLoaded(p.requiredMods)) continue;
                             if (p.icon == null) p.icon = "";
                             migrateIcon(dir, file, p);
                             if (p.leverages == null) p.leverages = new ArrayList<>();
@@ -69,7 +81,9 @@ public final class IndexPresetManager {
     }
 
     /**
-     * Writes a preset (replaces the file of the same name).
+     * Writes a preset (replaces the file of the same name). SM-523: the editor does not know {@code requiredMods},
+     * so those of the replaced file are kept, unless its mods are absent: then the new preset is the admin's own and
+     * stays listed.
      *
      * @param presetDir the market preset folder
      * @param preset    the preset
@@ -79,11 +93,26 @@ public final class IndexPresetManager {
         if (preset.name == null || preset.name.isBlank()) return false;
         try {
             Files.createDirectories(dir(presetDir));
-            Files.writeString(dir(presetDir).resolve(fileName(preset.name)), GSON.toJson(preset));
+            Path file = dir(presetDir).resolve(fileName(preset.name));
+            List<String> kept = requiredModsOf(file);
+            if (!kept.isEmpty() && ModPresence.allLoaded(kept)) preset.requiredMods = kept;
+            Files.writeString(file, GSON.toJson(preset));
             return true;
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to save index preset {}", preset.name, e);
             return false;
+        }
+    }
+
+    /** @return the {@code requiredMods} of an existing preset file; empty if there is none or it cannot be read */
+    private static List<String> requiredModsOf(Path file) {
+        if (!Files.exists(file)) return List.of();
+        try {
+            IndexPreset p = GSON.fromJson(Files.readString(file), IndexPreset.class);
+            return p == null || p.requiredMods == null ? List.of() : p.requiredMods;
+        } catch (Exception e) {
+            StockMarketMod.LOGGER.warn("Could not read index preset file {}", file.getFileName(), e);
+            return List.of();
         }
     }
 
@@ -139,8 +168,32 @@ public final class IndexPresetManager {
         IndexPreset p = new IndexPreset();
         p.name = name;
         p.icon = icon;
-        for (int i = 0; i < legs.length; i += 2) p.legs.add(new IndexPreset.Leg("minecraft:" + legs[i], (Integer) legs[i + 1]));
+        for (int i = 0; i < legs.length; i += 2) {
+            String item = (String) legs[i];
+            p.legs.add(new IndexPreset.Leg(item.contains(":") ? item : "minecraft:" + item, (Integer) legs[i + 1]));
+        }
         return p;
+    }
+
+    /** SM-523: the shipped presets of other mods; quantities keep one item from dominating the value. */
+    public static List<IndexPreset> modDefaults() {
+        List<IndexPreset> l = new ArrayList<>();
+        l.add(preset("Create Metals", "item:create:brass_ingot",
+                "create:zinc_ingot", 1, "create:brass_ingot", 1, "create:andesite_alloy", 3));
+        l.add(preset("Create Mechanics", "item:create:cogwheel",
+                "create:shaft", 8, "create:cogwheel", 3, "create:large_cogwheel", 2, "create:belt_connector", 1));
+        l.add(preset("Create Machines", "item:create:mechanical_press",
+                "create:mechanical_press", 1, "create:mechanical_mixer", 2, "create:mechanical_drill", 4, "create:mechanical_saw", 2, "create:deployer", 1));
+        l.add(preset("Create Power", "item:create:steam_engine",
+                "create:water_wheel", 10, "create:large_water_wheel", 5, "create:windmill_bearing", 20, "create:steam_engine", 1));
+        l.add(preset("Create Precision", "item:create:precision_mechanism",
+                "create:rose_quartz", 2, "create:electron_tube", 2, "create:precision_mechanism", 1));
+        l.add(preset("Create Railways", "item:create:track",
+                "create:track", 10, "create:track_station", 1, "create:track_signal", 2, "create:railway_casing", 1));
+        l.add(preset("Create Treats", "item:create:bar_of_chocolate",
+                "create:bar_of_chocolate", 3, "create:builders_tea", 3, "create:sweet_roll", 2, "create:blaze_cake", 3));
+        for (IndexPreset p : l) p.requiredMods = List.of("create");
+        return l;
     }
 
     private static List<IndexPreset> defaults() {

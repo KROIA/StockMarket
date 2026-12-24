@@ -1,0 +1,39 @@
+{
+  "id": "create_goggles_fashion",
+  "picture": "create_goggles_fashion.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Engineer's goggles are this season's fashion",
+    "zh_cn": "工程师护目镜成为本季时尚",
+    "de_de": "Ingenieursbrillen sind die Mode der Saison"
+  },
+  "text": {
+    "en_us": "A celebrated performer appeared on stage wearing engineer's goggles, and the town has followed suit. People who have never seen a cogwheel are queuing for a pair.",
+    "zh_cn": "一位知名艺人戴着工程师护目镜登台，全城随即跟风。从没见过齿轮的人也排队抢购。",
+    "de_de": "Eine gefeierte Künstlerin trat mit Ingenieursbrille auf, und die ganze Stadt macht es ihr nach. Selbst Leute, die noch nie ein Zahnrad gesehen haben, stehen dafür an."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.45,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:goggles",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:golden_sheet",
+      "weightFactor": 0.2
+    }
+  ]
+}

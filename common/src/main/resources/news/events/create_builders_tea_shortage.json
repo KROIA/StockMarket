@@ -1,0 +1,34 @@
+{
+  "id": "create_builders_tea_shortage",
+  "picture": "create_builders_tea_shortage.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Builders down tools - no tea left",
+    "zh_cn": "没茶了，建筑工人撂下工具",
+    "de_de": "Bauleute legen die Arbeit nieder - der Tee ist aus"
+  },
+  "text": {
+    "en_us": "A spoiled shipment has emptied the tea barrels on every building site. Foremen are paying whatever it takes for a fresh brew, because without it not a single block gets placed.",
+    "zh_cn": "一批变质的货物让各处工地的茶桶见了底。工头们不惜一切代价求购新茶，因为没有它，一块方块也放不上去。",
+    "de_de": "Eine verdorbene Lieferung hat die Teefässer auf allen Baustellen geleert. Die Poliere zahlen jeden Preis für frischen Aufguss, denn ohne ihn wird kein einziger Block gesetzt."
+  },
+  "category": "commodities",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "create:builders_tea",
+      "weightFactor": 1.0
+    }
+  ]
+}
