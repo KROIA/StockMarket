@@ -9,18 +9,26 @@ import com.google.gson.JsonParser;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
+import net.kroia.stockmarket.util.ModPresence;
 import net.minecraft.core.RegistryAccess;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 public class MarketPresetManager {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    /** SM-523: file in the preset directory listing the mod categories already generated, one name per line. */
+    public static final String MOD_CATEGORY_MARKER = "generated_mod_categories.txt";
 
     private final List<MarketPresetCategory> categories = new ArrayList<>();
 
@@ -41,6 +49,7 @@ public class MarketPresetManager {
 
             if (!hasFiles) {
                 // First startup: generate defaults and write to JSON
+                Files.deleteIfExists(presetDir.resolve(MOD_CATEGORY_MARKER)); // SM-523: full regeneration
                 List<MarketPresetCategory> defaults = DefaultPresets.generate(registries);
                 for (MarketPresetCategory cat : defaults) {
                     saveCategory(presetDir, cat);
@@ -87,8 +96,60 @@ public class MarketPresetManager {
                 StockMarketMod.LOGGER.info("Loaded {} market preset categories", categories.size());
                 if (registries != null) addMissingEnchantedBooks(presetDir, registries);
             }
+            addModCategories(presetDir, DefaultPresets.modCategories());
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to initialize market preset directory", e);
+        }
+    }
+
+    /**
+     * SM-523: adds the default categories of loaded mods, each one only once: its name is then listed in
+     * {@link #MOD_CATEGORY_MARKER}, so a category an admin deleted, renamed or edited is never re-added or
+     * overwritten. An existing category or file of the same name is kept as it is. A category of a mod that
+     * is removed later stays; its presets have no item then and are skipped by the GUI.
+     *
+     * @param presetDir     the preset directory
+     * @param modCategories the candidates, normally {@link DefaultPresets#modCategories()}
+     */
+    public void addModCategories(Path presetDir, List<DefaultPresets.ModCategory> modCategories) {
+        try {
+            addOnce(presetDir.resolve(MOD_CATEGORY_MARKER), modCategories, mod -> mod.category().getCategory(),
+                    mod -> ModPresence.isLoaded.test(mod.modId()), mod -> {
+                        String name = mod.category().getCategory();
+                        if (getCategory(name) != null || Files.exists(presetDir.resolve(name + ".json"))) return;
+                        saveCategory(presetDir, mod.category());
+                        categories.add(mod.category());
+                        StockMarketMod.LOGGER.info("Added the default market preset category {} for mod {}", name, mod.modId());
+                    });
+        } catch (IOException e) {
+            StockMarketMod.LOGGER.error("Failed to add mod market preset categories", e);
+        }
+    }
+
+    /** Writes one default of another mod; see {@link #addOnce}. */
+    interface DefaultWriter<T> {
+        void write(T value) throws IOException;
+    }
+
+    /**
+     * SM-523: writes each available default whose name the marker file does not list yet, then lists it there,
+     * so it is offered only once (deleting or editing it sticks).
+     *
+     * @param marker    text file, one name per line (created on demand)
+     * @param all       the candidates
+     * @param name      the name listed in the marker
+     * @param available whether the candidate's mods are loaded
+     * @param writer    writes one default; must keep an existing file
+     * @throws IOException if the marker or a default cannot be written
+     */
+    static <T> void addOnce(Path marker, List<T> all, Function<T, String> name, Predicate<T> available,
+                            DefaultWriter<T> writer) throws IOException {
+        Set<String> done = new LinkedHashSet<>(Files.exists(marker) ? Files.readAllLines(marker) : List.of());
+        for (T value : all) {
+            if (done.contains(name.apply(value)) || !available.test(value)) continue;
+            writer.write(value);
+            done.add(name.apply(value));
+            Files.write(marker, done);
         }
     }
 
