@@ -1,0 +1,55 @@
+{
+  "id": "create_zinc_vein_discovery",
+  "picture": "create_zinc_vein_discovery.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Prospectors strike a rich zinc vein",
+    "zh_cn": "勘探者发现富锌矿脉",
+    "de_de": "Prospektoren stoßen auf eine reiche Zinkader"
+  },
+  "text": {
+    "en_us": "A survey crew has broken into a zinc vein far larger than anything on the old maps. Cartloads of raw zinc are already rolling towards the smelters, and brass makers expect cheaper supplies.",
+    "zh_cn": "一支勘探队凿开了一条远超旧地图记载的锌矿脉。一车车粗锌已经运往冶炼厂，黄铜匠人预计原料将会更便宜。",
+    "de_de": "Ein Vermessungstrupp ist auf eine Zinkader gestoßen, die weit größer ist als alles auf den alten Karten. Schon rollen Karren voller Rohzink zu den Schmelzen, und die Messinggießer rechnen mit billigerem Nachschub."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:zinc_ore",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:deepslate_zinc_ore",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:raw_zinc",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:zinc_ingot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:zinc_block",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "create:brass_ingot",
+      "weightFactor": 0.4
+    }
+  ]
+}

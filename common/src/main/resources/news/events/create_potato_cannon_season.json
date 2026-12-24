@@ -1,0 +1,39 @@
+{
+  "id": "create_potato_cannon_season",
+  "picture": "create_potato_cannon_season.png",
+  "requiredMods": [
+    "create"
+  ],
+  "headline": {
+    "en_us": "Potato cannon season opens",
+    "zh_cn": "土豆加农炮赛季开幕",
+    "de_de": "Die Saison der Kartoffelkanonen ist eröffnet"
+  },
+  "text": {
+    "en_us": "The annual target shooting contest is back, and every household wants to take part. Cannons are sold out, and potatoes are suddenly ammunition as much as food.",
+    "zh_cn": "一年一度的打靶大赛回来了，家家户户都想参加。土豆加农炮销售一空，土豆转眼间既是食物也是弹药。",
+    "de_de": "Das jährliche Wettschießen ist zurück, und jeder Haushalt will mitmachen. Die Kanonen sind ausverkauft, und Kartoffeln sind plötzlich ebenso Munition wie Nahrung."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "create:potato_cannon",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:potato",
+      "weightFactor": 0.3
+    }
+  ]
+}
