@@ -63,6 +63,6 @@ public final class IndexIconEditor {
         ClientCompat.setScreen(new LayeredLookEditorScreen(parent, StockMarketItems.INDEX_ITEM.get(), IndexIcons.lookOf(current),
                 LayeredLookRegistry.symbols(StockMarketMod.MOD_ID),
                 new LayeredLookEditor.ExtraTab(IndexClient.tr("icon.tab_game_item"), tab),
-                look -> onIcon.accept(IndexIcons.encode(look))));
+                false, look -> onIcon.accept(IndexIcons.encode(look))));
     }
 }
