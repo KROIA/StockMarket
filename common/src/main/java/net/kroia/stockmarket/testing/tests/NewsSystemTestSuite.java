@@ -9,6 +9,7 @@ import net.kroia.modutilities.JsonUtilities;
 import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
+import net.kroia.stockmarket.util.ModPresence;
 import net.kroia.stockmarket.news.DefaultNewsEvents;
 import net.kroia.stockmarket.news.DefaultNewsPictures;
 import net.kroia.stockmarket.news.NewsEventDefinition;
@@ -70,6 +71,11 @@ public class NewsSystemTestSuite extends TestSuite {
 
     @Override
     public void registerTests() {
+        // SM-523: events of other mods
+        addTest("required_mods_absent_is_silent", this::test_requiredMods_absentIsSilent);
+        addTest("required_mods_present_loads", this::test_requiredMods_presentLoads);
+        addTest("required_mods_malformed_skips_event", this::test_requiredMods_malformed);
+        addTest("create_events_only_with_create", this::test_requiredMods_shippedCreateEvents);
         // Envelope math
         addTest("envelope_negative_time_is_zero", this::test_envelope_negativeTime_isZero);
         addTest("envelope_ramp_is_linear", this::test_envelope_ramp_isLinear);
@@ -198,6 +204,122 @@ public class NewsSystemTestSuite extends TestSuite {
                 + "\"headline\":\"Test headline\",\"text\":\"Test text\","
                 + "\"impact\":{\"type\":\"shock\",\"peakFactor\":0.5},"
                 + "\"markets\":[{\"item\":\"minecraft:diamond\",\"weightFactor\":1.0}]}";
+    }
+
+    /**
+     * SM-523: with the mod absent an event (mixed with a vanilla item) is not loaded, and neither it nor
+     * the chains and undo pairing around it cause a report entry.
+     */
+    private TestResult test_requiredMods_absentIsSilent() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            ModPresence.isLoaded = mod -> false;
+            dir = createTempDir();
+            Files.writeString(dir.resolve("events.json"), "{\"events\":[" + modEvents() + "]}");
+            NewsEventLibrary library = new NewsEventLibrary();
+            ValidationReport report = library.reload(dir);
+            TestResult r = assertTrue("no report entries: " + report, report.getEntries().isEmpty());
+            if (!r.passed()) return r;
+            r = assertTrue("mod event not loaded", library.getDefinition("mod_event") == null);
+            if (!r.passed()) return r;
+            r = assertEquals("vanilla events loaded", 3, library.getDefinitionCount());
+            if (!r.passed()) return r;
+            return assertFalse("chain to the absent event dropped", library.isChainValid("test_event", 0));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            deleteRecursively(dir);
+        }
+    }
+
+    /** SM-523: with the mod present the same event loads with all its markets. */
+    private TestResult test_requiredMods_presentLoads() {
+        var previous = ModPresence.isLoaded;
+        try {
+            ModPresence.isLoaded = "fakemod"::equals;
+            ValidationReport report = new ValidationReport();
+            NewsEventDefinition def = NewsEventDefinition.parse(JsonUtilities.fromString(minimalEvent(
+                    "\"requiredMods\":[\"fakemod\"]")).getAsJsonObject(), "test.json", report);
+            TestResult r = assertNotNull("loaded", def);
+            if (!r.passed()) return r;
+            r = assertTrue("clean: " + report, report.getEntries().isEmpty());
+            if (!r.passed()) return r;
+            def = NewsEventDefinition.parse(JsonUtilities.fromString(minimalEvent(
+                    "\"requiredMods\":[\"fakemod\",\"othermod\"]")).getAsJsonObject(), "test.json", report);
+            return assertTrue("all required mods must be loaded", def == null && report.getEntries().isEmpty());
+        } finally {
+            ModPresence.isLoaded = previous;
+        }
+    }
+
+    /** SM-523: anything but an array of non-blank strings is an error and skips the event. */
+    private TestResult test_requiredMods_malformed() {
+        for (String value : List.of("\"create\"", "[1]", "[\"\"]", "null")) {
+            ValidationReport report = new ValidationReport();
+            NewsEventDefinition def = NewsEventDefinition.parse(JsonUtilities.fromString(minimalEvent(
+                    "\"requiredMods\":" + value)).getAsJsonObject(), "test.json", report);
+            if (def != null || !report.hasErrors()) return fail("accepted requiredMods " + value);
+        }
+        return pass("malformed requiredMods rejected");
+    }
+
+    /**
+     * SM-523: without Create none of its shipped events is loaded or written to disk (event file and picture);
+     * once the mod is there the next reload adds all of them without errors.
+     */
+    private TestResult test_requiredMods_shippedCreateEvents() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = createTempDir();
+            List<String> create = DefaultNewsEvents.DEFAULT_EVENT_IDS.stream()
+                    .filter(id -> id.startsWith("create_")).toList();
+            TestResult r = assertEquals("shipped Create events", 20, create.size());
+            if (!r.passed()) return r;
+            NewsEventLibrary library = new NewsEventLibrary();
+            for (boolean installed : new boolean[]{false, true}) {
+                ModPresence.isLoaded = mod -> installed && mod.equals("create");
+                ValidationReport report = library.reload(dir);
+                r = assertFalse("no errors: " + report, report.hasErrors());
+                if (!r.passed()) return r;
+                for (String id : create) {
+                    boolean loaded = library.getDefinition(id) != null;
+                    boolean file = Files.exists(defaultEventsDir(dir).resolve(id + ".json"));
+                    boolean picture = Files.exists(dir.resolve("pictures").resolve(id + ".png"));
+                    if (loaded != installed || file != installed || picture != installed) {
+                        return fail(id + " with Create " + installed + ": loaded " + loaded + ", file " + file
+                                + ", picture " + picture);
+                    }
+                }
+            }
+            return pass("Create events follow the mod");
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            deleteRecursively(dir);
+        }
+    }
+
+    /**
+     * SM-523 fixture: one event of "fakemod" mixing a vanilla and a mod item, plus vanilla events that
+     * chain to it, are permanent with only that event as counterpart, or have weight 0 and are only
+     * chained by it.
+     */
+    private static String modEvents() {
+        String chainToMod = minimalEvent("\"chains\":[{\"eventId\":\"mod_event\",\"chance\":1.0,"
+                + "\"delaySeconds\":{\"min\":1,\"max\":2},\"on\":\"completion\"}]");
+        String permanent = minimalEvent("").replace("test_event", "permanent_event")
+                .replace("\"peakFactor\":0.5", "\"peakFactor\":0.5,\"reversal\":\"none\"");
+        String chainedOnly = minimalEvent("\"weight\":0").replace("test_event", "chained_only");
+        String mod = minimalEvent("\"requiredMods\":[\"fakemod\"],\"undoes\":\"permanent_event\","
+                + "\"chains\":[{\"eventId\":\"chained_only\",\"chance\":1.0,"
+                + "\"delaySeconds\":{\"min\":1,\"max\":2},\"on\":\"completion\"}]")
+                .replace("test_event", "mod_event")
+                .replace("\"markets\":[", "\"markets\":[{\"item\":\"fakemod:gear\",\"weightFactor\":1.0},");
+        return String.join(",", chainToMod, permanent, chainedOnly, mod);
     }
 
     /** Creates a temp directory for library tests. */
@@ -640,7 +762,7 @@ public class NewsSystemTestSuite extends TestSuite {
             r = assertFalse("no legacy default_events.json may be written",
                     Files.exists(dir.resolve(DefaultNewsEvents.LEGACY_FILE_NAME)));
             if (!r.passed()) return r;
-            for (String id : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
+            for (String id : DefaultNewsEvents.availableEventIds()) {
                 Path file = defaultEventsDir(dir).resolve(id + ".json");
                 if (!Files.exists(file)) return fail("DefaultEvents/" + id + ".json missing");
                 if (!Files.readString(file).equals(DefaultNewsEvents.getDefaultEventText(id))) {
@@ -648,7 +770,7 @@ public class NewsSystemTestSuite extends TestSuite {
                 }
             }
             r = assertEquals("every default must be loaded",
-                    DefaultNewsEvents.DEFAULT_EVENT_IDS.size(), library.getDefinitionCount());
+                    DefaultNewsEvents.availableEventIds().size(), library.getDefinitionCount());
             if (!r.passed()) return r;
             return assertFalse("defaults must load without errors: " + report, report.hasErrors());
         } catch (IOException e) {
@@ -1104,9 +1226,9 @@ public class NewsSystemTestSuite extends TestSuite {
         try {
             dir = createTempDir();
             Map<String, JsonObject> shipped = DefaultNewsEvents.getDefaultEventObjectsById();
-            String firstId = DefaultNewsEvents.DEFAULT_EVENT_IDS.get(0);
-            String secondId = DefaultNewsEvents.DEFAULT_EVENT_IDS.get(1);
-            String thirdId = DefaultNewsEvents.DEFAULT_EVENT_IDS.get(2);
+            String firstId = DefaultNewsEvents.availableEventIds().get(0);
+            String secondId = DefaultNewsEvents.availableEventIds().get(1);
+            String thirdId = DefaultNewsEvents.availableEventIds().get(2);
 
             Path defaults = defaultEventsDir(dir);
             Files.createDirectories(defaults);
@@ -1126,11 +1248,11 @@ public class NewsSystemTestSuite extends TestSuite {
             ValidationReport report = library.reload(dir);
             TestResult r = assertFalse("heal must not produce errors: " + report, report.hasErrors());
             if (!r.passed()) return r;
-            for (String id : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
+            for (String id : DefaultNewsEvents.availableEventIds()) {
                 if (library.getDefinition(id) == null) return fail("shipped default not healed into the pool: " + id);
             }
             r = assertEquals("pool = all defaults + the custom event",
-                    DefaultNewsEvents.DEFAULT_EVENT_IDS.size() + 1, library.getDefinitionCount());
+                    DefaultNewsEvents.availableEventIds().size() + 1, library.getDefinitionCount());
             if (!r.passed()) return r;
             r = assertTrue("admin-modified default must keep its weight (999)",
                     library.getDefinition(firstId).getWeight() == 999f);
@@ -1141,7 +1263,7 @@ public class NewsSystemTestSuite extends TestSuite {
             r = assertFalse("a default defined in another folder must not be written to DefaultEvents/",
                     Files.exists(defaults.resolve(thirdId + ".json")));
             if (!r.passed()) return r;
-            for (String id : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
+            for (String id : DefaultNewsEvents.availableEventIds()) {
                 if (!id.equals(thirdId) && !Files.exists(defaults.resolve(id + ".json"))) {
                     return fail("missing default not written as a file: " + id);
                 }
@@ -1151,7 +1273,7 @@ public class NewsSystemTestSuite extends TestSuite {
             if (!r.passed()) return r;
 
             // A healed file has the shipped resource text.
-            String lastId = DefaultNewsEvents.DEFAULT_EVENT_IDS.get(DefaultNewsEvents.DEFAULT_EVENT_IDS.size() - 1);
+            String lastId = DefaultNewsEvents.availableEventIds().get(DefaultNewsEvents.availableEventIds().size() - 1);
             return assertEquals("healed file = shipped resource text",
                     DefaultNewsEvents.getDefaultEventText(lastId), Files.readString(defaults.resolve(lastId + ".json")));
         } catch (IOException e) {
@@ -1290,7 +1412,7 @@ public class NewsSystemTestSuite extends TestSuite {
         try {
             dir = createTempDir();
             Map<String, JsonObject> shipped = DefaultNewsEvents.getDefaultEventObjectsById();
-            String firstId = DefaultNewsEvents.DEFAULT_EVENT_IDS.get(0);
+            String firstId = DefaultNewsEvents.availableEventIds().get(0);
             JsonObject modified = shipped.get(firstId).deepCopy();
             modified.addProperty("weight", 999);
             JsonObject root = JsonUtilities.fromString("{\"scheduler\":{\"minSecondsBetweenEvents\":120,"
@@ -1317,7 +1439,7 @@ public class NewsSystemTestSuite extends TestSuite {
             r = assertSchedulerEquals("scheduler.json keeps the admin's block", library, 120, 240, 2.0, 1.0);
             if (!r.passed()) return r;
             r = assertEquals("pool = all defaults + the admin event",
-                    DefaultNewsEvents.DEFAULT_EVENT_IDS.size() + 1, library.getDefinitionCount());
+                    DefaultNewsEvents.availableEventIds().size() + 1, library.getDefinitionCount());
             if (!r.passed()) return r;
             r = assertTrue("loaded default keeps the edit", library.getDefinition(firstId).getWeight() == 999f);
             if (!r.passed()) return r;
@@ -1326,7 +1448,7 @@ public class NewsSystemTestSuite extends TestSuite {
             r = assertFalse("second reload must be clean (backup not read): " + report, report.hasErrors());
             if (!r.passed()) return r;
             return assertEquals("pool unchanged on the second reload",
-                    DefaultNewsEvents.DEFAULT_EVENT_IDS.size() + 1, library.getDefinitionCount());
+                    DefaultNewsEvents.availableEventIds().size() + 1, library.getDefinitionCount());
         } catch (IOException e) {
             return fail("temp dir setup failed: " + e);
         } finally {

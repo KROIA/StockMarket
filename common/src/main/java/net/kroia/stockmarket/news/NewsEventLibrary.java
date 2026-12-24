@@ -474,7 +474,9 @@ public class NewsEventLibrary {
                                                  ValidationReport report) {
         List<String> missing = new ArrayList<>();
         for (String id : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
-            if (!pool.containsKey(id)) missing.add(id);
+            // SM-523: an event a file already marks as belonging to an absent mod stays out.
+            // Shipped ones without a file go through parse below, which records them as inactive.
+            if (!pool.containsKey(id) && !report.isInactive(id)) missing.add(id);
         }
         if (missing.isEmpty()) return;
 
@@ -485,7 +487,7 @@ public class NewsEventLibrary {
             if (obj == null) continue; // unreachable: DEFAULT_EVENT_IDS are derived from the shipped JSON
             NewsEventDefinition def = NewsEventDefinition.parse(
                     obj, DefaultNewsEvents.DEFAULT_EVENTS_DIR + "/" + id + ".json", report);
-            if (def == null) continue; // shipped defaults parse clean; guard defensively anyway
+            if (def == null) continue; // absent mod (SM-523); shipped defaults otherwise parse clean
             pool.put(def.getId(), def);
             added.add(def.getId());
         }
@@ -555,7 +557,8 @@ public class NewsEventLibrary {
         // another event) is genuinely orphaned and unreachable.
         for (NewsEventDefinition definition : mergedDefinitions.values()) {
             if (definition.getWeight() == 0 && !definition.isAdminOnly()
-                    && !chainTargets.contains(definition.getId())) {
+                    && !chainTargets.contains(definition.getId())
+                    && !report.isChainedByInactive(definition.getId())) {
                 report.addWarning("", definition.getId(),
                         "'weight' is 0 and the event is not adminOnly — it can never fire");
             }
@@ -567,7 +570,9 @@ public class NewsEventLibrary {
             String undoes = definition.getUndoesEventId();
             if (undoes == null) continue;
             NewsEventDefinition target = mergedDefinitions.get(undoes);
-            if (target == null || !target.isCountedPermanent()) {
+            if (report.isInactive(undoes)) {
+                // SM-523: the permanent event belongs to an absent mod; nothing to warn about.
+            } else if (target == null || !target.isCountedPermanent()) {
                 report.addWarning("", definition.getId(), "'undoes' names '" + undoes
                         + "', which is not a loaded permanent event without 'undoes' — the event can never fire");
             } else {
@@ -579,7 +584,8 @@ public class NewsEventLibrary {
             }
         }
         for (NewsEventDefinition definition : mergedDefinitions.values()) {
-            if (definition.isCountedPermanent() && !reverted.contains(definition.getId())) {
+            if (definition.isCountedPermanent() && !reverted.contains(definition.getId())
+                    && !report.isUndoneByInactive(definition.getId())) {
                 report.addWarning("", definition.getId(), "permanent event without a counterpart"
                         + " (an event with \"undoes\": \"" + definition.getId()
                         + "\") — it fires once and then stays blocked");
@@ -594,6 +600,11 @@ public class NewsEventLibrary {
             for (int i = 0; i < chains.size(); i++) {
                 NewsEventDefinition.ChainDefinition chain = chains.get(i);
                 NewsEventDefinition target = mergedDefinitions.get(chain.targetEventId());
+
+                if (target == null && report.isInactive(chain.targetEventId())) {
+                    markChainInvalid(definition.getId(), i); // SM-523: absent mod, silently
+                    continue;
+                }
 
                 if (target == null) {
                     // Plan §4/§7: unknown target = WARNING, chain dropped.
