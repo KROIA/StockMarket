@@ -1,0 +1,59 @@
+{
+  "id": "ae2_quartz_growth_breakthrough",
+  "picture": "ae2_quartz_growth_breakthrough.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Certus quartz now grows overnight",
+    "zh_cn": "赛特斯石英一夜长成",
+    "de_de": "Certusquarz wächst jetzt über Nacht"
+  },
+  "text": {
+    "en_us": "A gardener with no training in crystals has worked out how to place growth accelerators properly. Certus quartz is sprouting faster than it can be picked and prices are sliding, while the accelerators themselves are in demand.",
+    "zh_cn": "一位对水晶一窍不通的园丁摸索出了催生器的正确摆法。赛特斯石英长得比采得还快，价格一路下滑，催生器本身却成了抢手货。",
+    "de_de": "Ausgerechnet eine Gärtnerin ohne jede Kristallkunde hat herausgefunden, wie man Wachstumsbeschleuniger richtig aufstellt. Certusquarz sprießt schneller, als man ihn ernten kann, und die Preise rutschen. Die Beschleuniger selbst sind dagegen begehrt."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:certus_quartz_crystal",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:charged_certus_quartz_crystal",
+      "weightFactor": 0.9
+    },
+    {
+      "item": "ae2:quartz_glass",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "ae2:quartz_fiber",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "ae2:fluix_crystal",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "ae2:growth_accelerator",
+      "weightFactor": -0.6
+    },
+    {
+      "item": "minecraft:quartz",
+      "weightFactor": 0.2
+    }
+  ]
+}

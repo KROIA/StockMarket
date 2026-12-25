@@ -70,6 +70,7 @@ public class IndexTestSuite extends TestSuite
         addTest("margin_onGrossValue_capsTheOrder", () -> scratch(this::test_grossMargin));
         addTest("openInterest_capOfOneLeg_cutsTheUnits", () -> scratch(this::test_oiCap));
         addTest("liquidation_isolated_allLegsTogether", () -> scratch(this::test_liquidation));
+        addTest("accountsWithPosition_countsIndexLegs_once", () -> scratch(this::test_accountsWithPosition)); // SM-528
         addTest("close_and_virtualBankSplit", () -> scratch(this::test_closeAndSplit));
         addTest("state_legMaintenanceAndCloseOnly", () -> scratch(this::test_state));
         addTest("retire_closesPositions_returnsIsolated", () -> scratch(this::test_retire));
@@ -368,6 +369,22 @@ public class IndexTestSuite extends TestSuite
         if (manager.getAccount(nr).mainBalance != 90_000) return fail("the isolated liquidation touched the main balance");
         if (manager.getOpenInterest(A)[0] != 0 || manager.getOpenInterest(B)[0] != 0) return fail("open interest left behind");
         return pass("an isolated index position is liquidated in all legs together; the loss beyond the pool is a shortfall");
+    }
+
+    private TestResult test_accountsWithPosition(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Count", LEV, new Leg(A, 1), new Leg(B, 1));
+        int beforeA = manager.getAccountsWithPosition(A), beforeB = manager.getAccountsWithPosition(B);
+        int both = account(accounts, 100_000), indexOnly = account(accounts, 100_000);
+        if (manager.placeMarketOrder(both, A, scale, false, 1, null) != Result.SUCCESS) return fail("direct order refused");
+        step(4);
+        if (indices.placeMarketOrder(both, d.id, scale, false, 1, null) != Result.SUCCESS
+                || indices.placeMarketOrder(indexOnly, d.id, scale, false, 1, null) != Result.SUCCESS) return fail("index order refused");
+        step(4);
+        int a = manager.getAccountsWithPosition(A) - beforeA, b = manager.getAccountsWithPosition(B) - beforeB;
+        if (a != 2 || b != 2) return fail("accounts with a position: A " + a + ", B " + b + ", expected 2 and 2");
+        return pass("index legs count as positions, each account once");
     }
 
     private TestResult test_closeAndSplit(List<Integer> accounts)

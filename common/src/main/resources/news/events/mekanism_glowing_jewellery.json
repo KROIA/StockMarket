@@ -1,0 +1,47 @@
+{
+  "id": "mekanism_glowing_jewellery",
+  "picture": "mekanism_glowing_jewellery.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Glowing jewellery outshines gold",
+    "zh_cn": "发光首饰风头盖过黄金",
+    "de_de": "Leuchtschmuck stellt Gold in den Schatten"
+  },
+  "text": {
+    "en_us": "At the winter ball the hostess wore a necklace of refined glowstone, and the candles could stay unlit. Jewellers are now buying up every ingot. The only complaint comes from husbands and wives who can no longer sleep.",
+    "zh_cn": "冬季舞会上，女主人戴着一条强化荧石项链，连蜡烛都不用点了。珠宝匠如今见锭就收，唯一的怨言来自被晃得睡不着的枕边人。",
+    "de_de": "Beim Winterball trug die Gastgeberin eine Kette aus veredeltem Leuchtstein, und die Kerzen konnten ausbleiben. Juweliere kaufen nun jeden Barren auf. Beschwerden gibt es nur von Eheleuten, die nicht mehr schlafen können."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:ingot_refined_glowstone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:glowstone_dust",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "mekanism:ingot_osmium",
+      "weightFactor": 0.1
+    },
+    {
+      "item": "minecraft:gold_ingot",
+      "weightFactor": -0.1
+    }
+  ]
+}

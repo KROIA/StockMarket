@@ -1,0 +1,63 @@
+{
+  "id": "farmersdelight_hamburger_craze",
+  "picture": "farmersdelight_hamburger_craze.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Hamburger craze: queues around the block",
+    "zh_cn": "汉堡热潮：长队绕街一圈",
+    "de_de": "Hamburgerfieber: Schlangen um den Block"
+  },
+  "text": {
+    "en_us": "A stall by the town gate has put meat, salad and bread into one hand-sized tower, and lunch will never be the same. Minced beef is running short, while the soup stall next door is staring at full pots.",
+    "zh_cn": "城门口的一家小摊把肉、菜和面包叠成一手可握的小塔，午餐从此大不相同。牛肉馅开始短缺，隔壁的汤铺却只能望着满锅的汤发愁。",
+    "de_de": "Ein Stand am Stadttor stapelt Fleisch, Salat und Brot zu einem handlichen Turm, und das Mittagessen ist nicht mehr dasselbe. Hackfleisch wird knapp, während der Suppenstand nebenan auf vollen Töpfen sitzen bleibt."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.45,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:hamburger",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:minced_beef",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "farmersdelight:onion",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "farmersdelight:tomato",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "farmersdelight:cabbage",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:beef",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:bread",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "farmersdelight:vegetable_soup",
+      "weightFactor": -0.2
+    }
+  ]
+}
