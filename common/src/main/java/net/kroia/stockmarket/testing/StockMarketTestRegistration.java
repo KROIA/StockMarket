@@ -108,7 +108,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new PlayerPreferencesTestSuite());
         TestRegistry.register(new MarketSettingsTestSuite());
         TestRegistry.register(new MarketPresetTestSuite());
-        TestRegistry.register(new net.kroia.stockmarket.testing.tests.CreateContentTestSuite()); // SM-523
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.ModContentTestSuite()); // SM-523, SM-524
         TestRegistry.register(new ClientMarketTestSuite());
         TestRegistry.register(new NormalizedRandomPriceGeneratorTestSuite());
         TestRegistry.register(new VillagerTradePricingTestSuite());

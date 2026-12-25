@@ -1,0 +1,58 @@
+{
+  "id": "mekanism_circuit_bottleneck",
+  "picture": "mekanism_circuit_bottleneck.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Circuit bottleneck stalls the factories",
+    "zh_cn": "控制电路短缺，工厂停摆",
+    "de_de": "Schaltkreismangel legt Fabriken lahm"
+  },
+  "text": {
+    "en_us": "Half-finished machines are piling up in the factory yards because a single part is missing: the control circuit. Dealers are now selling them one at a time, out of a locked case.",
+    "zh_cn": "工厂院子里堆满了半成品机器，只因缺了一个零件：控制电路。经销商如今把它锁在箱子里，一块一块地卖。",
+    "de_de": "Auf den Fabrikhöfen stapeln sich halb fertige Maschinen, weil ein einziges Teil fehlt: der Steuerschaltkreis. Händler verkaufen ihn inzwischen einzeln aus dem verschlossenen Koffer."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.4,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:basic_control_circuit",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:advanced_control_circuit",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:elite_control_circuit",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:ultimate_control_circuit",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:digital_miner",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "mekanism:ingot_osmium",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:redstone",
+      "weightFactor": 0.2
+    }
+  ]
+}

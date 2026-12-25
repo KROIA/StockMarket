@@ -234,7 +234,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
             if (!categoryMatchesSearch(category)) continue;
             visibleCategories.add(category);
             // SM-373: show the translated name; selection keeps the stored name
-            Button btn = new Button(MarketPresetCategory.displayName(category.getCategory()),
+            Button btn = new Button(category.displayName(Minecraft.getInstance().options.languageCode),
                     () -> onCategorySelected(category.getCategory()));
             btn.setHeight(defaultElementHeight);
             categoryButtons.add(btn);

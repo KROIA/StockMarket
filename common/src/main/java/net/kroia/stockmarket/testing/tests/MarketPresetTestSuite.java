@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class MarketPresetTestSuite extends TestSuite {
@@ -61,6 +62,10 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("category_names_unique", this::test_categoryNamesUnique);
         // SM-373: every default category name is translated in every shipped language
         addTest("default_categories_translated", this::test_defaultCategoriesTranslated);
+        // SM-524: optional translated names in preset files
+        addTest("category_names_round_trip", this::test_categoryNamesRoundTrip);
+        addTest("category_names_filled_on_load", this::test_categoryNamesOnLoad);
+        addTest("category_names_rename_and_replace", this::test_categoryNamesRenameAndReplace);
         addTest("preset_replacement_in_category", this::test_presetReplacementInCategory);
         // SM-523: default categories of other mods
         addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
@@ -415,6 +420,109 @@ public class MarketPresetTestSuite extends TestSuite {
             }
         }
         return pass(categories.size() + " default categories translated in 4 languages");
+    }
+
+    /** SM-524: translated names survive JSON and the network codec; without any the codec stays empty. */
+    private TestResult test_categoryNamesRoundTrip() {
+        Map<String, String> names = Map.of("en_us", "My Shop", "de_de", "Mein Laden");
+        MarketPresetCategory original = new MarketPresetCategory("MyShop", names,
+                List.of(new MarketPreset("minecraft:stone", 1.0f, 150.0f)));
+        MarketPresetCategory json = GSON.fromJson(GSON.toJson(original), MarketPresetCategory.class);
+        TestResult r = assertEquals("JSON keeps the names", names, json.getDisplayName());
+        if (!r.passed()) return r;
+        r = assertEquals("codec keeps the names", names, overWire(original).getDisplayName());
+        if (!r.passed()) return r;
+        r = assertEquals("codec without names", Map.of(), overWire(new MarketPresetCategory("MyShop", List.of())).getDisplayName());
+        if (!r.passed()) return r;
+        r = assertEquals("own language", "Mein Laden", original.displayName("de_de"));
+        if (!r.passed()) return r;
+        r = assertEquals("other language -> en_us", "My Shop", original.displayName("fr_fr"));
+        if (!r.passed()) return r;
+        return assertEquals("blank skipped", "MyShop",
+                new MarketPresetCategory("MyShop", Map.of("en_us", " "), List.of()).displayName("en_us"));
+    }
+
+    private static MarketPresetCategory overWire(MarketPresetCategory category) {
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        MarketPresetCategory.STREAM_CODEC.encode(buf, category);
+        return MarketPresetCategory.STREAM_CODEC.decode(buf);
+    }
+
+    /**
+     * SM-524: loading fills the shipped names into an old default category file (values and unknown fields
+     * stay), keeps a category's own names, leaves an unknown category's file alone and survives a malformed
+     * displayName.
+     */
+    private TestResult test_categoryNamesOnLoad() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_names_test");
+            Path ore = dir.resolve("Ore.json");
+            Path shop = dir.resolve("MyShop.json");
+            Files.writeString(ore, "{\"category\":\"Ore\",\"note\":\"mine\",\"presets\":"
+                    + "[{\"itemId\":\"minecraft:iron_ingot\",\"defaultPrice\":1234.0,\"naturalAbundance\":30.0}]}");
+            Files.writeString(dir.resolve("Wood.json"),
+                    "{\"category\":\"Wood\",\"displayName\":{\"de_de\":\"Mein Holz\"},\"presets\":[]}");
+            String untouched = "{\"category\":\"MyShop\",\"presets\":[]}";
+            Files.writeString(shop, untouched);
+            Files.writeString(dir.resolve("Broken.json"),
+                    "{\"category\":\"Broken\",\"displayName\":\"oops\",\"presets\":[]}");
+
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, null);
+
+            MarketPresetCategory cat = manager.getCategory("Ore");
+            TestResult r = assertNotNull("old file loaded", cat);
+            if (!r.passed()) return r;
+            r = assertEquals("four languages filled", 4, cat.getDisplayName().size());
+            if (!r.passed()) return r;
+            r = assertEquals("German name", "Erz", cat.displayName("de_de"));
+            if (!r.passed()) return r;
+            r = assertEquals("edited price kept", 1234.0f, cat.findPreset("minecraft:iron_ingot").getDefaultPrice());
+            if (!r.passed()) return r;
+            JsonObject written = JsonParser.parseString(Files.readString(ore)).getAsJsonObject();
+            r = assertTrue("written to the file, unknown field kept", written.has("displayName") && written.has("note"));
+            if (!r.passed()) return r;
+            r = assertEquals("own name wins over the lang key", "Mein Holz", manager.getCategory("Wood").displayName("de_de"));
+            if (!r.passed()) return r;
+            r = assertEquals("own names not completed", 1, manager.getCategory("Wood").getDisplayName().size());
+            if (!r.passed()) return r;
+            r = assertEquals("custom file untouched", untouched, Files.readString(shop));
+            if (!r.passed()) return r;
+            r = assertEquals("custom shows the stored name", "MyShop", manager.getCategory("MyShop").displayName("de_de"));
+            if (!r.passed()) return r;
+            return assertNotNull("malformed displayName still loads", manager.getCategory("Broken"));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /** SM-524: a rename drops the translated names, a replacement without names keeps them. */
+    private TestResult test_categoryNamesRenameAndReplace() {
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_rename_test");
+            Map<String, String> names = Map.of("en_us", "My Shop");
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.addOrReplaceCategory(new MarketPresetCategory("MyShop", names, List.of()), dir);
+            manager.addOrReplaceCategory(new MarketPresetCategory("MyShop", List.of()), dir);
+            TestResult r = assertEquals("replacement keeps the names", names, manager.getCategory("MyShop").getDisplayName());
+            if (!r.passed()) return r;
+            manager.renameCategory("MyShop", "Other", dir);
+            r = assertEquals("rename clears the names", Map.of(), manager.getCategory("Other").getDisplayName());
+            if (!r.passed()) return r;
+            return assertFalse("no names in the renamed file", Files.readString(dir.resolve("Other.json")).contains("displayName"));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            if (dir != null) deleteTree(dir.toFile());
+        }
     }
 
     /**

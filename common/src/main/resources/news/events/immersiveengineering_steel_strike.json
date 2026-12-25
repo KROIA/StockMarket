@@ -1,0 +1,54 @@
+{
+  "id": "immersiveengineering_steel_strike",
+  "picture": "immersiveengineering_steel_strike.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Steelworkers walk out - furnaces go cold",
+    "zh_cn": "钢铁工人罢工，高炉熄火",
+    "de_de": "Stahlarbeiter streiken - Hochöfen erkalten"
+  },
+  "text": {
+    "en_us": "The blast furnace crews want shorter shifts and boots that don't melt. Until the owners give in, no steel leaves the works, and the coke is piling up in the yard.",
+    "zh_cn": "高炉工人要求缩短工时，还要一双不会熔化的靴子。厂主让步之前，一块钢锭也别想出厂，焦煤则在院子里越堆越高。",
+    "de_de": "Die Hochofenmannschaften fordern kürzere Schichten und Stiefel, die nicht schmelzen. Bis die Besitzer nachgeben, verlässt kein Stahl das Werk, und im Hof türmt sich der Koks."
+  },
+  "category": "labor",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:ingot_steel",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:plate_steel",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:component_steel",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "immersiveengineering:heavy_engineering",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "immersiveengineering:drill",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "immersiveengineering:coal_coke",
+      "weightFactor": -0.4
+    }
+  ]
+}

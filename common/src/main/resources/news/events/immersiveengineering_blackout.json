@@ -1,0 +1,50 @@
+{
+  "id": "immersiveengineering_blackout",
+  "picture": "immersiveengineering_blackout.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Great blackout: the city sits in the dark",
+    "zh_cn": "大停电：全城陷入黑暗",
+    "de_de": "Großer Stromausfall: Stadt sitzt im Dunkeln"
+  },
+  "text": {
+    "en_us": "A single overloaded wire has taken the whole grid down with it. Everyone now wants their own accumulator and dynamo in the cellar, while floodlights make expensive hat stands.",
+    "zh_cn": "一根过载的电线拖垮了整个电网。如今人人都想在地窖里备上自己的蓄电池和动能发电机，泛光灯则成了昂贵的帽架。",
+    "de_de": "Eine einzige überlastete Leitung hat das ganze Netz mitgerissen. Jetzt will jeder einen eigenen Kondensator und Dynamo im Keller, während Scheinwerfer nur noch als teure Hutständer taugen."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:capacitor_lv",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:capacitor_mv",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:dynamo",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:lantern",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "immersiveengineering:floodlight",
+      "weightFactor": -0.4
+    }
+  ]
+}

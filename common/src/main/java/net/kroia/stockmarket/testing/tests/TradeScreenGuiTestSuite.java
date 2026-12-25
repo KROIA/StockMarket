@@ -1019,7 +1019,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 if (problem != null) return fail(problem);
                 List<MarketPresetCategory> categories = await(Gui.onClient(() -> client.PRESET_MANAGER.getCategoriesAsync()), WAIT_MS);
                 for (MarketPresetCategory category : categories) {
-                    String name = Gui.onClient(() -> MarketPresetCategory.displayName(category.getCategory()));
+                    String name = Gui.onClient(() -> category.displayName(Minecraft.getInstance().options.languageCode));
                     // Polled here, not in Gui.waitUntil: its condition runs on the client thread, where Gui.findAll throws
                     boolean shown = false;
                     for (int t = 0; t <= OPEN_TICKS && !(shown = !shownTopFirst(Button.class, name).isEmpty()); t++)

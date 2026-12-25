@@ -43,7 +43,7 @@ public class DefaultPresets {
     // ── shorthand helpers ──────────────────────────────────────────────
 
     /** Shorthand for a simple MarketPreset (no components). */
-    private static MarketPreset p(String id, float price, float abundance) {
+    static MarketPreset p(String id, float price, float abundance) {
         return new MarketPreset(id, price, abundance * ABUNDANCE_SCALE);
     }
 
@@ -106,12 +106,14 @@ public class DefaultPresets {
      * {@link MarketPresetManager#addModCategories} adds each one once, when its mod is loaded.
      */
     public static List<ModCategory> modCategories() {
-        return List.of(
+        List<ModCategory> list = new ArrayList<>(List.of(
                 new ModCategory("create", createMaterials()),
                 new ModCategory("create", createMachines()),
                 new ModCategory("create", createLogistics()),
                 new ModCategory("create", createGoods())
-        );
+        ));
+        list.addAll(ModContentPresets.categories());
+        return list;
     }
 
     // SM-523: Create. Crafted items: the combined default prices of their recipe ingredients.

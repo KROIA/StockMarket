@@ -1,0 +1,51 @@
+{
+  "id": "mekanism_ore_doubling_boom",
+  "picture": "mekanism_ore_doubling_boom.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Two for one: ore doubling catches on",
+    "zh_cn": "一矿变两份，矿石翻倍风靡",
+    "de_de": "Aus eins mach zwei: Erzverdopplung boomt"
+  },
+  "text": {
+    "en_us": "Word has spread that an enrichment chamber gets twice as much out of every ore. Even small smithies are now buying enrichment chambers, crushers and energized smelters, while sellers of raw iron look on glumly.",
+    "zh_cn": "富集仓能让每块矿石的产出翻倍，这消息已经传开。如今连小铁匠铺都在购置富集仓、粉碎机和电力熔炼炉，卖粗铁的商人只能愁眉苦脸地看着。",
+    "de_de": "Es hat sich herumgesprochen, dass eine Anreicherungskammer aus jedem Erz das Doppelte herausholt. Selbst kleine Schmieden kaufen nun Anreicherungskammern, Zerkleinerer und Energiegeladene Schmelzer, während die Roheisenhändler betrübt zusehen."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "mekanism:enrichment_chamber",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:crusher",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "mekanism:energized_smelter",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "mekanism:basic_universal_cable",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:raw_iron",
+      "weightFactor": -0.2
+    }
+  ]
+}

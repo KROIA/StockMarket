@@ -14,10 +14,14 @@ import net.minecraft.core.RegistryAccess;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -25,16 +29,20 @@ import java.util.function.Predicate;
 
 public class MarketPresetManager {
 
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     /** SM-523: file in the preset directory listing the mod categories already generated, one name per line. */
     public static final String MOD_CATEGORY_MARKER = "generated_mod_categories.txt";
 
     private final List<MarketPresetCategory> categories = new ArrayList<>();
 
+    /** The mod's own lang files (language code to texts), read on first use after each load. */
+    private @Nullable Map<String, JsonObject> bundledLang;
+
     // Call on server startup
     public void loadOrGenerate(Path presetDir, @Nullable RegistryAccess registries) {
         categories.clear();
+        bundledLang = null;
 
         try {
             if (!Files.exists(presetDir)) {
@@ -52,6 +60,7 @@ public class MarketPresetManager {
                 Files.deleteIfExists(presetDir.resolve(MOD_CATEGORY_MARKER)); // SM-523: full regeneration
                 List<MarketPresetCategory> defaults = DefaultPresets.generate(registries);
                 for (MarketPresetCategory cat : defaults) {
+                    fillDisplayName(cat);
                     saveCategory(presetDir, cat);
                 }
                 categories.addAll(defaults);
@@ -73,6 +82,10 @@ public class MarketPresetManager {
                                 JsonObject root = rootEl.getAsJsonObject();
                                 List<String> filledFieldsPerPreset = new ArrayList<>();
                                 boolean changed = forwardMergeCategoryJson(root, filledFieldsPerPreset);
+                                if (fillDisplayName(root)) {
+                                    filledFieldsPerPreset.add("displayName");
+                                    changed = true;
+                                }
                                 if (changed) {
                                     // Only rewrite when something was actually filled — avoids
                                     // touching the file's mtime on every load (file-watchers,
@@ -81,6 +94,12 @@ public class MarketPresetManager {
                                     StockMarketMod.LOGGER.info(
                                             "Auto-completed preset file {} with missing fields per entry: {}",
                                             file.getFileName(), filledFieldsPerPreset);
+                                }
+                                // A malformed displayName stays in the file, but must not fail the whole category
+                                if (root.has("displayName") && !isNameMap(root.get("displayName"))) {
+                                    StockMarketMod.LOGGER.warn("Preset file {}: displayName is not a map of language code to text; loaded without it",
+                                            file.getFileName());
+                                    root.remove("displayName");
                                 }
                                 json = GSON.toJson(root);
                             }
@@ -117,6 +136,7 @@ public class MarketPresetManager {
                     mod -> ModPresence.isLoaded.test(mod.modId()), mod -> {
                         String name = mod.category().getCategory();
                         if (getCategory(name) != null || Files.exists(presetDir.resolve(name + ".json"))) return;
+                        fillDisplayName(mod.category());
                         saveCategory(presetDir, mod.category());
                         categories.add(mod.category());
                         StockMarketMod.LOGGER.info("Added the default market preset category {} for mod {}", name, mod.modId());
@@ -124,6 +144,53 @@ public class MarketPresetManager {
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to add mod market preset categories", e);
         }
+    }
+
+    /** Gives a category without translated names those of the bundled lang files, if they have its key. */
+    private void fillDisplayName(MarketPresetCategory category) {
+        if (category.getDisplayName().isEmpty()) category.setDisplayName(bundledNames(category.getCategory()));
+    }
+
+    /** Same for a preset file's JSON, keeping unknown fields; returns true if names were added. */
+    private boolean fillDisplayName(JsonObject root) {
+        JsonElement current = root.get("displayName");
+        JsonElement category = root.get("category");
+        if ((current != null && !current.isJsonNull()) || category == null || !category.isJsonPrimitive()) return false;
+        Map<String, String> names = bundledNames(category.getAsString());
+        if (names.isEmpty()) return false;
+        JsonElement presets = root.remove("presets"); // re-added so the names stand above the presets
+        root.add("displayName", GSON.toJsonTree(names));
+        if (presets != null) root.add("presets", presets);
+        return true;
+    }
+
+    private static boolean isNameMap(JsonElement element) {
+        if (element.isJsonNull()) return true;
+        if (!element.isJsonObject()) return false;
+        for (Map.Entry<String, JsonElement> e : element.getAsJsonObject().entrySet()) {
+            if (!e.getValue().isJsonPrimitive()) return false;
+        }
+        return true;
+    }
+
+    private Map<String, String> bundledNames(String category) {
+        if (bundledLang == null) {
+            bundledLang = new LinkedHashMap<>();
+            for (String lang : List.of("en_us", "de_de", "de_ch", "zh_cn")) {
+                try (InputStream in = MarketPresetManager.class.getResourceAsStream("/assets/stockmarket/lang/" + lang + ".json")) {
+                    if (in == null) throw new IOException("not on the classpath");
+                    bundledLang.put(lang, JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject());
+                } catch (Exception e) {
+                    StockMarketMod.LOGGER.warn("Cannot read the lang file {}.json: {}", lang, e.toString());
+                }
+            }
+        }
+        String key = MarketPresetCategory.LANG_KEY_PREFIX + category.toLowerCase(Locale.ROOT);
+        Map<String, String> names = new LinkedHashMap<>();
+        bundledLang.forEach((lang, texts) -> {
+            if (texts.has(key)) names.put(lang, texts.get(key).getAsString());
+        });
+        return names;
     }
 
     /** Writes one default of another mod; see {@link #addOnce}. */
@@ -242,10 +309,12 @@ public class MarketPresetManager {
         return null;
     }
 
-    // Adds a new category or replaces existing with the same name, then saves
+    // Adds a new category or replaces existing with the same name, then saves.
+    // A replacement without translated names keeps the old ones.
     public void addOrReplaceCategory(MarketPresetCategory category, Path presetDir) {
         for (int i = 0; i < categories.size(); i++) {
             if (categories.get(i).getCategory().equals(category.getCategory())) {
+                if (category.getDisplayName().isEmpty()) category.setDisplayName(categories.get(i).getDisplayName());
                 categories.set(i, category);
                 try { saveCategory(presetDir, category); } catch (IOException e) {
                     StockMarketMod.LOGGER.error("Failed to save category: {}", category.getCategory(), e);

@@ -1,0 +1,50 @@
+{
+  "id": "farmersdelight_pasta_strike",
+  "picture": "farmersdelight_pasta_strike.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Pasta makers walk out over long hours",
+    "zh_cn": "制面工人因工时过长罢工",
+    "de_de": "Nudelmacher streiken gegen lange Schichten"
+  },
+  "text": {
+    "en_us": "The pasta makers have laid down their knives and want shorter days, though not shorter noodles. The dough is piling up uncut, and noodle soup is currently just soup.",
+    "zh_cn": "制面工人放下了刀，要求缩短工时，但不缩短面条。面团越堆越高却没人切，面条汤眼下只剩下汤。",
+    "de_de": "Die Nudelmacher haben die Messer niedergelegt und fordern kürzere Arbeitstage, aber keine kürzeren Nudeln. Der Teig stapelt sich ungeschnitten, und Nudelsuppe ist derzeit nur Suppe."
+  },
+  "category": "labor",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:raw_pasta",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:pasta_with_meatballs",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "farmersdelight:noodle_soup",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "farmersdelight:wheat_dough",
+      "weightFactor": -0.4
+    },
+    {
+      "item": "farmersdelight:cooked_rice",
+      "weightFactor": 0.2
+    }
+  ]
+}
