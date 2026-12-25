@@ -22,6 +22,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * A single market preset entry representing an item with its default price and natural abundance.
  * Supports both simple items (just a registry ID) and complex items with data components
@@ -176,6 +179,23 @@ public class MarketPreset {
         for (MarketPreset p : candidates)
             if (ItemStack.isSameItemSameComponents(p.toItemStack(), stack)) return p;
         return null;
+    }
+
+    /**
+     * SM-527: a category's presets with {@code added} in place of those of the same item and components. Other
+     * variants of the item (other enchanted books, potions) are kept.
+     *
+     * @param presets the presets so far (not changed)
+     * @param added   the new preset
+     * @return a new list, {@code added} last
+     */
+    public static List<MarketPreset> replaceSameItem(List<MarketPreset> presets, MarketPreset added) {
+        List<MarketPreset> result = new ArrayList<>();
+        for (MarketPreset p : presets)
+            if (!p.getItemId().equals(added.getItemId()) || !ItemStack.isSameItemSameComponents(p.toItemStack(), added.toItemStack()))
+                result.add(p);
+        result.add(added);
+        return result;
     }
 
     // ===== ItemStack conversion =====

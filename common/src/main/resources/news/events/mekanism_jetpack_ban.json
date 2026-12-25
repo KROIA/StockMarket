@@ -1,0 +1,47 @@
+{
+  "id": "mekanism_jetpack_ban",
+  "picture": "mekanism_jetpack_ban.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Council bans jetpacks over villages",
+    "zh_cn": "议会禁止喷气背包飞越村庄",
+    "de_de": "Rat verbietet Jetpacks über Dörfern"
+  },
+  "text": {
+    "en_us": "After the third chimney and countless ruined washing lines, the council has banned jetpack flights over villages. Demand has collapsed, and free runners for soft landings are selling poorly too. The slump is likely to last as long as the ban.",
+    "zh_cn": "在撞坏第三根烟囱、扯断无数晾衣绳之后，议会禁止喷气背包飞越村庄。需求随之崩塌，用来平稳落地的自由助跑器也卖不动了。禁令不解除，低迷恐怕就不会结束。",
+    "de_de": "Nach dem dritten Schornstein und unzähligen ruinierten Wäscheleinen hat der Rat Jetpackflüge über Dörfern verboten. Die Nachfrage ist eingebrochen, und auch Freiläufer für die sanfte Landung verkaufen sich schlecht. Die Flaute dürfte so lange anhalten wie das Verbot."
+  },
+  "category": "politics",
+  "weight": 2,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 2700,
+    "reversal": "none"
+  },
+  "markets": [
+    {
+      "item": "mekanism:jetpack",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:free_runners",
+      "weightFactor": 0.5
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyNotEquals",
+      "key": "mekanism_jetpack_ban",
+      "value": "active"
+    }
+  ],
+  "records": {
+    "mekanism_jetpack_ban": "active"
+  }
+}

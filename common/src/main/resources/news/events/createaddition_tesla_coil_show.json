@@ -1,0 +1,47 @@
+{
+  "id": "createaddition_tesla_coil_show",
+  "picture": "createaddition_tesla_coil_show.png",
+  "requiredMods": [
+    "createaddition"
+  ],
+  "headline": {
+    "en_us": "Tesla coil show makes the crowd's hair rise",
+    "zh_cn": "特斯拉线圈表演令观众汗毛直竖",
+    "de_de": "Teslaspule lässt Haare zu Berge stehen"
+  },
+  "text": {
+    "en_us": "A travelling inventor is filling the market squares with artificial lightning and very tall hairstyles. Every fairground now wants a tesla coil of its own, and cautious neighbours are buying lightning rods.",
+    "zh_cn": "一位巡回发明家用人造闪电和冲天发型挤满了各地集市广场。如今每个游乐场都想要一台自己的特斯拉线圈，谨慎的邻居们则忙着买避雷针。",
+    "de_de": "Eine reisende Erfinderin füllt die Marktplätze mit künstlichen Blitzen und sehr hohen Frisuren. Jeder Jahrmarkt will nun eine eigene Teslaspule, und vorsichtige Nachbarn kaufen Blitzableiter."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "createaddition:tesla_coil",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:capacitor",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "createaddition:copper_spool",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:lightning_rod",
+      "weightFactor": 0.4
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "cobblemon_berry_blight",
+  "picture": "cobblemon_berry_blight.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Blight strikes the berry orchards",
+    "zh_cn": "树果园爆发枯萎病",
+    "de_de": "Fäulnis befällt die Beerenplantagen"
+  },
+  "text": {
+    "en_us": "Grey spots are spreading from bush to bush, and growers are saving what they can by the basket. Healthy Oran and Sitrus Berries fetch record prices, and the potion brewers are getting nervous.",
+    "zh_cn": "灰斑在树丛间迅速蔓延，果农只能一筐一筐地抢收。完好的橙橙果和文柚果卖出了天价，熬制伤药的师傅们也坐不住了。",
+    "de_de": "Graue Flecken breiten sich von Strauch zu Strauch aus, und die Bauern retten korbweise, was noch zu retten ist. Gesunde Sinel- und Tsitrubeeren erzielen Rekordpreise, und die Trankbrauer werden nervös."
+  },
+  "category": "disaster",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "cobblemon:oran_berry",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:sitrus_berry",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:lum_berry",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:potion",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "cobblemon:hyper_potion",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "cobblemon:full_heal",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:sweet_berries",
+      "weightFactor": 0.2
+    }
+  ]
+}

@@ -82,6 +82,7 @@ public class ServerMarketTestSuite extends TestSuite {
         addTest("save_load_maintenancePersisted", this::test_save_load_maintenancePersisted);
         addTest("integration_closeReason_syncPersistClear", this::test_integration_closeReason);
         addTest("integration_tradingCurrency_matchesManager", this::test_integration_tradingCurrency);
+        addTest("integration_isMarketOpenIgnoresTradingHours", this::test_integration_isMarketOpenIgnoresTradingHours);
 
         // Candle Tracking
         addTest("getCurrentMarketPriceStructAndReset_resets", this::test_getCurrentMarketPriceStructAndReset_resets);
@@ -468,6 +469,27 @@ public class ServerMarketTestSuite extends TestSuite {
             return pass("Maintenance flag persists and old NBT defaults to not under maintenance");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
+        }
+    }
+
+    /** SM-445: isMarketOpen means "not under maintenance"; trading hours only show in getTradingState(). */
+    private TestResult test_integration_isMarketOpenIgnoresTradingHours() {
+        IStockMarketIntegration api = new StockMarketIntegrationImpl(() -> backend);
+        try {
+            resetMarket(100, true);
+            resetTradingHours();
+            serverMarket.setTradingHours(600, 720);
+            serverMarket.updateTradingHours(0);
+            TestResult r = assertTrue("outside trading hours -> trading state not OPEN",
+                    serverMarket.getTradingState() != MarketSettings.TradingState.OPEN);
+            if (!r.passed()) return r;
+            r = assertTrue("outside trading hours -> still open for the integration", api.isMarketOpen(itemID));
+            if (!r.passed()) return r;
+            serverMarket.setMaintenance(true);
+            return assertFalse("under maintenance -> not open", api.isMarketOpen(itemID));
+        } finally {
+            serverMarket.setMaintenance(false);
+            resetTradingHours();
         }
     }
 

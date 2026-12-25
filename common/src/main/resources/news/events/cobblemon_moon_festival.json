@@ -1,0 +1,39 @@
+{
+  "id": "cobblemon_moon_festival",
+  "picture": "cobblemon_moon_festival.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Moon festival sends Moon Stones soaring",
+    "zh_cn": "月光节带火月之石",
+    "de_de": "Mondfest lässt Preise für Mondsteine steigen"
+  },
+  "text": {
+    "en_us": "Tradition demands a Moon Stone on every windowsill on the night of the full moon. As usual, the whole village remembered this one day before.",
+    "zh_cn": "按照传统，满月之夜家家户户的窗台上都要摆一颗月之石。和往年一样，全村人直到前一天才想起来。",
+    "de_de": "Der Brauch verlangt in der Vollmondnacht einen Mondstein auf jeder Fensterbank. Wie jedes Jahr ist das dem ganzen Dorf erst am Tag davor eingefallen."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "cobblemon:moon_stone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:dusk_ball",
+      "weightFactor": 0.4
+    }
+  ]
+}

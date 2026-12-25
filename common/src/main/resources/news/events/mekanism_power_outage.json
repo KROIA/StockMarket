@@ -1,0 +1,50 @@
+{
+  "id": "mekanism_power_outage",
+  "picture": "mekanism_power_outage.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Blackout! Run on energy cubes",
+    "zh_cn": "全城停电，能量立方遭抢购",
+    "de_de": "Stromausfall! Ansturm auf Energiewürfel"
+  },
+  "text": {
+    "en_us": "A sheep chewed through the main cable and left the whole town in the dark. Anyone who can afford it is stocking up on energy cubes and energy tablets. Energized smelters are standing cold, and coal is back in fashion.",
+    "zh_cn": "一只绵羊啃断了主线缆，全城陷入黑暗。买得起的人都在囤积能量立方和能量板。电力熔炼炉冷冰冰地停着，煤炭又吃香了。",
+    "de_de": "Ein Schaf hat das Hauptkabel durchgebissen und die ganze Stadt verdunkelt. Wer es sich leisten kann, deckt sich mit Energiewürfeln und Energietafeln ein. Die Energiegeladenen Schmelzer bleiben kalt, und Kohle ist wieder gefragt."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:basic_energy_cube",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:energy_tablet",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "mekanism:basic_universal_cable",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "mekanism:energized_smelter",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "minecraft:coal",
+      "weightFactor": 0.2
+    }
+  ]
+}

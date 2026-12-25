@@ -1,0 +1,42 @@
+{
+  "id": "farmersdelight_onion_rumor",
+  "picture": "farmersdelight_onion_rumor.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Rumour: onions keep phantoms away",
+    "zh_cn": "传言：洋葱能驱赶幻翼",
+    "de_de": "Gerücht: Zwiebeln vertreiben Phantome"
+  },
+  "text": {
+    "en_us": "A night watchman swears that no phantom has come near him since he began wearing a string of onions. Neither has anybody else, but the onion stalls are sold out all the same.",
+    "zh_cn": "一名守夜人发誓说，自从脖子上挂了一串洋葱，再没有幻翼靠近过他。其实也没有别人靠近过他，但洋葱摊照样卖空了。",
+    "de_de": "Ein Nachtwächter schwört, dass ihm kein Phantom mehr zu nahe kommt, seit er eine Zwiebelkette trägt. Andere Leute allerdings auch nicht. Die Zwiebelstände sind trotzdem ausverkauft."
+  },
+  "category": "rumors",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1500,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.06
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:onion",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:onion_soup",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:phantom_membrane",
+      "weightFactor": 0.2
+    }
+  ]
+}

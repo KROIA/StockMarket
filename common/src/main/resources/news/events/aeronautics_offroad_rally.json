@@ -1,0 +1,56 @@
+{
+  "id": "aeronautics_offroad_rally",
+  "picture": "aeronautics_offroad_rally.png",
+  "requiredMods": [
+    "offroad",
+    "simulated"
+  ],
+  "headline": {
+    "en_us": "Swamp rally sparks a run on giant tires",
+    "zh_cn": "沼泽拉力赛引发巨型车轮抢购潮",
+    "de_de": "Sumpfrallye löst Ansturm auf Riesenreifen aus"
+  },
+  "text": {
+    "en_us": "The winner of the great swamp rally was the only one who did not have to be pulled out by horses. Now every farmer wants big tires, a proper wheel mount and an engine, and the saddlers are sulking.",
+    "zh_cn": "沼泽拉力大赛的冠军是唯一不用马拖出泥潭的选手。如今每个农夫都想要大车轮、结实的车轮悬架和一台引擎，马鞍匠们则闷闷不乐。",
+    "de_de": "Den Sieg bei der großen Sumpfrallye holte das einzige Fahrzeug, das nicht von Pferden herausgezogen werden musste. Jetzt will jeder Bauer große Reifen, eine ordentliche Radaufhängung und einen Motor, und die Sattler schmollen."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "offroad:monstrous_tire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "offroad:large_tire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "offroad:wheel_mount",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "simulated:engine_assembly",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "simulated:steering_wheel",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:saddle",
+      "weightFactor": -0.3
+    }
+  ]
+}

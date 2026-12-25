@@ -11,6 +11,7 @@ import java.sql.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -292,6 +293,18 @@ public class DatabaseManager {
 
 
 
+    /**
+     * SM-448: splits an SQL file into its statements. {@code --} comments are removed first, so a ';' in a comment
+     * does not split; a {@code --} inside a '...' string literal is kept.
+     *
+     * @param sql the file content
+     * @return the non-empty statements, trimmed, without the ';'
+     */
+    public static List<String> splitSqlStatements(String sql) {
+        String code = sql.replaceAll("('[^']*')|--[^\\r\\n]*", "$1");
+        return Arrays.stream(code.split(";")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
     public void executeSqlFile(String resourcePath) throws IOException, SQLException {
         try (InputStream is = DatabaseManager.class.getResourceAsStream(resourcePath)) {
             if (is == null) throw new IOException("SQL file not found: " + resourcePath);
@@ -299,11 +312,8 @@ public class DatabaseManager {
             String sql = new String(is.readAllBytes(), StandardCharsets.UTF_8);
 
             try (Statement stmt = connection.createStatement()) {
-                for (String statement : sql.split(";")) {
-                    String trimmed = statement.trim();
-                    if (!trimmed.isEmpty()) {
-                        stmt.execute(trimmed);
-                    }
+                for (String statement : splitSqlStatements(sql)) {
+                    stmt.execute(statement);
                 }
             }
         }

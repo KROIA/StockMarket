@@ -3,6 +3,8 @@ package net.kroia.stockmarket.data;
 import dev.architectury.platform.Platform;
 import net.kroia.banksystem.api.audit.AuditExport;
 import net.kroia.banksystem.data.DiagnosticsDatabase;
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.modutilities.persistence.DataPersistence;
 import net.kroia.modutilities.persistence.ServerSaveableChunked;
@@ -152,12 +154,10 @@ public class DataManager extends DataPersistence {
 
         boolean success = true;
         success &= loadSettings(); // older settings.json files were converted by save-data step 1 (SM-325)
-        success &= loadMarketManager();
+        success &= loadTradingData();
         success &= loadPluginManager();
         success &= loadPresets();
         success &= loadNews();
-        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
-            success &= BACKEND_INSTANCES.INVESTMENT_MANAGER.load(); // SM-433
 
         if(!success)
         {
@@ -166,6 +166,33 @@ public class DataManager extends DataPersistence {
         return success;
     }
 
+    /**
+     * Loads the markets and the investments, then applies the BankSystem ItemID merges to both (SM-449). This catches
+     * merges that fired before StockMarket registered its listener (e.g. during BankSystem's own world load). The
+     * investments must be loaded and the alias markets still exist when their positions follow the merge (see
+     * {@code InvestmentManager.onItemIDsMerged}), only then are the alias markets deleted. Idempotent. Master only;
+     * public for the tests (restart simulation, needs a prior {@link #save}).
+     *
+     * @return false when loading the markets or the investments failed (the merges are not applied then)
+     */
+    public boolean loadTradingData()
+    {
+        boolean success = loadMarketManager();
+        if(BACKEND_INSTANCES == null || BACKEND_INSTANCES.MARKET_MANAGER == null)
+            return success;
+        if(BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            success &= BACKEND_INSTANCES.INVESTMENT_MANAGER.load(); // SM-433
+        // without the markets every position on an alias would be closed at its entry price: leave the merges to the next start
+        if(!success)
+            return false;
+        Map<ItemID, ItemID> aliases = ItemIDManager.getItemIDAliasMap();
+        if(BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.onItemIDsMerged(aliases);
+        var serverMarketManager = BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager();
+        if(serverMarketManager != null)
+            serverMarketManager.consolidateMergedMarkets(aliases);
+        return success;
+    }
 
     private boolean saveMarketManager()
     {

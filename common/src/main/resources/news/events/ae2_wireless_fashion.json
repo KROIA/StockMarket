@@ -1,0 +1,43 @@
+{
+  "id": "ae2_wireless_fashion",
+  "picture": "ae2_wireless_fashion.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Wireless terminals are all the rage",
+    "zh_cn": "无线终端风靡全城",
+    "de_de": "Alle Welt will die drahtlose Konsole"
+  },
+  "text": {
+    "en_us": "Anyone who is anyone now checks their warehouse from the café table. Wireless terminals are selling at fancy prices, even to people who own neither a warehouse nor a network.",
+    "zh_cn": "有头有脸的人如今都坐在咖啡桌旁查看自家仓库。无线终端卖出了天价，连既没仓库也没网络的人都要买一台。",
+    "de_de": "Wer etwas auf sich hält, prüft sein Lager neuerdings vom Kaffeehaustisch aus. Drahtlose Zugangskonsolen erzielen Liebhaberpreise, sogar bei Leuten, die weder Lager noch Netzwerk besitzen."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:wireless_terminal",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:energy_cell",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "ae2:fluix_pearl",
+      "weightFactor": 0.2
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "immersiveengineering_hemp_harvest",
+  "picture": "immersiveengineering_hemp_harvest.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Record hemp harvest bursts the barns",
+    "zh_cn": "工业大麻大丰收，谷仓爆满",
+    "de_de": "Rekordernte: Hanf sprengt die Scheunen"
+  },
+  "text": {
+    "en_us": "Sun, rain and a little too much fertiliser have made the hemp grow taller than the farmhouses. Fibre is going for next to nothing, and the weavers can't keep up.",
+    "zh_cn": "阳光、雨水，再加上稍稍过量的肥料，让工业大麻长得比农舍还高。纤维几乎白送，织工们怎么赶也织不完。",
+    "de_de": "Sonne, Regen und etwas zu viel Dünger haben den Hanf höher wachsen lassen als die Bauernhäuser. Die Fasern gibt es fast geschenkt, und die Weber kommen nicht mehr hinterher."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:hemp_fiber",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:hemp_fabric",
+      "weightFactor": 0.6
+    }
+  ]
+}
