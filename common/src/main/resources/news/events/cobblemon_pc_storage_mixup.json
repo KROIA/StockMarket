@@ -1,0 +1,38 @@
+{
+  "id": "cobblemon_pc_storage_mixup",
+  "picture": "cobblemon_pc_storage_mixup.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Storage PCs mix up everyone's boxes",
+    "zh_cn": "电脑故障，存储箱全乱套",
+    "de_de": "PC-Panne wirbelt alle Lagerboxen durcheinander"
+  },
+  "text": {
+    "en_us": "After a faulty update, trainers who open their box find somebody else's team inside. Nobody wants a new PC for now, while pasture blocks are in demand: what stands in the meadow stays where it is.",
+    "zh_cn": "一次出错的更新之后，训练家打开箱子，里面却是别人的队伍。眼下没人想买新电脑，牧场方块反而走俏：养在草地上的，至少不会跑到别人那里。",
+    "de_de": "Nach einem fehlerhaften Update finden Trainer in ihrer Box plötzlich das Team eines anderen. Neue PCs will vorerst niemand, Weidenblöcke dagegen sind gefragt: Was auf der Wiese steht, bleibt wenigstens dort."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "cobblemon:pc",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:pasture",
+      "weightFactor": -0.4
+    }
+  ]
+}

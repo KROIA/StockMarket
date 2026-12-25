@@ -131,6 +131,9 @@ public interface IStockMarketIntegration {
      * {@link #setMarketOpen(ItemID, boolean)}). Name kept for BankSystem reflection. Returns {@code false} if
      * the market is closed <b>or</b> if no market exists for {@code subject}.
      * <p>
+     * Trading hours are not considered, so a market outside its hours counts as open here although it rejects
+     * orders; for "accepts orders now" use the market's {@code getTradingState()} / {@code getTradingStateAsync()}.
+     * <p>
      * Server-thread only.
      *
      * @param subject the ItemID whose market state to query (never null)

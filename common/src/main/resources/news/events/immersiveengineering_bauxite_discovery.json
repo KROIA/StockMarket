@@ -1,0 +1,47 @@
+{
+  "id": "immersiveengineering_bauxite_discovery",
+  "picture": "immersiveengineering_bauxite_discovery.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Red hills turn out to be bauxite",
+    "zh_cn": "红色山丘原来全是铝土矿",
+    "de_de": "Rote Hügel entpuppen sich als Bauxit"
+  },
+  "text": {
+    "en_us": "Shepherds had cursed the red dust for generations until a surveyor took a sample. Now the carts roll day and night, and aluminium is getting cheaper by the hour.",
+    "zh_cn": "牧羊人咒骂了几代人的红土，直到一位勘测员取了份样本。如今矿车日夜不停，铝价一小时比一小时低。",
+    "de_de": "Generationen von Schäfern haben über den roten Staub geflucht, bis eine Vermesserin eine Probe nahm. Nun rollen die Karren Tag und Nacht, und Aluminium wird stündlich billiger."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:ore_aluminum",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:raw_aluminum",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:ingot_aluminum",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "immersiveengineering:wirecoil_steel",
+      "weightFactor": 0.2
+    }
+  ]
+}

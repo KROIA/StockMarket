@@ -1,0 +1,42 @@
+{
+  "id": "ae2_import_bus_burglary",
+  "picture": "ae2_import_bus_burglary.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Burglar empties warehouse with import bus",
+    "zh_cn": "窃贼用输入总线搬空仓库",
+    "de_de": "Einbrecher saugt Lager mit Importbus leer"
+  },
+  "text": {
+    "en_us": "Without breaking a single lock, a thief attached an ME import bus to the back wall and emptied a warehouse overnight. Buses and interfaces are now viewed with suspicion, and many merchants are cancelling their orders.",
+    "zh_cn": "窃贼一把锁都没撬，只在后墙装上ME输入总线，一夜之间就搬空了整座仓库。总线和ME接口如今人人侧目，许多商人取消了订单。",
+    "de_de": "Ohne ein einziges Schloss zu knacken, hat ein Dieb einen ME-Importbus an die Rückwand gesetzt und das Lager über Nacht leer geräumt. Busse und Schnittstellen gelten nun als verdächtig, viele Händler stornieren ihre Bestellungen."
+  },
+  "category": "crime",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": -0.25,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "ae2:import_bus",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:export_bus",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:interface",
+      "weightFactor": 0.6
+    }
+  ]
+}

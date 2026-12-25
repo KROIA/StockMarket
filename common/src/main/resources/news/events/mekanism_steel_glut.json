@@ -1,0 +1,43 @@
+{
+  "id": "mekanism_steel_glut",
+  "picture": "mekanism_steel_glut.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Steel glut: ingots become doorstops",
+    "zh_cn": "钢锭过剩，沦为门挡",
+    "de_de": "Stahlschwemme: Barren enden als Türstopper"
+  },
+  "text": {
+    "en_us": "Too many metallurgic infusers, too few buyers: steel ingots are piling up outside the workshops. Dealers are throwing in a second crate for free just to be able to close the gate again.",
+    "zh_cn": "冶金灌注机太多，买家太少，钢锭在工坊门外堆积如山。商人们买一箱送一箱，只求能重新关上大门。",
+    "de_de": "Zu viele Metallurgische Infusionsanlagen, zu wenige Käufer: Vor den Werkstätten türmen sich die Stahlbarren. Händler legen eine zweite Kiste gratis dazu, nur um das Tor wieder schließen zu können."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "mekanism:ingot_steel",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:steel_casing",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:iron_ingot",
+      "weightFactor": 0.1
+    }
+  ]
+}

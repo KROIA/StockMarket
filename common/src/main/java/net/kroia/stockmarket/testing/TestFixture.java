@@ -308,16 +308,40 @@ public class TestFixture {
     }
 
     /**
-     * Registers a fresh random bank user and records it for cleanup.
+     * Registers a fresh random user (BankSystem and StockMarket) and records it for cleanup.
      *
      * @param name display name for the user
      * @return the new user's UUID
      */
     public UUID createUser(String name) {
         UUID uuid = UUID.randomUUID();
-        bankManager().addUser(uuid, label + "_" + name);
-        userUUIDs.add(uuid);
+        addUser(uuid, label + "_" + name);
         return uuid;
+    }
+
+    /**
+     * Registers a user in BankSystem and in the StockMarket market manager (as a join would) and records it for
+     * cleanup. Without the market user, setting the StockMarket admin flag does nothing (SM-451).
+     *
+     * @param userUUID the user's UUID
+     * @param name     display name for the user
+     */
+    public void addUser(UUID userUUID, String name) {
+        bankManager().addUser(userUUID, name);
+        marketManager().onPlayerJoin(userUUID, name);
+        userUUIDs.add(userUUID);
+    }
+
+    /**
+     * Sets a user's StockMarket admin flag and fails the test if it could not be set.
+     *
+     * @param userUUID the user, known to the market manager (see {@link #addUser})
+     * @param isAdmin  the new flag
+     * @throws RuntimeException if the market manager does not know the user
+     */
+    public void setStockmarketAdmin(UUID userUUID, boolean isAdmin) {
+        if (!marketManager().setStockmarketAdminMode(userUUID, isAdmin))
+            throw new RuntimeException("TestFixture[" + label + "]: no StockMarket user " + userUUID);
     }
 
     /**
@@ -392,6 +416,7 @@ public class TestFixture {
             UUID uuid = userUUIDs.get(i);
             try {
                 bankManager().removeUser(uuid);
+                backend.MARKET_MANAGER.getServerMarketManager().removeUser(uuid);
             } catch (Exception e) {
                 logFailure("bank user " + uuid, e);
             }

@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -2082,19 +2083,24 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
      * SM-452: true if the definition matches the filter text. The text is split at
      * whitespace and EVERY word must match (AND); an empty text matches everything.
      * A word matches if it is a substring (case-insensitive) of the event id, any
-     * headline or newspaper text (all languages), the registry name of any affected
-     * market (event level or per step), or one of the property words:
+     * headline or newspaper text (all languages), the registry name or the
+     * {@code itemText} of any affected market (event level or per step), or one of the property words:
      * permanent / temporary (from the sequences, or the legacy reversal), crash / boom
      * (sign of the step with the largest target factor, or the legacy peak factor), plus "disabled" and
      * "adminonly". Property words match in English and in the given localized words.
      *
      * @param details        the definition snapshot
      * @param query          the raw filter text
+     * @param itemText       extra searchable text per affected market, e.g. the item name
+     *                       and enchantments in the player's language; the function may be
+     *                       null, and may return null for none
      * @param localizedProps localized words in the order permanent, temporary, crash, boom
      *                       (may be empty; the English words always match)
      * @return true if the definition passes the filter
      */
-    public static boolean eventMatches(NewsAdminRequest.EventDetails details, String query, String... localizedProps) {
+    public static boolean eventMatches(NewsAdminRequest.EventDetails details, String query,
+                                       @Nullable Function<EventDetails.MarketImpact, String> itemText,
+                                       String... localizedProps) {
         String q = query == null ? "" : query.toLowerCase(Locale.ROOT).trim();
         if (q.isEmpty()) return true;
 
@@ -2102,11 +2108,16 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         StringBuilder hay = new StringBuilder(details.id()).append('\n');
         for (String h : details.headline().values()) hay.append(h).append('\n');
         for (String t : details.text().values()) hay.append(t).append('\n');
-        for (NewsAdminRequest.EventDetails.MarketImpact m : details.markets()) hay.append(m.displayName()).append('\n');
+        List<EventDetails.MarketImpact> impacts = new ArrayList<>(details.markets());
         for (NewsAdminRequest.EventDetails.SequenceInfo seq : details.sequences()) {
             for (NewsAdminRequest.EventDetails.StepInfo step : seq.steps()) {
-                for (NewsAdminRequest.EventDetails.MarketImpact m : step.markets()) hay.append(m.displayName()).append('\n');
+                impacts.addAll(step.markets());
             }
+        }
+        for (EventDetails.MarketImpact m : impacts) {
+            hay.append(m.displayName()).append('\n');
+            String extra = itemText == null ? null : itemText.apply(m);
+            if (extra != null) hay.append(extra).append('\n');
         }
         String haystack = hay.toString().toLowerCase(Locale.ROOT);
 
