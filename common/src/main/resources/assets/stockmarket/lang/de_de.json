@@ -405,7 +405,7 @@
   "gui.stockmarket.news_plugin.tab_active": "Aktiv",
   "gui.stockmarket.news_plugin.tab_all_events": "Alle Ereignisse",
   "gui.stockmarket.news_plugin.filter": "Filter",
-  "gui.stockmarket.news_plugin.filter_tooltip": "Ereignisse filtern. Mehrere Wörter müssen alle passen. Durchsucht:\n- betroffene Items (minecraft:diamond oder diamond)\n- Ereignisname und Text\n- Eigenschaften: permanent, temporär, Absturz, Boom, disabled, adminonly",
+  "gui.stockmarket.news_plugin.filter_tooltip": "Ereignisse filtern. Mehrere Wörter müssen alle passen. Durchsucht:\n- betroffene Items (Diamant, Schärfe oder minecraft:diamond)\n- Ereignisname und Text\n- Eigenschaften: permanent, temporär, Absturz, Boom, disabled, adminonly",
   "gui.stockmarket.news_plugin.filter_word_permanent": "permanent",
   "gui.stockmarket.news_plugin.filter_word_temporary": "temporär",
   "gui.stockmarket.news_plugin.filter_word_crash": "Absturz",
