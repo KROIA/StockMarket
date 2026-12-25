@@ -1,0 +1,43 @@
+{
+  "id": "cobblemon_exp_share_protest",
+  "picture": "cobblemon_exp_share_protest.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Coaches march against the Exp. Share",
+    "zh_cn": "教练上街抗议学习装置",
+    "de_de": "Übungsleiter protestieren gegen den EP-Teiler"
+  },
+  "text": {
+    "en_us": "Why practise when the device learns for you, ask the coaches, who fear for their hourly rates. Many clubs have put away their Exp. Shares and ordered headbands for honest training instead.",
+    "zh_cn": "机器都替你学了，谁还肯苦练？担心课时费的教练们这样质问。不少俱乐部已收起学习装置，转而订购头带，老老实实地训练。",
+    "de_de": "Wozu noch üben, wenn das Gerät für einen lernt, fragen die Übungsleiter und bangen um ihren Stundenlohn. Viele Vereine haben den EP-Teiler weggesperrt und bestellen Stirnbänder für ehrliches Training."
+  },
+  "category": "labor",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "cobblemon:exp_share",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:muscle_band",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "cobblemon:focus_band",
+      "weightFactor": -0.3
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "ae2_archive_digitised",
+  "picture": "ae2_archive_digitised.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "City archive moves into a single drive",
+    "zh_cn": "市档案馆搬进一台驱动器",
+    "de_de": "Stadtarchiv zieht in ein einziges Laufwerk"
+  },
+  "text": {
+    "en_us": "Three floors of files now fit into one ME drive, and neighbouring towns want the same. Storage cells and terminals are selling briskly, while the emptied bookshelves can be had for a song.",
+    "zh_cn": "三层楼的档案如今装进了一台ME驱动器，邻近城镇纷纷效仿。存储元件和ME终端销路大好，腾空的书架则廉价出清。",
+    "de_de": "Drei Stockwerke Akten passen neuerdings in ein einziges ME-Laufwerk, und die Nachbarstädte wollen nachziehen. Speicherzellen und Konsolen verkaufen sich prächtig, die ausgeräumten Bücherregale gibt es für einen Apfel und ein Ei."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:drive",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:item_storage_cell_1k",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:item_storage_cell_4k",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:item_storage_cell_16k",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:terminal",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "minecraft:bookshelf",
+      "weightFactor": -0.3
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "vinery_vineyard_frost",
+  "picture": "vinery_vineyard_frost.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Late frost strikes the vineyards",
+    "zh_cn": "晚霜突袭葡萄园",
+    "de_de": "Spätfrost trifft die Weinberge"
+  },
+  "text": {
+    "en_us": "One clear night was enough: the young shoots on the plains have turned black, and growers are counting what is left of the harvest. Grapes and wine are getting dearer. Only the makers of Eiswein are in suspiciously good spirits.",
+    "zh_cn": "一个晴朗的夜晚就够了：平原上的嫩芽全被冻黑，种植户正在清点还剩多少收成。葡萄和葡萄酒纷纷涨价，只有冰酒酿造者的心情好得可疑。",
+    "de_de": "Eine einzige klare Nacht hat gereicht: Auf den Ebenen sind die jungen Triebe schwarz, und die Winzer zählen, was von der Ernte übrig ist. Trauben und Wein werden teurer. Nur die Eiswein-Kelterer haben verdächtig gute Laune."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "vinery:red_grape",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:white_grape",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:savanna_grapes_red",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:savanna_grapes_white",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:red_wine",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "vinery:noir_wine",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:eiswein",
+      "weightFactor": -0.4
+    }
+  ]
+}

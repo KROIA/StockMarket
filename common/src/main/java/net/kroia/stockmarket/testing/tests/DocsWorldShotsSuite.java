@@ -38,11 +38,16 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -166,11 +171,14 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         // displays keep the chart view (price range) they first got, the one of the builder's world
         for (String command : List.of("gamemode creative", "gamerule sendCommandFeedback false", "gamerule doMobSpawning false",
                 "gamerule doDaylightCycle false", "gamerule doWeatherCycle false", "time set " + SCENE.dayTime(), "weather clear",
+                "gamerule doTileDrops false", "gamerule doMobLoot false", "gamerule doEntityDrops false",
                 "tp @s 16 -59 -600", "forceload add 0 -16 31 15")) {
             Gui.sendCommand(command);
             Gui.waitTicks(2);
         }
         Gui.waitTicks(60);
+        await(server.submit(() -> clearSite(server, fixture.self())), WAIT_MS);
+        clearDroppedItems(); // containers spill their contents whatever the drop gamerules say
         Gui.sendCommand("place template docs:home-hero 6 -60 -13");
         Gui.waitTicks(20);
         Gui.sendCommand("kill @e[type=!minecraft:player,type=!minecraft:item_frame]"); // the flat world's animals, no mobs in the pictures
@@ -186,6 +194,19 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         if (problem != null) return fail(cornerProblem = problem);
         cornerProblem = null;
         return pass("placed from " + source);
+    }
+
+    /**
+     * Server thread: removes what an earlier placement of the structure (21x6x20 blocks, floor included) left there, so
+     * its displays are not split and no item frames or kit items remain.
+     */
+    private static Void clearSite(MinecraftServer server, UUID self) {
+        ServerLevel level = server.overworld();
+        level.getEntitiesOfClass(ItemFrame.class, new AABB(5, -61, -14, 28, -53, 8)).forEach(Entity::discard);
+        for (BlockPos pos : BlockPos.betweenClosed(6, -60, -13, 26, -55, 6))
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS);
+        server.getPlayerList().getPlayer(self).getInventory().clearContent();
+        return null;
     }
 
     /**
@@ -238,6 +259,10 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         for (Map.Entry<BlockPos, Item> chart : CHARTS.entrySet()) {
             if (!(level.getBlockEntity(chart.getKey()) instanceof StockMarketDisplayBlockEntity display))
                 return "no Stock Market Display at " + chart.getKey();
+            int width = chart.getValue() == Items.DIAMOND ? 3 : 2, height = width - 1; // 3x2, the others 2x1
+            if (!display.isController() || display.getGroupWidth() != width || display.getGroupHeight() != height)
+                return "Stock Market Display at " + chart.getKey() + " is not joined: main block " + display.isController()
+                        + ", " + display.getGroupWidth() + "x" + display.getGroupHeight() + " instead of " + width + "x" + height;
             display.setConfig(StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, fixture.market(chart.getValue()));
             // the stored chart view fits the builder's prices: drop it also when the item number happens to be the
             // same (no market change, so setConfig keeps the view)
@@ -497,6 +522,7 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             });
             Gui.waitTicks(40);
             boolean[] used = new boolean[2];
+            clearDroppedItems();
             Path gif = Screenshots.record("shared/program-terminal.gif", HUD, () -> {
                 Gui.waitTicks(15);
                 used[0] = Gui.useItem();
@@ -664,6 +690,7 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
                 Minecraft.getInstance().gui.getChat().clearMessages(false);
             });
             Gui.waitTicks(40);
+            clearDroppedItems();
             Path gif = Screenshots.record("stockmarket/trading-screen.gif", HUD, () -> {
                 Gui.waitTicks(10);
                 if (!Gui.useItem()) throw new IllegalStateException("the Stock Market Block did not open");

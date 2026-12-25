@@ -1,0 +1,59 @@
+{
+  "id": "createaddition_electric_motor_breakthrough",
+  "picture": "createaddition_electric_motor_breakthrough.png",
+  "requiredMods": [
+    "createaddition"
+  ],
+  "headline": {
+    "en_us": "Electric motor beats the water wheel",
+    "zh_cn": "电动马达完胜水车",
+    "de_de": "Elektromotor hängt das Wasserrad ab"
+  },
+  "text": {
+    "en_us": "In a public contest an electric motor ground its flour before the water wheel had even found a river. Mill owners are ordering motors and alternators, and used water wheels are going cheap.",
+    "zh_cn": "在一场公开比试中，水车还没找到河，电动马达就已磨完了面粉。磨坊主纷纷订购电动马达和交流发电机，二手水车则在贱卖。",
+    "de_de": "Bei einem öffentlichen Wettstreit hatte der Elektromotor sein Mehl schon gemahlen, als das Wasserrad noch nach einem Fluss suchte. Mühlenbesitzer bestellen Motoren und Alternatoren, gebrauchte Wasserräder gibt es zum Schleuderpreis."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "createaddition:electric_motor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:alternator",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "createaddition:modular_accumulator",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "createaddition:copper_spool",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "createaddition:capacitor",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "create:water_wheel",
+      "weightFactor": -0.4
+    },
+    {
+      "item": "create:large_water_wheel",
+      "weightFactor": -0.4
+    }
+  ]
+}

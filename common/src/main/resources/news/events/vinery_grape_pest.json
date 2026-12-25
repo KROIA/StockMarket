@@ -1,0 +1,58 @@
+{
+  "id": "vinery_grape_pest",
+  "picture": "vinery_grape_pest.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Vine beetles eat their way through the south",
+    "zh_cn": "葡萄甲虫一路啃过南方",
+    "de_de": "Rebkäfer fressen sich durch den Süden"
+  },
+  "text": {
+    "en_us": "Hungry beetles have stripped whole slopes in the savanna and the jungle down to the bare wood. Growers are buying new grapevine stems, and wineries are bidding for the few baskets that got through. The beetles are said to prefer the red ones.",
+    "zh_cn": "饥饿的甲虫把热带草原和丛林里的整片山坡啃得只剩光秃秃的木头。种植户忙着购买新的葡萄藤杆，酒庄争抢仅存的几篮葡萄。据说甲虫更爱吃红的。",
+    "de_de": "Hungrige Käfer haben in Savanne und Dschungel ganze Hänge bis aufs Holz kahl gefressen. Die Winzer kaufen neue Weinrebenstämme, und die Keltereien überbieten sich um die wenigen Körbe, die durchgekommen sind. Die Käfer sollen die roten Trauben bevorzugen."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "vinery:savanna_grapes_red",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:jungle_grapes_red",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:savanna_grapes_white",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "vinery:jungle_grapes_white",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "vinery:grapevine_stem",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:red_grape",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:taiga_grapes_red",
+      "weightFactor": 0.3
+    }
+  ]
+}

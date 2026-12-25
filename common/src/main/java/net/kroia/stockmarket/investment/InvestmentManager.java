@@ -1563,6 +1563,15 @@ public final class InvestmentManager implements IInvestmentFillListener
      * book copies are taken out and placed again under the canonical item by the next step. Otherwise (no canonical
      * market, or the account already holds the canonical item) the alias position is closed at the last price and its
      * isolated balance returns to the main balance. The virtual bank figures move to the canonical item.
+     * <p>
+     * Two positions of one account are never combined (SM-449): closing is the safer choice. The canonical position is
+     * left alone and the alias position is realized at the alias market's last price, whatever the canonical price is.
+     * A moved position keeps its size, entry value, stop loss and resting order prices but is valued at the canonical
+     * price from now on: if the two prices differ, its unrealized profit jumps by size times the difference, and stop
+     * loss, take profit or liquidation may trigger in the next step.
+     * <p>
+     * Also run at every start with the whole alias table ({@code DataManager.loadTradingData}). A position left on an
+     * alias without a market is moved the same way, or closed at its entry price.
      *
      * @param aliasToCanonical the merge map of the BankSystem event
      */
@@ -1662,11 +1671,24 @@ public final class InvestmentManager implements IInvestmentFillListener
 
     /**
      * SM-436: virtual bank result of a market (design section 2.4) = realized player profit and loss + liquidation
-     * shortfalls. Positive = the virtual bank paid out more than it took in.
+     * shortfalls. Positive = the virtual bank paid out more than it took in. This is the stored and sent value;
+     * screens show {@link #bankGain}.
      */
     public long getVirtualBankResult(ItemID market)
     {
         return getRealizedProfit(market) + getShortfall(market);
+    }
+
+    /**
+     * SM-528: the virtual bank result as the screens show it: positive = the bank gained, i.e.
+     * {@code -realized player profit - shortfall}. Applied on display only, stored series keep their sign.
+     *
+     * @param virtualBankResult a value of {@link #getVirtualBankResult} (live, sent or from the series)
+     * @return the bank's gain in raw money
+     */
+    public static long bankGain(long virtualBankResult)
+    {
+        return -virtualBankResult;
     }
 
     /**
@@ -2252,14 +2274,14 @@ public final class InvestmentManager implements IInvestmentFillListener
         markDirty();
     }
 
-    /** SM-443: number of accounts holding an open position in the market. */
+    /** SM-443: number of accounts holding an open position in the market, directly or as a leg of an index position. */
     public int getAccountsWithPosition(ItemID market)
     {
         int n = 0;
         for (InvestmentAccount a : accounts.values())
         {
             InvestmentAccount.ItemState s = a.items.get(market);
-            if (s != null && s.size != 0) n++;
+            if (s != null && s.size != 0 || indices.holdsLeg(a, market)) n++;
         }
         return n;
     }

@@ -1,0 +1,47 @@
+{
+  "id": "immersiveengineering_drill_noise",
+  "picture": "immersiveengineering_drill_noise.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Noise complaints silence the mining drills",
+    "zh_cn": "噪音投诉不断，矿钻被迫停机",
+    "de_de": "Lärmklagen legen Bergbaubohrmaschinen still"
+  },
+  "text": {
+    "en_us": "Three villages haven't slept for a week, so the mines must leave their drills switched off for now. The miners have promised a quieter solution and ordered TNT.",
+    "zh_cn": "三个村庄一周没合眼，矿场只好暂时停用采矿机械钻。矿工们承诺会换个更安静的办法，于是订购了TNT。",
+    "de_de": "Drei Dörfer haben seit einer Woche nicht geschlafen, deshalb müssen die Bergbaubohrmaschinen vorerst ausbleiben. Die Bergleute versprachen eine leisere Lösung und bestellten TNT."
+  },
+  "category": "labor",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:drill",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:heavy_engineering",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "immersiveengineering:component_iron",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:tnt",
+      "weightFactor": -0.4
+    }
+  ]
+}

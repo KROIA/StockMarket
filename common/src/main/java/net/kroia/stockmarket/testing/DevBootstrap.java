@@ -38,6 +38,7 @@ public final class DevBootstrap {
             registerIfPresent("DocsWorldShotsSuite"); // SM-361: in-world documentation shots
             registerIfPresent("DocsDiscordFeedSuite"); // SM-359: posts the Discord feed example of the docs
             registerIfPresent("DocsPluginShotSuite"); // SM-361: example plugin picture of the developer docs
+            registerIfPresent("DocsInvestmentShotsSuite"); // SM-444: 2.4.0 documentation shots
         }
     }
 
@@ -80,6 +81,7 @@ public final class DevBootstrap {
             MatchingEngineTestSuite.setBackend(instances);
             net.kroia.stockmarket.testing.tests.InvestmentTestSuite.setBackend(instances); // SM-433
             net.kroia.stockmarket.testing.tests.IndexTestSuite.setBackend(instances); // SM-462
+            net.kroia.stockmarket.testing.tests.ModContentTestSuite.setBackend(instances); // SM-524
             net.kroia.stockmarket.testing.tests.MarketSeriesTestSuite.setBackend(instances); // SM-450
             OrderbookTestSuite.setBackend(instances);
             CreateOrderRequestTestSuite.setBackend(instances);

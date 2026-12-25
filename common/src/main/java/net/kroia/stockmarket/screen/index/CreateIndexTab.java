@@ -477,7 +477,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     }
 
     private void createManually(Leg l) {
-        StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, l.item, ok ->
+        StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, l.stack, ok ->
                 getMarketManager().requestMarkets().whenComplete((v, e) -> Minecraft.getInstance().execute(() -> {
                     loadAll();
                     if (onPresetsChanged != null) onPresetsChanged.run(); // SM-504: the dialog may have saved a market preset
@@ -582,8 +582,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
         RowView(Leg leg) {
             this.leg = leg;
-            fromPreset = new Button(IndexClient.tr("create.row.from_preset"), () -> createFromPreset(leg()));
-            IndexClient.tipText(fromPreset, () -> IndexClient.tr(presetOf(leg) != null ? "create.row.from_preset.tooltip" : "create.row.no_preset"));
+            fromPreset = IndexClient.tip(new Button(IndexClient.tr("create.row.from_preset"), () -> createFromPreset(leg())), "create.row.from_preset.tooltip");
             setEnableBackground(false);
             setHeight(defaultElementHeight);
             icon = new ItemView(leg.stack);
