@@ -1,0 +1,43 @@
+{
+  "id": "farmersdelight_knife_recall",
+  "picture": "farmersdelight_knife_recall.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Diamond knives too sharp - makers recall them",
+    "zh_cn": "钻石刀过于锋利，厂家召回",
+    "de_de": "Diamantküchenmesser zu scharf: Rückruf"
+  },
+  "text": {
+    "en_us": "The latest diamond knives cut the onion, the cutting board and the table in a single stroke. Cooks are returning them by the box, going back to iron and buying new boards.",
+    "zh_cn": "最新款钻石刀一刀下去，洋葱、砧板和桌子全都分成两半。厨师们成箱退货，改回铁刀，顺便再买块新砧板。",
+    "de_de": "Die neuesten Diamantküchenmesser zerteilen mit einem Schnitt Zwiebel, Schneidebrett und Tisch. Köche schicken sie kistenweise zurück, greifen wieder zu Eisen und kaufen neue Bretter."
+  },
+  "category": "commodities",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:diamond_knife",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:iron_knife",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "farmersdelight:cutting_board",
+      "weightFactor": -0.4
+    }
+  ]
+}

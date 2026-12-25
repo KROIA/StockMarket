@@ -1,0 +1,55 @@
+{
+  "id": "ae2_processor_shortage",
+  "picture": "ae2_processor_shortage.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Processor shortage stalls network builders",
+    "zh_cn": "处理器短缺，网络工程被迫停工",
+    "de_de": "Prozessormangel bremst den Netzwerkbau"
+  },
+  "text": {
+    "en_us": "Several inscribers have jammed at once, and the remaining ones cannot keep up. Builders are paying steep premiums for logic, calculation and engineering processors, and some have started counting them twice.",
+    "zh_cn": "数台压印器同时卡死，剩下的根本忙不过来。建造商高价抢购逻辑处理器、运算处理器和工程处理器，有人甚至开始把库存数上两遍。",
+    "de_de": "Mehrere Gravurmaschinen klemmen gleichzeitig, und die übrigen kommen nicht hinterher. Für Logik-, Kalkulations- und Konstruktionsprozessoren werden happige Aufschläge gezahlt, und mancher zählt seinen Vorrat lieber zweimal."
+  },
+  "category": "technology",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:logic_processor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:calculation_processor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:engineering_processor",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:silicon",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "ae2:inscriber",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "ae2:controller",
+      "weightFactor": 0.3
+    }
+  ]
+}

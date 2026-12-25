@@ -1,0 +1,47 @@
+{
+  "id": "immersiveengineering_uranium_ban",
+  "picture": "immersiveengineering_uranium_ban.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Council bans uranium after glowing soup",
+    "zh_cn": "汤会发光，议会下令禁铀",
+    "de_de": "Rat verbietet Uran nach leuchtender Suppe"
+  },
+  "text": {
+    "en_us": "A cook had been using uranium ingots to keep the pots warm, and the guests could be seen from afar at night. The council has banned all trade with workshops, and dealers are stuck with their stock.",
+    "zh_cn": "一位厨师用铀锭给汤锅保温，结果客人们夜里老远就能看见。议会禁止向工坊出售铀，商人们只能守着存货发愁。",
+    "de_de": "Ein Koch hielt seine Töpfe mit Uranbarren warm, und seine Gäste waren nachts von Weitem zu sehen. Der Rat hat den Verkauf an Werkstätten verboten, und die Händler bleiben auf ihren Vorräten sitzen."
+  },
+  "category": "politics",
+  "weight": 2,
+  "cooldownSeconds": 86400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 2700,
+    "reversal": "none"
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:raw_uranium",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:ingot_uranium",
+      "weightFactor": 1.0
+    }
+  ],
+  "requires": [
+    {
+      "type": "keyNotEquals",
+      "key": "immersiveengineering_uranium_ban",
+      "value": "active"
+    }
+  ],
+  "records": {
+    "immersiveengineering_uranium_ban": "active"
+  }
+}

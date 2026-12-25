@@ -1,0 +1,55 @@
+{
+  "id": "vinery_vintage_of_the_century",
+  "picture": "vinery_vintage_of_the_century.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Critics declare a vintage of the century",
+    "zh_cn": "评酒家宣布：百年一遇的好年份",
+    "de_de": "Kritiker rufen den Jahrhundertjahrgang aus"
+  },
+  "text": {
+    "en_us": "Long sunny days and one well-timed shower have produced the finest red wine in living memory. Cellars are being filled for the grandchildren, and winemakers cannot find enough bottles and barrels. It is the third vintage of the century so far.",
+    "zh_cn": "漫长的晴天加上一场及时雨，酿出了人们记忆中最好的红葡萄酒。家家户户都在为孙辈囤酒，酿酒师连酒瓶和发酵桶都不够用。这已经是本世纪第三个“百年一遇”了。",
+    "de_de": "Lange Sonnentage und ein Schauer zur rechten Zeit haben den besten Rotwein seit Menschengedenken hervorgebracht. Die Leute füllen ihre Keller für die Enkel, und den Winzern gehen Flaschen und Fässer aus. Es ist bereits der dritte Jahrhundertjahrgang in diesem Jahrhundert."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "vinery:red_wine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:noir_wine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:cristel_wine",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "vinery:wine_box",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:wine_bottle",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "vinery:fermentation_barrel",
+      "weightFactor": 0.3
+    }
+  ]
+}

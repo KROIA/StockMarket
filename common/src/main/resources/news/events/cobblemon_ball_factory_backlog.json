@@ -1,0 +1,55 @@
+{
+  "id": "cobblemon_ball_factory_backlog",
+  "picture": "cobblemon_ball_factory_backlog.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Ball factory weeks behind on orders",
+    "zh_cn": "精灵球工厂订单积压数周",
+    "de_de": "Ballfabrik kommt mit Aufträgen nicht hinterher"
+  },
+  "text": {
+    "en_us": "The polishing machine is on strike, and the foreman is now buffing every ball by hand. Shops are rationing Poké Balls and Great Balls, and some trainers have gone back to asking nicely.",
+    "zh_cn": "抛光机罢了工，工头只好亲手打磨每一颗球。商店对精灵球和超级球实行限购，有些训练家只得重新学着好言相劝。",
+    "de_de": "Die Poliermaschine streikt, und der Vorarbeiter poliert nun jeden Ball von Hand. Läden geben Poké- und Superbälle nur noch abgezählt heraus, und mancher Trainer versucht es wieder mit gutem Zureden."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "cobblemon:poke_ball",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:great_ball",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:ultra_ball",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "cobblemon:red_apricorn",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "cobblemon:blue_apricorn",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:copper_ingot",
+      "weightFactor": 0.1
+    }
+  ]
+}

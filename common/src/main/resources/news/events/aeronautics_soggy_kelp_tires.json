@@ -1,0 +1,51 @@
+{
+  "id": "aeronautics_soggy_kelp_tires",
+  "picture": "aeronautics_soggy_kelp_tires.png",
+  "requiredMods": [
+    "offroad"
+  ],
+  "headline": {
+    "en_us": "Kelp tires go soft in the rain",
+    "zh_cn": "海带车轮遇雨变软",
+    "de_de": "Seetangreifen werden bei Regen weich"
+  },
+  "text": {
+    "en_us": "After three days of rain, tires made of dried kelp have turned back into something close to soup. Drivers are returning them by the cartload, and only the makers of belt-rubber tires are smiling.",
+    "zh_cn": "连下三天雨后，干海带做的车轮又变回了近似海带汤的东西。车主们成车成车地退货，只有用传送带橡胶做车轮的厂家笑得出来。",
+    "de_de": "Nach drei Tagen Regen haben sich die Reifen aus getrocknetem Seetang in etwas verwandelt, das an Suppe erinnert. Fahrer bringen sie karrenweise zurück, und nur die Hersteller von Reifen aus Riemengummi lächeln."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "offroad:tire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "offroad:monstrous_tire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:dried_kelp_block",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:dried_kelp",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "offroad:large_tire",
+      "weightFactor": -0.4
+    }
+  ]
+}

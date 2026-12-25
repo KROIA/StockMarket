@@ -1,0 +1,54 @@
+{
+  "id": "mekanism_radiation_scare",
+  "picture": "mekanism_radiation_scare.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Radiation scare: is the market ticking?",
+    "zh_cn": "辐射恐慌：集市在嘀嗒作响？",
+    "de_de": "Strahlenangst: Tickt es auf dem Markt?"
+  },
+  "text": {
+    "en_us": "Suspicious ticking at the weekly market has set off a run on Geiger counters and hazmat suits. Inspectors suspect a clockmaker's stall, but nobody wants to rely on that. Uranium is being left on the shelf.",
+    "zh_cn": "集市上可疑的嘀嗒声引发了对盖革计数器和防辐射服的抢购。检查员怀疑声音来自钟表匠的摊位，但没人敢信。铀则无人问津。",
+    "de_de": "Verdächtiges Ticken auf dem Wochenmarkt hat einen Ansturm auf Geigerzähler und Strahlenschutzkleidung ausgelöst. Die Prüfer haben den Stand eines Uhrmachers im Verdacht, doch darauf will sich niemand verlassen. Uran bleibt liegen."
+  },
+  "category": "rumors",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.45,
+    "durationSeconds": 1200,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:geiger_counter",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:hazmat_mask",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:hazmat_gown",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:ingot_lead",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "mekanism:ingot_uranium",
+      "weightFactor": -0.4
+    },
+    {
+      "item": "mekanism:raw_uranium",
+      "weightFactor": -0.4
+    }
+  ]
+}

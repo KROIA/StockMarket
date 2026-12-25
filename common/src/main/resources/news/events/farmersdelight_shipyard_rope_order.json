@@ -1,0 +1,47 @@
+{
+  "id": "farmersdelight_shipyard_rope_order",
+  "picture": "farmersdelight_shipyard_rope_order.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Shipyard buys up all the rope and canvas",
+    "zh_cn": "造船厂买空绳子和粗布",
+    "de_de": "Werft kauft Seile und Leinen auf"
+  },
+  "text": {
+    "en_us": "The harbour is fitting out a whole fleet and has ordered every rope and every scrap of canvas in the region. Farmers who used to leave their straw on the field are now guarding it.",
+    "zh_cn": "港口正在装备一整支船队，把周边的绳子和粗布订购一空。从前把草秆丢在地里的农民，如今派人看守。",
+    "de_de": "Der Hafen rüstet eine ganze Flotte aus und hat jedes Seil und jeden Fetzen Leinen in der Gegend bestellt. Bauern, die ihr Stroh früher auf dem Feld liegen ließen, lassen es jetzt bewachen."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:rope",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:canvas",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:safety_net",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "farmersdelight:straw",
+      "weightFactor": 0.5
+    }
+  ]
+}

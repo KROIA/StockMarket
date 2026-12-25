@@ -4,6 +4,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.modutilities.PlatformAbstraction;
 import net.kroia.modutilities.UtilitiesPlatform;
+import net.kroia.stockmarket.data.DatabaseManager;
 import net.kroia.testkit.OfflineTests;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -15,12 +16,21 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * {@code gradlew :common:test}: the StockMarket test suites with {@code needsGame() == false}, run as JUnit tests
@@ -48,6 +58,21 @@ class StockMarketOfflineTests {
             if (item != Items.AIR) table.put(new ItemID((short) (table.size() + 1)), new ItemStack(item));
         ItemIDManager.replaceState_forTesting(table, Map.of(), table.size() + 1);
         return OfflineTests.run(StockMarketTestRegistration::register);
+    }
+
+    /** SM-448: a ';' in a comment must not split, and every SQL resource must run on an empty database. */
+    @Test
+    void sqlFiles() throws Exception {
+        assertEquals(List.of("CREATE TABLE a (b TEXT DEFAULT '--x')", "SELECT 1"), DatabaseManager.splitSqlStatements(
+                "-- first; second\nCREATE TABLE a (b TEXT DEFAULT '--x'); -- trailing; comment\r\nSELECT 1;\n-- end;"));
+        Path dir = Path.of(DatabaseManager.class.getResource("/sql/MarketPrice.sql").toURI()).getParent();
+        try (Stream<Path> files = Files.list(dir);
+             Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
+             Statement statement = connection.createStatement()) {
+            for (Path file : files.toList())
+                for (String sql : DatabaseManager.splitSqlStatements(Files.readString(file)))
+                    statement.execute(sql);
+        }
     }
 
     /** Platform without a game: no server, items straight from the vanilla built-in registry. */
