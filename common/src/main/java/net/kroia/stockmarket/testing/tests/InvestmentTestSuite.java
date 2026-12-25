@@ -6,6 +6,7 @@ import net.kroia.banksystem.api.ledger.LedgerType;
 import net.kroia.banksystem.BankSystemModBackend;
 import net.kroia.banksystem.data.table.record.TransactionLogRecord;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.investment.InvestmentAccount;
@@ -26,7 +27,9 @@ import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -112,6 +115,7 @@ public class InvestmentTestSuite extends TestSuite
         addTest("settlement_payoutFailed_flaggedMoneyKept", () -> scratch(this::test_payoutFailed));
         addTest("marketDeleted_closedAtLastPrice", () -> scratch(this::test_marketDeleted));
         addTest("itemIdMerged_positionFollows_orClosed", () -> scratch(this::test_itemIdMerged));
+        addTest("itemIdMerged_pendingAtLoad_positionsKept", () -> scratch(this::test_itemIdMergedOnLoad)); // SM-449
         addTest("itemIdRemoved_closedAtLastPrice", () -> scratch(this::test_itemIdRemoved));
         addTest("virtualBank_realizedPlusShortfall_alerts", () -> scratch(this::test_virtualBank));
         // SM-443: admin actions
@@ -1349,6 +1353,51 @@ public class InvestmentTestSuite extends TestSuite
         mm().consolidateMergedMarkets(java.util.Map.of(aid, cid));
         if (manager.getAccount(a).items.get(cid) != sa) return fail("consolidation dropped the moved position");
         return pass("an ItemID merge moves the position to the canonical market, or closes it when the account holds both");
+    }
+
+    /** SM-449: a restart with a merge BankSystem did at world load, through the real DataManager load. */
+    private TestResult test_itemIdMergedOnLoad(List<Integer> accounts) throws Exception
+    {
+        ServerMarket alias = extraMarket("inv_lalias"), canon = extraMarket("inv_lcanon");
+        ItemID aid = alias.getItemID(), cid = canon.getItemID();
+        int a = account(100_000), b = account(100_000);
+        accounts.add(a);
+        accounts.add(b);
+        manager.placeMarketOrder(a, aid, 2L * scale, false, 2, null);
+        manager.placeMarketOrder(b, aid, 2L * scale, false, 1, null);
+        manager.placeMarketOrder(b, cid, scale, false, 1, null);
+        step(alias, 2);
+        step(canon, 2);
+        InvestmentAccount.ItemState sa = manager.getAccount(a).items.get(aid), sb = manager.getAccount(b).items.get(aid);
+        if (sa == null || sb == null || sa.size != 2L * scale || sb.size != 2L * scale) return fail("alias positions not opened");
+        alias.test_setCurrentMarketPrice(PRICE + 500);
+        long profit = InvestmentMathTestHelper.unrealizedAt(sb, PRICE + 500, scale);
+        long mainB = manager.getAccount(b).mainBalance;
+        if (!backend.DATA_MANAGER.save(net.kroia.modutilities.UtilitiesPlatform.getServer())) return fail("save failed");
+
+        Map<ItemID, net.minecraft.world.item.ItemStack> items = new HashMap<>(ItemIDManager.getItemIDMap());
+        Map<ItemID, ItemID> aliases = ItemIDManager.getItemIDAliasMap();
+        Map<ItemID, ItemID> quarantined = ItemIDManager.getQuarantinedAliases_forTesting();
+        Map<ItemID, ServerMarket> live = mm().test_getMarkets(); // the load builds new instances, plugins hold these
+        try {
+            Map<ItemID, net.minecraft.world.item.ItemStack> mergedItems = new HashMap<>(items);
+            mergedItems.remove(aid);
+            Map<ItemID, ItemID> mergedAliases = new HashMap<>(aliases);
+            mergedAliases.put(aid, cid);
+            ItemIDManager.replaceState_forTesting(mergedItems, mergedAliases, ItemIDManager.getNextShortCounter_forTesting());
+            if (!backend.DATA_MANAGER.loadTradingData()) return fail("load failed");
+            if (mm().getServerMarket(aid) != null) return fail("alias market survived the load");
+            InvestmentAccount accA = manager.getAccount(a), accB = manager.getAccount(b);
+            if (accA.items.containsKey(aid) || accA.items.get(cid) == null || accA.items.get(cid).size != 2L * scale)
+                return fail("position did not follow the merge");
+            if (accB.items.containsKey(aid) || accB.items.get(cid).size != scale) return fail("both held: alias not closed or canonical changed");
+            if (accB.mainBalance != mainB + profit) return fail("alias not closed at the last price: " + accB.mainBalance + " expected " + (mainB + profit));
+        } finally {
+            ItemIDManager.replaceState_forTesting(items, aliases, ItemIDManager.getNextShortCounter_forTesting());
+            ItemIDManager.restoreQuarantinedAliases_forTesting(quarantined);
+            mm().test_setMarkets(live);
+        }
+        return pass("a merge found at load moves the position, or closes it at the last price when the account holds both");
     }
 
     private TestResult test_itemIdRemoved(List<Integer> accounts) throws Exception

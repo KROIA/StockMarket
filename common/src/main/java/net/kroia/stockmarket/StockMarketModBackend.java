@@ -433,8 +433,8 @@ public class StockMarketModBackend implements StockMarketAPI {
             SERVER_INSTANCES.VILLAGER_TRADE_MANAGER.load(UtilitiesPlatform.getServer());
 
             // Master-only: listen for BankSystem ItemID merges and consolidate our own
-            // markets under the resulting canonical IDs. The load-time reconcile inside
-            // ServerMarketManager.load() catches merges that fired during BankSystem's
+            // markets under the resulting canonical IDs. The load-time reconcile in
+            // DataManager.loadTradingData() catches merges that fired during BankSystem's
             // own startup (before this listener was registered); this listener catches
             // merges that happen later (e.g. VolatileItemComponents config edits + admin
             // confirmation via CONFIRM_ITEMID_MERGE).

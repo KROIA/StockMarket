@@ -1563,6 +1563,15 @@ public final class InvestmentManager implements IInvestmentFillListener
      * book copies are taken out and placed again under the canonical item by the next step. Otherwise (no canonical
      * market, or the account already holds the canonical item) the alias position is closed at the last price and its
      * isolated balance returns to the main balance. The virtual bank figures move to the canonical item.
+     * <p>
+     * Two positions of one account are never combined (SM-449): closing is the safer choice. The canonical position is
+     * left alone and the alias position is realized at the alias market's last price, whatever the canonical price is.
+     * A moved position keeps its size, entry value, stop loss and resting order prices but is valued at the canonical
+     * price from now on: if the two prices differ, its unrealized profit jumps by size times the difference, and stop
+     * loss, take profit or liquidation may trigger in the next step.
+     * <p>
+     * Also run at every start with the whole alias table ({@code DataManager.loadTradingData}). A position left on an
+     * alias without a market is moved the same way, or closed at its entry price.
      *
      * @param aliasToCanonical the merge map of the BankSystem event
      */
