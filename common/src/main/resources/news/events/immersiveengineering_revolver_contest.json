@@ -1,0 +1,43 @@
+{
+  "id": "immersiveengineering_revolver_contest",
+  "picture": "immersiveengineering_revolver_contest.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Sharpshooting contest: revolvers sold out",
+    "zh_cn": "神枪手大赛：左轮手枪售罄",
+    "de_de": "Wettschießen: Revolver restlos ausverkauft"
+  },
+  "text": {
+    "en_us": "The prize for the best shot is a golden melon, and suddenly the whole town is practising on tin cans. The gunsmiths are three weeks behind, and gunpowder is running short.",
+    "zh_cn": "最佳枪手的奖品是一个金西瓜，全城的人突然都对着铁罐练起枪来。枪匠的订单已经拖了三周，火药也快断货了。",
+    "de_de": "Dem besten Schützen winkt eine goldene Melone, und plötzlich übt die ganze Stadt auf Blechdosen. Die Büchsenmacher sind drei Wochen im Rückstand, und das Schwarzpulver wird knapp."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:revolver",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:component_steel",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:gunpowder",
+      "weightFactor": 0.3
+    }
+  ]
+}

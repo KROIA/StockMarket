@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class MarketPresetTestSuite extends TestSuite {
@@ -61,6 +62,10 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("category_names_unique", this::test_categoryNamesUnique);
         // SM-373: every default category name is translated in every shipped language
         addTest("default_categories_translated", this::test_defaultCategoriesTranslated);
+        // SM-524: optional translated names in preset files
+        addTest("category_names_round_trip", this::test_categoryNamesRoundTrip);
+        addTest("category_names_filled_on_load", this::test_categoryNamesOnLoad);
+        addTest("category_names_rename_and_replace", this::test_categoryNamesRenameAndReplace);
         addTest("preset_replacement_in_category", this::test_presetReplacementInCategory);
         // SM-523: default categories of other mods
         addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
@@ -73,6 +78,12 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-515: one default book per enchantment and level; the lookup matches item + components
         addTest("enchanted_book_presets_cover_every_level", this::test_enchantedBookLevels);
         addTest("preset_lookup_matches_enchanted_book", this::test_presetLookupEnchantedBook);
+        // SM-526: only existing items in the vanilla defaults, and old files get the new id
+        addTest("default_presets_vanilla_ids_exist", this::test_vanillaIdsExist);
+        addTest("retired_item_id_migrated_on_load", this::test_retiredItemMigrated);
+        // SM-527: enchanted books are told apart by their data
+        addTest("preset_save_keeps_other_item_variants", this::test_replaceSameItem);
+        addTest("deleted_enchanted_book_stays_deleted", this::test_deletedBookStaysDeleted);
     }
 
     /** The default EnchantedBook category holds sharpness 1..5 and one preset per enchantment level. */
@@ -103,6 +114,94 @@ public class MarketPresetTestSuite extends TestSuite {
         TestResult r = assertTrue("is the level 5 preset", net.minecraft.world.item.ItemStack.isSameItemSameComponents(five.toItemStack(), sharpnessBook(access, 5, 1)));
         if (!r.passed()) return r;
         return assertNull("plain enchanted book has no preset", MarketPreset.findFor(presets, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENCHANTED_BOOK)));
+    }
+
+    private TestResult test_vanillaIdsExist() {
+        if (getServer() == null) return skip("needs the item registry (in game)");
+        var registry = net.minecraft.core.registries.BuiltInRegistries.ITEM;
+        Set<String> items = new java.util.HashSet<>();
+        for (var item : registry) items.add(registry.getKey(item).toString());
+        List<String> unknown = DefaultPresets.generate(getServer().registryAccess()).stream().flatMap(c -> c.getPresets().stream())
+                .map(MarketPreset::getItemId).filter(id -> id.startsWith("minecraft:") && !items.contains(id)).distinct().toList();
+        return assertEquals("vanilla preset ids without an item", List.of(), unknown);
+    }
+
+    /** minecraft:scute becomes turtle_scute with the admin's values; next to an existing turtle_scute it is dropped. */
+    private TestResult test_retiredItemMigrated() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_migrate_test");
+            String old = "{\"itemId\":\"minecraft:scute\",\"defaultPrice\":77.0,\"naturalAbundance\":3.0}";
+            Files.writeString(dir.resolve("Old.json"), "{\"category\":\"Old\",\"presets\":[" + old + "]}");
+            Files.writeString(dir.resolve("Both.json"), "{\"category\":\"Both\",\"presets\":[" + old
+                    + ",{\"itemId\":\"minecraft:turtle_scute\",\"defaultPrice\":5.0,\"naturalAbundance\":1.0}]}");
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, null);
+
+            MarketPreset renamed = manager.getCategory("Old").findPreset("minecraft:turtle_scute");
+            TestResult r = assertNotNull("renamed", renamed);
+            if (!r.passed()) return r;
+            r = assertEquals("price kept", 77.0f, renamed.getDefaultPrice());
+            if (!r.passed()) return r;
+            r = assertFalse("file rewritten", Files.readString(dir.resolve("Old.json")).contains("minecraft:scute"));
+            if (!r.passed()) return r;
+            var both = manager.getCategory("Both").getPresets();
+            r = assertEquals("no duplicate", 1, both.size());
+            if (!r.passed()) return r;
+            return assertEquals("the turtle_scute entry stays", 5.0f, both.get(0).getDefaultPrice());
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /** Saving a preset for sharpness V replaces that book only. */
+    private TestResult test_replaceSameItem() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var access = getServer().registryAccess();
+        MarketPreset.setRegistryAccess(access);
+        var books = DefaultPresets.enchantedBooks(access).getPresets();
+        var five = sharpnessBook(access, 5, 1);
+        MarketPreset added = new MarketPreset("minecraft:enchanted_book",
+                MarketPreset.serializeItemStack(five).getAsJsonObject("components"), 999f, 1f);
+        var result = MarketPreset.replaceSameItem(books, added);
+        TestResult r = assertEquals("one book replaced, the others kept", books.size(), result.size());
+        if (!r.passed()) return r;
+        r = assertTrue("sharpness V has the new values", MarketPreset.findFor(result, five) == added);
+        if (!r.passed()) return r;
+        return assertNotNull("sharpness IV kept", MarketPreset.findFor(result, sharpnessBook(access, 4, 1)));
+    }
+
+    /** A default book an admin deleted is not added again at the next load. */
+    private TestResult test_deletedBookStaysDeleted() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var access = getServer().registryAccess();
+        MarketPreset.setRegistryAccess(access);
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_book_test");
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, access);
+            var category = manager.getCategory("EnchantedBook");
+            int size = category.getPresets().size();
+            category.getPresets().remove(0);
+            manager.saveCategory(dir, category);
+
+            MarketPresetManager reloaded = new MarketPresetManager();
+            reloaded.loadOrGenerate(dir, access);
+            return assertEquals("deleted book stays deleted", size - 1, reloaded.getCategory("EnchantedBook").getPresets().size());
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
     }
 
     private static net.minecraft.world.item.ItemStack sharpnessBook(net.minecraft.core.RegistryAccess access, int level, int count) {
@@ -415,6 +514,109 @@ public class MarketPresetTestSuite extends TestSuite {
             }
         }
         return pass(categories.size() + " default categories translated in 4 languages");
+    }
+
+    /** SM-524: translated names survive JSON and the network codec; without any the codec stays empty. */
+    private TestResult test_categoryNamesRoundTrip() {
+        Map<String, String> names = Map.of("en_us", "My Shop", "de_de", "Mein Laden");
+        MarketPresetCategory original = new MarketPresetCategory("MyShop", names,
+                List.of(new MarketPreset("minecraft:stone", 1.0f, 150.0f)));
+        MarketPresetCategory json = GSON.fromJson(GSON.toJson(original), MarketPresetCategory.class);
+        TestResult r = assertEquals("JSON keeps the names", names, json.getDisplayName());
+        if (!r.passed()) return r;
+        r = assertEquals("codec keeps the names", names, overWire(original).getDisplayName());
+        if (!r.passed()) return r;
+        r = assertEquals("codec without names", Map.of(), overWire(new MarketPresetCategory("MyShop", List.of())).getDisplayName());
+        if (!r.passed()) return r;
+        r = assertEquals("own language", "Mein Laden", original.displayName("de_de"));
+        if (!r.passed()) return r;
+        r = assertEquals("other language -> en_us", "My Shop", original.displayName("fr_fr"));
+        if (!r.passed()) return r;
+        return assertEquals("blank skipped", "MyShop",
+                new MarketPresetCategory("MyShop", Map.of("en_us", " "), List.of()).displayName("en_us"));
+    }
+
+    private static MarketPresetCategory overWire(MarketPresetCategory category) {
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        MarketPresetCategory.STREAM_CODEC.encode(buf, category);
+        return MarketPresetCategory.STREAM_CODEC.decode(buf);
+    }
+
+    /**
+     * SM-524: loading fills the shipped names into an old default category file (values and unknown fields
+     * stay), keeps a category's own names, leaves an unknown category's file alone and survives a malformed
+     * displayName.
+     */
+    private TestResult test_categoryNamesOnLoad() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_names_test");
+            Path ore = dir.resolve("Ore.json");
+            Path shop = dir.resolve("MyShop.json");
+            Files.writeString(ore, "{\"category\":\"Ore\",\"note\":\"mine\",\"presets\":"
+                    + "[{\"itemId\":\"minecraft:iron_ingot\",\"defaultPrice\":1234.0,\"naturalAbundance\":30.0}]}");
+            Files.writeString(dir.resolve("Wood.json"),
+                    "{\"category\":\"Wood\",\"displayName\":{\"de_de\":\"Mein Holz\"},\"presets\":[]}");
+            String untouched = "{\"category\":\"MyShop\",\"presets\":[]}";
+            Files.writeString(shop, untouched);
+            Files.writeString(dir.resolve("Broken.json"),
+                    "{\"category\":\"Broken\",\"displayName\":\"oops\",\"presets\":[]}");
+
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, null);
+
+            MarketPresetCategory cat = manager.getCategory("Ore");
+            TestResult r = assertNotNull("old file loaded", cat);
+            if (!r.passed()) return r;
+            r = assertEquals("four languages filled", 4, cat.getDisplayName().size());
+            if (!r.passed()) return r;
+            r = assertEquals("German name", "Erz", cat.displayName("de_de"));
+            if (!r.passed()) return r;
+            r = assertEquals("edited price kept", 1234.0f, cat.findPreset("minecraft:iron_ingot").getDefaultPrice());
+            if (!r.passed()) return r;
+            JsonObject written = JsonParser.parseString(Files.readString(ore)).getAsJsonObject();
+            r = assertTrue("written to the file, unknown field kept", written.has("displayName") && written.has("note"));
+            if (!r.passed()) return r;
+            r = assertEquals("own name wins over the lang key", "Mein Holz", manager.getCategory("Wood").displayName("de_de"));
+            if (!r.passed()) return r;
+            r = assertEquals("own names not completed", 1, manager.getCategory("Wood").getDisplayName().size());
+            if (!r.passed()) return r;
+            r = assertEquals("custom file untouched", untouched, Files.readString(shop));
+            if (!r.passed()) return r;
+            r = assertEquals("custom shows the stored name", "MyShop", manager.getCategory("MyShop").displayName("de_de"));
+            if (!r.passed()) return r;
+            return assertNotNull("malformed displayName still loads", manager.getCategory("Broken"));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /** SM-524: a rename drops the translated names, a replacement without names keeps them. */
+    private TestResult test_categoryNamesRenameAndReplace() {
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_rename_test");
+            Map<String, String> names = Map.of("en_us", "My Shop");
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.addOrReplaceCategory(new MarketPresetCategory("MyShop", names, List.of()), dir);
+            manager.addOrReplaceCategory(new MarketPresetCategory("MyShop", List.of()), dir);
+            TestResult r = assertEquals("replacement keeps the names", names, manager.getCategory("MyShop").getDisplayName());
+            if (!r.passed()) return r;
+            manager.renameCategory("MyShop", "Other", dir);
+            r = assertEquals("rename clears the names", Map.of(), manager.getCategory("Other").getDisplayName());
+            if (!r.passed()) return r;
+            return assertFalse("no names in the renamed file", Files.readString(dir.resolve("Other.json")).contains("displayName"));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            if (dir != null) deleteTree(dir.toFile());
+        }
     }
 
     /**

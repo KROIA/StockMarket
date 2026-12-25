@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Function;
 import java.util.Map;
 
 import static net.kroia.stockmarket.testing.tests.NewsPluginTestSuite.createTempDir;
@@ -1530,24 +1531,39 @@ public class NewsAdminTestSuite extends TestSuite {
                 List.of(new EventDetails.SequenceInfo("impact", 1f, List.of(dip, back))), List.of(), List.of());
 
         String[] de = {"permanent", "temporär", "Absturz", "Boom"};
-        if (!NewsAdminRequest.eventMatches(crash, "")) return fail("empty query must match all");
-        if (!NewsAdminRequest.eventMatches(crash, "  ")) return fail("blank query must match all");
-        if (!NewsAdminRequest.eventMatches(crash, "minecraft:diamond")) return fail("item id");
-        if (NewsAdminRequest.eventMatches(boom, "minecraft:diamond")) return fail("item id must not match other item");
-        if (!NewsAdminRequest.eventMatches(crash, "DIAMOND")) return fail("item name case-insensitive");
-        if (!NewsAdminRequest.eventMatches(crash, "rush")) return fail("headline");
-        if (!NewsAdminRequest.eventMatches(crash, "huge vein")) return fail("text, two words");
-        if (!NewsAdminRequest.eventMatches(crash, "permanent")) return fail("permanent");
-        if (NewsAdminRequest.eventMatches(boom, "permanent")) return fail("temporary event is not permanent");
-        if (!NewsAdminRequest.eventMatches(boom, "temporary")) return fail("temporary");
-        if (!NewsAdminRequest.eventMatches(crash, "crash")) return fail("crash");
-        if (NewsAdminRequest.eventMatches(boom, "crash")) return fail("boom is not a crash");
-        if (!NewsAdminRequest.eventMatches(crash, "absturz", de)) return fail("localized crash word");
-        if (!NewsAdminRequest.eventMatches(crash, "diamond crash")) return fail("AND of two matching words");
-        if (NewsAdminRequest.eventMatches(boom, "diamond crash")) return fail("AND: one word failing rejects");
-        if (NewsAdminRequest.eventMatches(crash, "diamond boom")) return fail("AND: boom word rejects crash event");
-        if (!NewsAdminRequest.eventMatches(tempCrash, "crash temporary")) return fail("temporary crash with last step 0");
-        if (NewsAdminRequest.eventMatches(tempCrash, "boom")) return fail("temporary crash is not a boom");
+        if (!NewsAdminRequest.eventMatches(crash, "", null)) return fail("empty query must match all");
+        if (!NewsAdminRequest.eventMatches(crash, "  ", null)) return fail("blank query must match all");
+        if (!NewsAdminRequest.eventMatches(crash, "minecraft:diamond", null)) return fail("item id");
+        if (NewsAdminRequest.eventMatches(boom, "minecraft:diamond", null)) return fail("item id must not match other item");
+        if (!NewsAdminRequest.eventMatches(crash, "DIAMOND", null)) return fail("item name case-insensitive");
+        if (!NewsAdminRequest.eventMatches(crash, "rush", null)) return fail("headline");
+        if (!NewsAdminRequest.eventMatches(crash, "huge vein", null)) return fail("text, two words");
+        if (!NewsAdminRequest.eventMatches(crash, "permanent", null)) return fail("permanent");
+        if (NewsAdminRequest.eventMatches(boom, "permanent", null)) return fail("temporary event is not permanent");
+        if (!NewsAdminRequest.eventMatches(boom, "temporary", null)) return fail("temporary");
+        if (!NewsAdminRequest.eventMatches(crash, "crash", null)) return fail("crash");
+        if (NewsAdminRequest.eventMatches(boom, "crash", null)) return fail("boom is not a crash");
+        if (!NewsAdminRequest.eventMatches(crash, "absturz", null, de)) return fail("localized crash word");
+        if (!NewsAdminRequest.eventMatches(crash, "diamond crash", null)) return fail("AND of two matching words");
+        if (NewsAdminRequest.eventMatches(boom, "diamond crash", null)) return fail("AND: one word failing rejects");
+        if (NewsAdminRequest.eventMatches(crash, "diamond boom", null)) return fail("AND: boom word rejects crash event");
+        if (!NewsAdminRequest.eventMatches(tempCrash, "crash temporary", null)) return fail("temporary crash with last step 0");
+        if (NewsAdminRequest.eventMatches(tempCrash, "boom", null)) return fail("temporary crash is not a boom");
+        // SM-530: displayed item names and enchantments, supplied by the client.
+        EventDetails book = new EventDetails("book_boom", true, false, false, 0, 1f, new LinkedHashMap<>(), new LinkedHashMap<>(),
+                0, 0, 0.3, 10, 10, "ramp", 5, List.of(), "", null,
+                List.of(new EventDetails.SequenceInfo("impact", 1f, List.of(new EventDetails.StepInfo("s", 1000, 1000, 0.3, "linear", false,
+                        List.of(new EventDetails.MarketImpact((short) 11, "minecraft:enchanted_book", 1.0f)))))), List.of(), List.of());
+        Function<EventDetails.MarketImpact, String> names = m -> switch (m.marketId()) {
+            case 7 -> "Diamant";
+            case 11 -> "Verzaubertes Buch\nSchärfe / Sharpness V";
+            default -> null;
+        };
+        if (!NewsAdminRequest.eventMatches(crash, "diamant", names)) return fail("displayed item name");
+        if (NewsAdminRequest.eventMatches(boom, "diamant", names)) return fail("displayed name must not match other item");
+        if (!NewsAdminRequest.eventMatches(book, "sharpness", names)) return fail("enchantment of a step market");
+        if (NewsAdminRequest.eventMatches(crash, "sharpness", names)) return fail("enchantment must not match other event");
+        if (NewsAdminRequest.eventMatches(book, "sharpness", null)) return fail("null function adds no text");
         return pass("filter matched item id/name, headline, text, properties, AND words, empty query");
     }
 }

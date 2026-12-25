@@ -1,0 +1,54 @@
+{
+  "id": "vinery_bottle_shortage",
+  "picture": "vinery_bottle_shortage.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Wine is ready, bottles are not",
+    "zh_cn": "酒已酿好，瓶子没了",
+    "de_de": "Der Wein ist fertig, die Flaschen fehlen"
+  },
+  "text": {
+    "en_us": "The glassworks are weeks behind, and full barrels are waiting in every cellar. Empty wine bottles are changing hands like jewellery, and landlords are asking their guests to drink faster and hand back the glass.",
+    "zh_cn": "玻璃工坊的订单拖延了好几周，家家酒窖里都是等着装瓶的满桶。空葡萄酒瓶像珠宝一样被转手倒卖，酒馆老板催客人喝快点，好把瓶子还回来。",
+    "de_de": "Die Glashütten sind Wochen im Verzug, und in jedem Keller warten volle Fässer. Leere Weinflaschen werden gehandelt wie Schmuck, und die Wirte bitten ihre Gäste, schneller auszutrinken und das Glas zurückzugeben."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "vinery:wine_bottle",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:glass_bottle",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:red_wine",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "vinery:cherry_wine",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "vinery:mead",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "vinery:apple_cider",
+      "weightFactor": 0.3
+    }
+  ]
+}

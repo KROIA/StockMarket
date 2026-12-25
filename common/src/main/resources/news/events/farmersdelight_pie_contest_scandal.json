@@ -1,0 +1,43 @@
+{
+  "id": "farmersdelight_pie_contest_scandal",
+  "picture": "farmersdelight_pie_contest_scandal.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Pie contest rigged: winning crust was bought",
+    "zh_cn": "苹果派大赛作弊：酥皮竟是买来的",
+    "de_de": "Schummel beim Backwettbewerb um Apfelkuchen"
+  },
+  "text": {
+    "en_us": "The winner of the great pie contest bought the crust at the shop next door, and the judges had been paid in slices. Sponsors are pulling out, and nobody wants to be seen with an apple pie.",
+    "zh_cn": "苹果派大赛冠军的酥皮是在隔壁店里买的，评委则收了派切片作酬劳。赞助商纷纷退出，如今谁也不愿被人看见手里拿着苹果派。",
+    "de_de": "Die Kruste des Siegerkuchens stammte aus dem Laden nebenan, und die Jury war mit Kuchenstücken bestochen worden. Die Sponsoren springen ab, und mit einem Apfelkuchen will sich niemand mehr sehen lassen."
+  },
+  "category": "crime",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:apple_pie",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:pie_crust",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "minecraft:apple",
+      "weightFactor": 0.2
+    }
+  ]
+}
