@@ -43,7 +43,7 @@ public class DefaultPresets {
     // ── shorthand helpers ──────────────────────────────────────────────
 
     /** Shorthand for a simple MarketPreset (no components). */
-    private static MarketPreset p(String id, float price, float abundance) {
+    static MarketPreset p(String id, float price, float abundance) {
         return new MarketPreset(id, price, abundance * ABUNDANCE_SCALE);
     }
 
@@ -106,12 +106,14 @@ public class DefaultPresets {
      * {@link MarketPresetManager#addModCategories} adds each one once, when its mod is loaded.
      */
     public static List<ModCategory> modCategories() {
-        return List.of(
+        List<ModCategory> list = new ArrayList<>(List.of(
                 new ModCategory("create", createMaterials()),
                 new ModCategory("create", createMachines()),
                 new ModCategory("create", createLogistics()),
                 new ModCategory("create", createGoods())
-        );
+        ));
+        list.addAll(ModContentPresets.categories());
+        return list;
     }
 
     // SM-523: Create. Crafted items: the combined default prices of their recipe ingredients.
@@ -728,7 +730,7 @@ public class DefaultPresets {
             p("minecraft:experience_bottle", 10, 10),
             p("minecraft:heart_of_the_sea", 500, 0.5f),
             p("minecraft:nautilus_shell", 30, 5),
-            p("minecraft:scute", 15, 10),
+            p("minecraft:turtle_scute", 15, 10),
             p("minecraft:armadillo_scute", 12, 12),
             p("minecraft:breeze_rod", 30, 5),
             p("minecraft:trial_key", 40, 5),

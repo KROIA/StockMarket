@@ -1,0 +1,51 @@
+{
+  "id": "vinery_cider_fashion",
+  "picture": "vinery_cider_fashion.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Cider is the drink of the season",
+    "zh_cn": "西打酒成为本季时尚",
+    "de_de": "Apfelwein ist das Getränk der Saison"
+  },
+  "text": {
+    "en_us": "Anyone who is anyone now orders cider, and inns are pouring it by the jug. Orchards are picked bare, apple presses run through the night, and red wine is suddenly something for grandparents.",
+    "zh_cn": "如今有头有脸的人都点西打酒，酒馆一壶接一壶地倒。果园被摘得精光，苹果压榨机彻夜运转，红葡萄酒一下子成了爷爷奶奶才喝的东西。",
+    "de_de": "Wer etwas auf sich hält, bestellt jetzt Apfelwein, und die Wirtshäuser schenken ihn krugweise aus. Die Obstgärten sind leer gepflückt, die Apfelpressen laufen die Nacht durch, und Rotwein gilt plötzlich als Getränk für Großeltern."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "vinery:apple_cider",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:apple_juice",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:apple_press",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:apple",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "vinery:red_wine",
+      "weightFactor": -0.3
+    }
+  ]
+}

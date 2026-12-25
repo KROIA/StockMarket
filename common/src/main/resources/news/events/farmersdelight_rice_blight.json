@@ -1,0 +1,58 @@
+{
+  "id": "farmersdelight_rice_blight",
+  "picture": "farmersdelight_rice_blight.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Blight creeps through the rice paddies",
+    "zh_cn": "稻瘟病蔓延稻田",
+    "de_de": "Reisfäule breitet sich in den Feldern aus"
+  },
+  "text": {
+    "en_us": "Whole paddies have turned brown overnight, and farmers are saving what they can by lantern light. Rice is being sold by the handful, and cooks are quietly switching to pasta.",
+    "zh_cn": "成片稻田一夜之间枯黄，农民提着灯笼连夜抢收。稻米如今论把卖，厨师们也悄悄改做意面。",
+    "de_de": "Ganze Reisfelder sind über Nacht braun geworden, und die Bauern retten bei Laternenschein, was zu retten ist. Reis wird nur noch handvollweise verkauft, und die Köche steigen stillschweigend auf Nudeln um."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:rice",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:rice_bag",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:cooked_rice",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "farmersdelight:fried_rice",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "farmersdelight:kelp_roll",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "farmersdelight:rice_roll_medley_block",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "farmersdelight:raw_pasta",
+      "weightFactor": 0.2
+    }
+  ]
+}

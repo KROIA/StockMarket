@@ -1,0 +1,51 @@
+{
+  "id": "immersiveengineering_windmill_subsidy",
+  "picture": "immersiveengineering_windmill_subsidy.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Council pays for every new windmill",
+    "zh_cn": "议会补贴每一座新风车",
+    "de_de": "Rat bezuschusst jede neue Windmühle"
+  },
+  "text": {
+    "en_us": "Anyone who puts up a windmill gets part of the cost back from the treasury. Even farmers in windless valleys are applying, and nobody asks about water wheels any more.",
+    "zh_cn": "凡是新建风车的人，都能从国库领回一部分费用。连无风山谷里的农民也来申请，水车则再也无人问津。",
+    "de_de": "Wer eine Windmühle aufstellt, bekommt einen Teil der Kosten aus der Staatskasse zurück. Selbst Bauern in windstillen Tälern stellen Anträge, und nach Wasserrädern fragt niemand mehr."
+  },
+  "category": "politics",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:windmill",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:dynamo",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "immersiveengineering:hemp_fabric",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "immersiveengineering:treated_wood_horizontal",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "immersiveengineering:watermill",
+      "weightFactor": -0.4
+    }
+  ]
+}

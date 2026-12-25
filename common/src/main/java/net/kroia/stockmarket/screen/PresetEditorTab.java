@@ -279,7 +279,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                 continue;
             visibleCategories.add(category);
             // SM-373: show the translated name; selection, rename, save and delete keep the stored name
-            Button btn = new Button(MarketPresetCategory.displayName(category.getCategory()),
+            Button btn = new Button(category.displayName(Minecraft.getInstance().options.languageCode),
                     () -> onCategorySelected(category.getCategory()));
             btn.setHeight(defaultElementHeight);
             categoryButtons.add(btn);
@@ -378,6 +378,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     }
                     editedPresets.clear();
                     categoryModified = false;
+                    presetsChanged();
                     buildCategoryButtons();
                     rebuildItemGrid();
                 } else {
@@ -403,6 +404,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                         MarketPresetCategory cat = findCategory(oldName);
                         if (cat != null) cat.setCategory(name);
                         selectedCategory = name;
+                        presetsChanged();
                         buildCategoryButtons();
                     } else {
                         warn("Failed to rename category");

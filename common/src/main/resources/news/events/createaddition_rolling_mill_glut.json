@@ -1,0 +1,55 @@
+{
+  "id": "createaddition_rolling_mill_glut",
+  "picture": "createaddition_rolling_mill_glut.png",
+  "requiredMods": [
+    "createaddition"
+  ],
+  "headline": {
+    "en_us": "Rolling mills ran all night - wire everywhere",
+    "zh_cn": "轧机彻夜不停——到处都是线材",
+    "de_de": "Walzwerke liefen durch - überall liegt Kabel"
+  },
+  "text": {
+    "en_us": "Nobody told the night shift to stop, so the rolling mills kept going until the ingots ran out. Rods now serve as fence posts, wire as washing lines, and dealers accept almost any offer.",
+    "zh_cn": "没人通知夜班停工，轧机便一直转到锭料用尽。如今金属棒被拿来当篱笆桩，线材被拿来晾衣服，商人几乎来价就卖。",
+    "de_de": "Niemand hat der Nachtschicht gesagt, dass Schluss ist, also liefen die Walzwerke, bis die Barren ausgingen. Ruten dienen nun als Zaunpfähle, Kabel als Wäscheleinen, und die Händler nehmen fast jedes Angebot an."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "createaddition:copper_wire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:iron_wire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:copper_rod",
+      "weightFactor": 0.9
+    },
+    {
+      "item": "createaddition:iron_rod",
+      "weightFactor": 0.9
+    },
+    {
+      "item": "createaddition:copper_spool",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "createaddition:rolling_mill",
+      "weightFactor": 0.5
+    }
+  ]
+}

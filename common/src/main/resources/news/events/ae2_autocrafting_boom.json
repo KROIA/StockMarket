@@ -1,0 +1,51 @@
+{
+  "id": "ae2_autocrafting_boom",
+  "picture": "ae2_autocrafting_boom.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Autocrafting boom: nobody crafts by hand",
+    "zh_cn": "自动合成热潮：没人再动手了",
+    "de_de": "Autocrafting-Boom: Handarbeit ist passé"
+  },
+  "text": {
+    "en_us": "Order it in the evening, collect it in the morning: workshops all over the country are switching to autocrafting. Molecular assemblers and pattern providers are sold out for days, while crafting tables end up as flower stands.",
+    "zh_cn": "晚上下单，早上取货：各地工坊纷纷改用自动合成。分子装配室和ME样板供应器一连几天售罄，工作台则沦为花架。",
+    "de_de": "Abends bestellt, morgens fertig: Im ganzen Land stellen Werkstätten auf automatische Fertigung um. Molekularassembler und Schablonen-Provider sind auf Tage ausverkauft, Werkbänke enden als Blumenständer."
+  },
+  "category": "technology",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:molecular_assembler",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:pattern_provider",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:crafting_unit",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:crafting_terminal",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:crafting_table",
+      "weightFactor": -0.3
+    }
+  ]
+}

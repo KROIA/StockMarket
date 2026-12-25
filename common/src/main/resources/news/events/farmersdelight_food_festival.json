@@ -1,0 +1,55 @@
+{
+  "id": "farmersdelight_food_festival",
+  "picture": "farmersdelight_food_festival.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Food festival empties every pot in town",
+    "zh_cn": "美食节吃空全城的锅",
+    "de_de": "Schlemmerfest leert alle Töpfe der Stadt"
+  },
+  "text": {
+    "en_us": "Three days of free tastings have turned into three days of queues. Stews and soups are gone before they have cooled down, and the organisers are borrowing cooking pots from the neighbours.",
+    "zh_cn": "三天的免费试吃变成了三天的长队。炖菜和汤还没放凉就被抢光，主办方只好向邻居借厨锅。",
+    "de_de": "Aus drei Tagen Gratisproben sind drei Tage Schlangestehen geworden. Eintöpfe und Suppen sind weg, bevor sie abgekühlt sind, und die Veranstalter leihen sich schon Kochtöpfe in der Nachbarschaft."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:beef_stew",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:vegetable_soup",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:fish_stew",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:apple_pie",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "farmersdelight:hot_cocoa",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "farmersdelight:cooking_pot",
+      "weightFactor": 0.3
+    }
+  ]
+}

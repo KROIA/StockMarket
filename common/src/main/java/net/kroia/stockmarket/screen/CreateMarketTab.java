@@ -234,7 +234,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
             if (!categoryMatchesSearch(category)) continue;
             visibleCategories.add(category);
             // SM-373: show the translated name; selection keeps the stored name
-            Button btn = new Button(MarketPresetCategory.displayName(category.getCategory()),
+            Button btn = new Button(category.displayName(Minecraft.getInstance().options.languageCode),
                     () -> onCategorySelected(category.getCategory()));
             btn.setHeight(defaultElementHeight);
             categoryButtons.add(btn);
@@ -444,7 +444,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         refreshExistingMarkets();
         StockMarketGuiScreen.setScreen(new ItemPickerDialog(screen,
                 picked -> existingMarketStacks.stream().anyMatch(e -> ItemStack.isSameItemSameComponents(e, picked)), // SM-506: picker hands over the stack
-                stack -> StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, IndexClient.nameOf(stack), ok ->
+                stack -> StockMarketGuiScreen.setScreen(new ManualMarketDialog(screen, stack, ok ->
                         getMarketManager().requestMarkets().whenComplete((v, e) -> Minecraft.getInstance().execute(() -> {
                             loadCategoriesFromServer();
                             refreshExistingMarkets();

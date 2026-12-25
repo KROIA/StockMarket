@@ -1,0 +1,80 @@
+{
+  "id": "vinery_rare_wine_auction",
+  "picture": "vinery_rare_wine_auction.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Bidding war at the rare wine auction",
+    "zh_cn": "珍稀葡萄酒拍卖会爆发竞价战",
+    "de_de": "Bieterschlacht bei der Auktion seltener Weine"
+  },
+  "text": {
+    "en_us": "A forgotten cellar is going under the hammer, and collectors have travelled in from every province. Cristel and Chorus Wine are fetching prices that make the auctioneer blush. Most buyers admit they will never dare to open the bottles.",
+    "zh_cn": "一座被遗忘的酒窖正在拍卖，收藏家从各地赶来。Cristel 葡萄酒和紫颂果酒的成交价让拍卖师都脸红。大多数买家承认，他们永远舍不得开瓶。",
+    "de_de": "Ein vergessener Weinkeller kommt unter den Hammer, und aus allen Provinzen sind Sammler angereist. Cristel-Wein und Chorus-Wein erzielen Preise, bei denen selbst der Auktionator rot wird. Die meisten Käufer geben zu, dass sie die Flaschen nie zu öffnen wagen."
+  },
+  "category": "markets",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "sequences": [
+    {
+      "name": "auction",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "preview",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.12,
+          "curve": "linear",
+          "noise": 0.03
+        },
+        {
+          "name": "bidding_war",
+          "durationSeconds": {
+            "min": 600,
+            "max": 1200
+          },
+          "targetFactor": 0.45,
+          "curve": "linear",
+          "noise": 0.06
+        },
+        {
+          "name": "hangover",
+          "durationSeconds": {
+            "min": 1800,
+            "max": 3000
+          },
+          "targetFactor": 0.0,
+          "curve": "exponential",
+          "noise": 0.03
+        }
+      ]
+    }
+  ],
+  "markets": [
+    {
+      "item": "vinery:cristel_wine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:chorus_wine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:solaris_wine",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "vinery:noir_wine",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:wine_box",
+      "weightFactor": 0.4
+    }
+  ]
+}

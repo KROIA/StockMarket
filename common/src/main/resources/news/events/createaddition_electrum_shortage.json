@@ -1,0 +1,50 @@
+{
+  "id": "createaddition_electrum_shortage",
+  "picture": "createaddition_electrum_shortage.png",
+  "requiredMods": [
+    "createaddition"
+  ],
+  "headline": {
+    "en_us": "Electrum runs out - smelters wait for silver",
+    "zh_cn": "琥珀金断货——冶炼厂苦等白银",
+    "de_de": "Electrum wird knapp - das Silber fehlt"
+  },
+  "text": {
+    "en_us": "The silver delivery for the electrum smelters is stuck behind a washed-out bridge. Whoever still has ingots or wire in the cellar is suddenly very popular with the accumulator makers.",
+    "zh_cn": "供给琥珀金冶炼厂的白银被一座冲垮的桥拦在了半路。谁家地窖里还存着琥珀金锭或琥珀金线，谁就忽然成了蓄电池厂商的座上宾。",
+    "de_de": "Die Silberlieferung für die Electrumschmelzen steckt hinter einer weggespülten Brücke fest. Wer noch Barren oder Kabel im Keller hat, ist bei den Herstellern von Akkumulatoren plötzlich sehr beliebt."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "createaddition:electrum_ingot",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:electrum_wire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:electrum_spool",
+      "weightFactor": 0.9
+    },
+    {
+      "item": "createaddition:modular_accumulator",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:gold_ingot",
+      "weightFactor": 0.1
+    }
+  ]
+}

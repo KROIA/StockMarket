@@ -126,20 +126,25 @@ public class LangTextInGameTestSuite extends TestSuite {
         for (String lang : LANGUAGES) {
             Map<String, String> texts = langTexts(lang);
             List<String> wrong = withLanguage(lang, () -> categories.stream()
-                    .filter(c -> !MarketPresetCategory.displayName(c).equals(
+                    .filter(c -> !shownName(c).equals(
                             texts.get("gui.stockmarket.preset_category." + c.toLowerCase(Locale.ROOT))))
                     .toList());
             TestResult r = assertTrue(lang + " category buttons not showing their translation: " + wrong, wrong.isEmpty());
             if (!r.passed()) return r;
         }
         TestResult r = assertEquals("German button of category Ore", "Erz",
-                withLanguage("de_de", () -> MarketPresetCategory.displayName("Ore")));
+                withLanguage("de_de", () -> shownName("Ore")));
         if (!r.passed()) return r;
         List<String> untranslated = withLanguage("zh_cn", () -> categories.stream()
-                .filter(c -> MarketPresetCategory.displayName(c).equals(c)).toList());
+                .filter(c -> shownName(c).equals(c)).toList());
         r = assertTrue("zh_cn buttons still showing the English id: " + untranslated, untranslated.isEmpty());
         if (!r.passed()) return r;
         return pass(categories.size() + " category buttons translated in " + LANGUAGES.size() + " languages");
+    }
+
+    /** Button text of a category without translated names of its own: the lang file's, else the stored name. */
+    private static String shownName(String category) {
+        return new MarketPresetCategory(category, List.of()).displayName(null);
     }
 
     /** SM-374: the order rejected on a frozen account reads "gesperrt" (de_de) / "gsperrt" (de_ch), as in BankSystem. */
