@@ -1671,11 +1671,24 @@ public final class InvestmentManager implements IInvestmentFillListener
 
     /**
      * SM-436: virtual bank result of a market (design section 2.4) = realized player profit and loss + liquidation
-     * shortfalls. Positive = the virtual bank paid out more than it took in.
+     * shortfalls. Positive = the virtual bank paid out more than it took in. This is the stored and sent value;
+     * screens show {@link #bankGain}.
      */
     public long getVirtualBankResult(ItemID market)
     {
         return getRealizedProfit(market) + getShortfall(market);
+    }
+
+    /**
+     * SM-528: the virtual bank result as the screens show it: positive = the bank gained, i.e.
+     * {@code -realized player profit - shortfall}. Applied on display only, stored series keep their sign.
+     *
+     * @param virtualBankResult a value of {@link #getVirtualBankResult} (live, sent or from the series)
+     * @return the bank's gain in raw money
+     */
+    public static long bankGain(long virtualBankResult)
+    {
+        return -virtualBankResult;
     }
 
     /**
@@ -2261,14 +2274,14 @@ public final class InvestmentManager implements IInvestmentFillListener
         markDirty();
     }
 
-    /** SM-443: number of accounts holding an open position in the market. */
+    /** SM-443: number of accounts holding an open position in the market, directly or as a leg of an index position. */
     public int getAccountsWithPosition(ItemID market)
     {
         int n = 0;
         for (InvestmentAccount a : accounts.values())
         {
             InvestmentAccount.ItemState s = a.items.get(market);
-            if (s != null && s.size != 0) n++;
+            if (s != null && s.size != 0 || indices.holdsLeg(a, market)) n++;
         }
         return n;
     }

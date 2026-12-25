@@ -9,6 +9,7 @@ import net.kroia.modutilities.gui.elements.SortableListHeader.Column;
 import net.kroia.modutilities.gui.elements.TabElement;
 import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.InvestmentAdminAction;
 import net.kroia.stockmarket.investment.InvestmentAdminAction.Kind;
 import net.kroia.stockmarket.investment.InvestmentHistory;
@@ -589,12 +590,12 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                 if (m.openLong() == 0 && m.openShort() == 0 && m.realizedProfit() == 0 && m.shortfall() == 0) continue;
                 ItemID id = m.override().itemID();
                 rows.add(new BankRow(id, id.getStack().getHoverName().getString(), m.openLong(), m.openShort(), m.realizedProfit(),
-                        m.shortfall(), m.virtualBankResult()));
+                        m.shortfall(), InvestmentManager.bankGain(m.virtualBankResult())));
                 lng += m.openLong();
                 sht += m.openShort();
                 realized += m.realizedProfit();
                 shortfall += m.shortfall();
-                result += m.virtualBankResult();
+                result += InvestmentManager.bankGain(m.virtualBankResult());
             }
         BankRow total = new BankRow(null, InvestmentUi.tr("admin.all_markets"), lng, sht, realized, shortfall, result);
         rows.add(total);
@@ -730,8 +731,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                     InvestmentTable.num((net > 0 ? "+" : "") + InvestmentUi.amount(net), 0, false),
                     InvestmentTable.num(InvestmentUi.signedMoney(r.realized()), r.realized(), true),
                     InvestmentTable.num(InvestmentUi.money(r.shortfall()), 0, false),
-                    // a positive result = the virtual bank paid out more than it took in: shown red
-                    InvestmentTable.num(InvestmentUi.signedMoney(r.result()), -r.result(), true));
+                    InvestmentTable.num(InvestmentUi.signedMoney(r.result()), r.result(), true)); // positive = bank gained
         });
     }
 

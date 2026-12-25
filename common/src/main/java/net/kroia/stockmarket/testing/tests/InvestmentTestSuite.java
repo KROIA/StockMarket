@@ -1434,6 +1434,9 @@ public class InvestmentTestSuite extends TestSuite
             long realized = manager.getRealizedProfit(item) - realizedBefore, shortfall = manager.getShortfall(item) - shortfallBefore;
             if (realized >= 0 || shortfall <= 0) return fail("expected a loss with shortfall: realized " + realized + " shortfall " + shortfall);
             if (manager.getVirtualBankResult(item) - resultBefore != realized + shortfall) return fail("result is not realized + shortfall");
+            // SM-528: shown positive = the bank gained what the players really paid (loss minus the unpaid part)
+            long gain = InvestmentManager.bankGain(manager.getVirtualBankResult(item)) - InvestmentManager.bankGain(resultBefore);
+            if (gain != -realized - shortfall || gain <= 0) return fail("bank gain " + gain + ", realized " + realized + " shortfall " + shortfall);
             if (alerts.stream().noneMatch(t -> t.contains("exceeded the pool"))) return fail("no shortfall alert: " + alerts);
             // Profit alert: threshold 1.00, a profitable close
             backend.SERVER_SETTINGS.MARKET.PROFIT_ALERT_THRESHOLD.set(1f);
