@@ -1,0 +1,47 @@
+{
+  "id": "immersiveengineering_coke_oven_boom",
+  "picture": "immersiveengineering_coke_oven_boom.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Coke ovens everywhere - prices tumble",
+    "zh_cn": "焦炉遍地开花，焦煤价格大跌",
+    "de_de": "Koksöfen an jeder Ecke - die Preise purzeln"
+  },
+  "text": {
+    "en_us": "Every village with a pile of bricks has built its own coke oven. Coke is flooding the market, there is creosote for treated wood by the barrel, and coal is the only thing getting scarce.",
+    "zh_cn": "只要有一堆砖，村村都建起了自己的焦炉。焦煤涌入市场，用来做防腐木板的杂酚油多得论桶装，唯独煤炭越来越紧俏。",
+    "de_de": "Jedes Dorf mit einem Haufen Ziegel hat sich einen eigenen Koksofen gebaut. Koks überschwemmt den Markt, Kreosot für behandelte Holzbretter gibt es fassweise, und knapp wird nur noch die Kohle."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:coal_coke",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:treated_wood_horizontal",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "immersiveengineering:ingot_steel",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:coal",
+      "weightFactor": -0.2
+    }
+  ]
+}

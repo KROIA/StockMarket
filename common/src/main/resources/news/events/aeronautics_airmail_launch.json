@@ -1,0 +1,60 @@
+{
+  "id": "aeronautics_airmail_launch",
+  "picture": "aeronautics_airmail_launch.png",
+  "requiredMods": [
+    "aeronautics",
+    "simulated"
+  ],
+  "headline": {
+    "en_us": "Airmail takes off - letters go by airship",
+    "zh_cn": "航空邮政起飞——信件改乘飞艇",
+    "de_de": "Luftpost hebt ab - Briefe gehen in die Luft"
+  },
+  "text": {
+    "en_us": "The first airmail ship crossed the mountains in an afternoon and only landed in the wrong village once. Shipyards are buying up propellers, bearings and navigation tables, while the railway watches its mail sacks float away.",
+    "zh_cn": "首艘邮政飞艇一个下午便翻过群山，只降错过一次村庄。船坞正在抢购螺旋桨、螺旋桨轴承和导航台，铁路的邮件生意则日渐冷清。",
+    "de_de": "Das erste Postluftschiff überquerte die Berge an einem Nachmittag und landete nur einmal im falschen Dorf. Die Werften kaufen Propeller, Lager und Navigationstische auf, und der Bahn schwimmen die Postsäcke davon."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "aeronautics:andesite_propeller",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "aeronautics:propeller_bearing",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "simulated:navigation_table",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "aeronautics:smart_propeller",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "aeronautics:aviators_goggles",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "aeronautics:white_envelope",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "create:track",
+      "weightFactor": -0.2
+    }
+  ]
+}

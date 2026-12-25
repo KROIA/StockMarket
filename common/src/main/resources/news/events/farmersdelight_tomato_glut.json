@@ -1,0 +1,47 @@
+{
+  "id": "farmersdelight_tomato_glut",
+  "picture": "farmersdelight_tomato_glut.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Tomato glut: growers can't give them away",
+    "zh_cn": "番茄大丰收，白送都没人要",
+    "de_de": "Tomatenschwemme: Selbst geschenkt zu viel"
+  },
+  "text": {
+    "en_us": "A warm summer has filled every barn with tomatoes, and the crates are stacked up to the rafters. Sauce makers are working double shifts, and the village theatre reports unusually well-armed audiences.",
+    "zh_cn": "暖夏让每座谷仓都堆满番茄，箱子一直摞到房梁。酱料作坊加班加点，乡村剧院则说，最近观众的“弹药”格外充足。",
+    "de_de": "Ein warmer Sommer hat alle Scheunen mit Tomaten gefüllt, die Kisten stapeln sich bis unters Dach. Die Soßenküchen arbeiten in Doppelschichten, und das Dorftheater meldet ein ungewöhnlich gut bewaffnetes Publikum."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:tomato",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:tomato_crate",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:tomato_sauce",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "farmersdelight:pasta_with_meatballs",
+      "weightFactor": 0.2
+    }
+  ]
+}

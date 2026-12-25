@@ -1,0 +1,51 @@
+{
+  "id": "ae2_press_collectors",
+  "picture": "ae2_press_collectors.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Collectors chase complete press sets",
+    "zh_cn": "收藏家追逐全套压印模板",
+    "de_de": "Sammler jagen komplette Gravurdruck-Sätze"
+  },
+  "text": {
+    "en_us": "A complete set of four inscriber presses has fetched a record sum at auction. Since then, attics have been searched and meteorites dug up, and the pieces are changing hands at collectors' prices.",
+    "zh_cn": "一套四枚齐全的压印模板在拍卖会上创下成交纪录。此后人们翻遍阁楼、挖掘陨石，单枚模板也以收藏价易手。",
+    "de_de": "Ein vollständiger Satz aus vier Gravurdrucken hat bei einer Auktion eine Rekordsumme erzielt. Seither werden Dachböden durchwühlt und Meteoriten aufgegraben, und die Stücke wechseln zu Liebhaberpreisen den Besitzer."
+  },
+  "category": "cultural",
+  "weight": 3,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.45,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:logic_processor_press",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:calculation_processor_press",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:engineering_processor_press",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:silicon_press",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:sky_stone_block",
+      "weightFactor": 0.2
+    }
+  ]
+}

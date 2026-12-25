@@ -1,0 +1,43 @@
+{
+  "id": "cobblemon_vivichoke_miracle_rumor",
+  "picture": "cobblemon_vivichoke_miracle_rumor.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Vivichoke said to cure hiccups and heartbreak",
+    "zh_cn": "传言活力蕾能治打嗝和失恋",
+    "de_de": "Vitalknospe gegen Schluckauf und Liebeskummer"
+  },
+  "text": {
+    "en_us": "A travelling herbalist swears by three bites a day, and since then the market stalls have been stripped bare. Doctors see no proof, but have quietly bought a crate themselves.",
+    "zh_cn": "一位游方草药师信誓旦旦地说每天吃三口就见效，从此摊位上的活力蕾被抢购一空。医生们表示毫无依据，却也悄悄给自己买了一箱。",
+    "de_de": "Ein fahrender Kräuterhändler schwört auf drei Bissen am Tag, seither sind die Marktstände leer gefegt. Ärzte sehen keinen Beleg, haben sich aber still und leise selbst eine Kiste gesichert."
+  },
+  "category": "rumors",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 600,
+    "durationSeconds": 1800,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.06
+  },
+  "markets": [
+    {
+      "item": "cobblemon:vivichoke",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:medicinal_leek",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "cobblemon:max_potion",
+      "weightFactor": 0.2
+    }
+  ]
+}

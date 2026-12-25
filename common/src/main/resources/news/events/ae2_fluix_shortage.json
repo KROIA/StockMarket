@@ -1,0 +1,50 @@
+{
+  "id": "ae2_fluix_shortage",
+  "picture": "ae2_fluix_shortage.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Fluix runs out, cables are rationed",
+    "zh_cn": "福鲁伊克斯告急，线缆限量供应",
+    "de_de": "Fluix geht aus, Kabel werden rationiert"
+  },
+  "text": {
+    "en_us": "A curious goat has knocked over the charging station of the largest fluix workshop. Until it runs again, crystals and cables are sold by the piece, and builders are bidding for every single one.",
+    "zh_cn": "一只好奇的山羊撞翻了最大福鲁伊克斯工坊的充能设备。恢复生产之前，水晶和线缆只能论件出售，建造商连一根都要竞价。",
+    "de_de": "Eine neugierige Ziege hat die Ladestation der größten Fluixwerkstatt umgeworfen. Bis sie wieder läuft, gibt es Kristalle und Kabel nur stückweise, und die Netzwerkbauer überbieten sich um jedes einzelne."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "ae2:fluix_crystal",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:fluix_pearl",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "ae2:fluix_glass_cable",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "ae2:fluix_smart_cable",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "ae2:charger",
+      "weightFactor": 0.4
+    }
+  ]
+}
