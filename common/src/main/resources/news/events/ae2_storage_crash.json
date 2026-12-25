@@ -1,0 +1,66 @@
+{
+  "id": "ae2_storage_crash",
+  "picture": "ae2_storage_crash.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Storage cells forget what is inside them",
+    "zh_cn": "存储元件集体“失忆”",
+    "de_de": "Speicherzellen vergessen ihren Inhalt"
+  },
+  "text": {
+    "en_us": "A faulty batch of ME storage cells reports empty shelves where whole harvests were stored. Buyers are steering clear of cells and drives until the cause is found, and the good old chest is back in favour.",
+    "zh_cn": "一批有缺陷的ME存储元件把存着整季收成的仓库显示为空。查明原因之前，买家对存储元件和ME驱动器避之不及，老式箱子重新吃香。",
+    "de_de": "Eine fehlerhafte Serie von ME-Speicherzellen meldet gähnende Leere, wo ganze Ernten lagern. Bis die Ursache gefunden ist, machen Käufer einen Bogen um Zellen und Laufwerke, und die gute alte Truhe ist wieder gefragt."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": -0.3,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "ae2:item_storage_cell_1k",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:item_storage_cell_4k",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:item_storage_cell_16k",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:item_storage_cell_64k",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:cell_component_1k",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:cell_component_4k",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:cell_component_16k",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:drive",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:chest",
+      "weightFactor": -0.3
+    }
+  ]
+}

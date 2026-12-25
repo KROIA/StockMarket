@@ -164,7 +164,7 @@ public final class IndexPresetManager {
         }
     }
 
-    private static IndexPreset preset(String name, String icon, Object... legs) {
+    static IndexPreset preset(String name, String icon, Object... legs) {
         IndexPreset p = new IndexPreset();
         p.name = name;
         p.icon = icon;
@@ -193,6 +193,7 @@ public final class IndexPresetManager {
         l.add(preset("Create Treats", "item:create:bar_of_chocolate",
                 "create:bar_of_chocolate", 3, "create:builders_tea", 3, "create:sweet_roll", 2, "create:blaze_cake", 3));
         for (IndexPreset p : l) p.requiredMods = List.of("create");
+        l.addAll(ModContentPresets.indexes());
         return l;
     }
 

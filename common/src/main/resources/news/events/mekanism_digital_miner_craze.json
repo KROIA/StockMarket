@@ -1,0 +1,51 @@
+{
+  "id": "mekanism_digital_miner_craze",
+  "picture": "mekanism_digital_miner_craze.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Everyone wants a digital miner",
+    "zh_cn": "数字型采矿机人人抢购",
+    "de_de": "Alle wollen ein Digitales Abbaugerät"
+  },
+  "text": {
+    "en_us": "Why swing a tool when a machine fetches the ore on its own? Mine owners are queuing for digital miners, and the waiting list is now deeper than most shafts. Atomic disassemblers are gathering dust.",
+    "zh_cn": "机器自己就能把矿石取回来，谁还愿意抡工具？矿主们排队抢购数字型采矿机，等候名单比大多数矿井还深，原子分解机则在货架上积灰。",
+    "de_de": "Warum selbst graben, wenn eine Maschine das Erz allein holt? Grubenbesitzer stehen für Digitale Abbaugeräte Schlange, und die Warteliste ist inzwischen tiefer als mancher Schacht. Atomare Zerleger verstauben im Regal."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:digital_miner",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:alloy_atomic",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "mekanism:steel_casing",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "mekanism:energy_tablet",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "mekanism:atomic_disassembler",
+      "weightFactor": -0.3
+    }
+  ]
+}

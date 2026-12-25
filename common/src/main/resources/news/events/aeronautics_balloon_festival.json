@@ -1,0 +1,47 @@
+{
+  "id": "aeronautics_balloon_festival",
+  "picture": "aeronautics_balloon_festival.png",
+  "requiredMods": [
+    "aeronautics"
+  ],
+  "headline": {
+    "en_us": "Balloon festival fills the sky",
+    "zh_cn": "热气球节开幕，气球布满天空",
+    "de_de": "Ballonfestival füllt den Himmel"
+  },
+  "text": {
+    "en_us": "Hundreds of balloons are to rise over the valley this week, and half of them still have to be sewn. Hot air envelope and burners are in short supply, and the sheep are being shorn a second time.",
+    "zh_cn": "本周将有数百只气球升上山谷，其中一半还没缝好。气球蒙皮和热空气燃烧室供不应求，绵羊们正被剪第二遍毛。",
+    "de_de": "Hunderte Ballons sollen diese Woche über dem Tal aufsteigen, und die Hälfte davon ist noch nicht genäht. Ballonhüllen und Heißluftbrenner sind knapp, und die Schafe werden schon zum zweiten Mal geschoren."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "aeronautics:white_envelope",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "aeronautics:adjustable_burner",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "minecraft:white_wool",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:coal_block",
+      "weightFactor": 0.1
+    }
+  ]
+}

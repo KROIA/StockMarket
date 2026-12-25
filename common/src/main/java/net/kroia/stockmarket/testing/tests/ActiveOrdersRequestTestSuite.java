@@ -34,15 +34,14 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
     private final TestFixture fixture = new TestFixture("ActiveOrdersRequest");
 
     /**
-     * Registers a scratch bank user and records it with the fixture, so
+     * Registers a scratch user (bank and market) with the fixture, so
      * {@link #teardown()} removes it again instead of leaving it in the world.
      *
      * @param playerUUID the scratch player UUID
      * @param name       display name for the user
      */
     private void registerAndAddUser(UUID playerUUID, String name) {
-        fixture.registerUser(playerUUID);
-        backend.BANK_SYSTEM_API.getServerBankManager().getSync().addUser(playerUUID, name);
+        fixture.addUser(playerUUID, name);
     }
 
     private ItemID itemID;
@@ -134,7 +133,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
             placeTestOrders(executor, executor, bankAccountNr, bankAccountNr);
 
             // Any player (admin) can see orders
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(executor, true);
+            fixture.setStockmarketAdmin(executor, true);
 
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
                     itemID, -1, null, 0, Long.MAX_VALUE);
@@ -145,7 +144,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                     result.orders().size() >= 3);
             if (!r.passed()) return r;
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(executor, false);
+            fixture.setStockmarketAdmin(executor, false);
             return pass("All orders returned without additional permission check for admin");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -165,7 +164,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
 
             placeTestOrders(executor1, executor2, bankAccountNr, bankAccountNr);
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(executor1, true);
+            fixture.setStockmarketAdmin(executor1, true);
 
             // Filter by executor1 UUID
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -187,7 +186,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                 }
             }
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(executor1, false);
+            fixture.setStockmarketAdmin(executor1, false);
             return pass("Executor filter correctly filters by order executor UUID");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -208,7 +207,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
             Order o1 = new Order(itemID, Order.Type.LIMIT, 5, 90, 1000, executor, bankAccountNr);
             serverMarket.getOrderbook().putOrder(o1);
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(otherPlayer, true);
+            fixture.setStockmarketAdmin(otherPlayer, true);
 
             // Filter by executor's UUID
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -220,7 +219,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                     result.orders().size() >= 1);
             if (!r.passed()) return r;
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(otherPlayer, false);
+            fixture.setStockmarketAdmin(otherPlayer, false);
             return pass("Executor filter correctly matches order executor");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -240,7 +239,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
             serverMarket.getOrderbook().putOrder(o1);
             serverMarket.getOrderbook().putOrder(o2);
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, true);
+            fixture.setStockmarketAdmin(player, true);
 
             // Filter by specific bank account number
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -255,7 +254,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                 }
             }
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, false);
+            fixture.setStockmarketAdmin(player, false);
             return pass("Bank account filter correctly excludes non-matching orders");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -275,11 +274,8 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
             serverMarket.getOrderbook().putOrder(o1);
             serverMarket.getOrderbook().putOrder(o2);
 
-            // Register player in the market manager's user map before setting admin mode,
-            // otherwise setStockmarketAdminMode silently fails (user not found in userMap).
             // Admin is needed because o2 uses bank account 9999 which the player is not a member of.
-            backend.MARKET_MANAGER.getSync().onPlayerJoin(player, "NegBankFilterUser");
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, true);
+            fixture.setStockmarketAdmin(player, true);
 
             // bankAccountNr < 0 means no filter (all accounts)
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -291,7 +287,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                     result.orders().size() >= 2);
             if (!r.passed()) return r;
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, false);
+            fixture.setStockmarketAdmin(player, false);
             return pass("bankAccountNr < 0 passes all orders (no filter)");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -311,7 +307,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
             serverMarket.getOrderbook().putOrder(o1);
             serverMarket.getOrderbook().putOrder(o2);
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, true);
+            fixture.setStockmarketAdmin(player, true);
 
             // Time range that only includes o1 (time=1000)
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -325,7 +321,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                 }
             }
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, false);
+            fixture.setStockmarketAdmin(player, false);
             return pass("Time range filter correctly excludes out-of-range orders");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -342,7 +338,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
 
             placeTestOrders(player, player, bankAccountNr, bankAccountNr);
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, true);
+            fixture.setStockmarketAdmin(player, true);
 
             // Null executor means no executor filter
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -354,7 +350,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                     result.orders().size() >= 3);
             if (!r.passed()) return r;
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, false);
+            fixture.setStockmarketAdmin(player, false);
             return pass("Null executorPlayer passes all orders (no filter)");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -371,7 +367,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
 
             placeTestOrders(player, player, bankAccountNr, bankAccountNr);
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, true);
+            fixture.setStockmarketAdmin(player, true);
 
             // Null itemID queries all markets
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(
@@ -383,7 +379,7 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
                     result.orders().size() >= 1);
             if (!r.passed()) return r;
 
-            backend.MARKET_MANAGER.getSync().setStockmarketAdminMode(player, false);
+            fixture.setStockmarketAdmin(player, false);
             return pass("Null itemID queries all available markets");
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
@@ -404,9 +400,8 @@ public class ActiveOrdersRequestTestSuite extends TestSuite {
             if (!r.passed()) return r;
             resetMarket();
             registerAndAddUser(player, "T239Player");
-            manager.onPlayerJoin(player, "T239Player");
             bankAccount.addUser(new User(player, "T239Player"), BankPermission.getAllPermissions());
-            manager.setStockmarketAdminMode(player, true); // even an admin's UUID reads nothing through the slave
+            fixture.setStockmarketAdmin(player, true); // even an admin's UUID reads nothing through the slave
             placeTestOrders(player, player, bankAccountNr, bankAccountNr);
 
             ActiveOrdersRequest.InputData input = new ActiveOrdersRequest.InputData(itemID, -1, null, 0, Long.MAX_VALUE);

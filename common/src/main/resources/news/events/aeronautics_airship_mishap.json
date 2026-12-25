@@ -1,0 +1,54 @@
+{
+  "id": "aeronautics_airship_mishap",
+  "picture": "aeronautics_airship_mishap.png",
+  "requiredMods": [
+    "aeronautics"
+  ],
+  "headline": {
+    "en_us": "Airship lands on the town hall roof",
+    "zh_cn": "飞艇降落在镇公所屋顶",
+    "de_de": "Luftschiff landet auf dem Rathausdach"
+  },
+  "text": {
+    "en_us": "A burner went out at the worst moment, and the airship now sits on the town hall like a very large hat. Everyone climbed down unharmed, but many passengers are swapping their tickets for the train.",
+    "zh_cn": "燃烧室偏偏在最糟的时刻熄了火，飞艇如今像一顶巨大的帽子扣在镇公所上。所有人都平安爬了下来，但不少乘客正把船票换成火车票。",
+    "de_de": "Ein Brenner fiel im ungünstigsten Moment aus, und nun sitzt das Luftschiff wie ein sehr großer Hut auf dem Rathaus. Alle kletterten unversehrt herunter, doch viele Fahrgäste tauschen ihre Karten gegen Zugfahrscheine."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "aeronautics:adjustable_burner",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "aeronautics:white_envelope",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "aeronautics:propeller_bearing",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "aeronautics:andesite_propeller",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "aeronautics:aviators_goggles",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "create:track",
+      "weightFactor": -0.2
+    }
+  ]
+}
