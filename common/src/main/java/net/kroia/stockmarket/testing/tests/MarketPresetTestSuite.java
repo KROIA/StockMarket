@@ -78,6 +78,9 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-515: one default book per enchantment and level; the lookup matches item + components
         addTest("enchanted_book_presets_cover_every_level", this::test_enchantedBookLevels);
         addTest("preset_lookup_matches_enchanted_book", this::test_presetLookupEnchantedBook);
+        // SM-526: only existing items in the vanilla defaults, and old files get the new id
+        addTest("default_presets_vanilla_ids_exist", this::test_vanillaIdsExist);
+        addTest("retired_item_id_migrated_on_load", this::test_retiredItemMigrated);
     }
 
     /** The default EnchantedBook category holds sharpness 1..5 and one preset per enchantment level. */
@@ -108,6 +111,49 @@ public class MarketPresetTestSuite extends TestSuite {
         TestResult r = assertTrue("is the level 5 preset", net.minecraft.world.item.ItemStack.isSameItemSameComponents(five.toItemStack(), sharpnessBook(access, 5, 1)));
         if (!r.passed()) return r;
         return assertNull("plain enchanted book has no preset", MarketPreset.findFor(presets, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENCHANTED_BOOK)));
+    }
+
+    private TestResult test_vanillaIdsExist() {
+        if (getServer() == null) return skip("needs the item registry (in game)");
+        var registry = net.minecraft.core.registries.BuiltInRegistries.ITEM;
+        Set<String> items = new java.util.HashSet<>();
+        for (var item : registry) items.add(registry.getKey(item).toString());
+        List<String> unknown = DefaultPresets.generate(getServer().registryAccess()).stream().flatMap(c -> c.getPresets().stream())
+                .map(MarketPreset::getItemId).filter(id -> id.startsWith("minecraft:") && !items.contains(id)).distinct().toList();
+        return assertEquals("vanilla preset ids without an item", List.of(), unknown);
+    }
+
+    /** minecraft:scute becomes turtle_scute with the admin's values; next to an existing turtle_scute it is dropped. */
+    private TestResult test_retiredItemMigrated() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_migrate_test");
+            String old = "{\"itemId\":\"minecraft:scute\",\"defaultPrice\":77.0,\"naturalAbundance\":3.0}";
+            Files.writeString(dir.resolve("Old.json"), "{\"category\":\"Old\",\"presets\":[" + old + "]}");
+            Files.writeString(dir.resolve("Both.json"), "{\"category\":\"Both\",\"presets\":[" + old
+                    + ",{\"itemId\":\"minecraft:turtle_scute\",\"defaultPrice\":5.0,\"naturalAbundance\":1.0}]}");
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, null);
+
+            MarketPreset renamed = manager.getCategory("Old").findPreset("minecraft:turtle_scute");
+            TestResult r = assertNotNull("renamed", renamed);
+            if (!r.passed()) return r;
+            r = assertEquals("price kept", 77.0f, renamed.getDefaultPrice());
+            if (!r.passed()) return r;
+            r = assertFalse("file rewritten", Files.readString(dir.resolve("Old.json")).contains("minecraft:scute"));
+            if (!r.passed()) return r;
+            var both = manager.getCategory("Both").getPresets();
+            r = assertEquals("no duplicate", 1, both.size());
+            if (!r.passed()) return r;
+            return assertEquals("the turtle_scute entry stays", 5.0f, both.get(0).getDefaultPrice());
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
     }
 
     private static net.minecraft.world.item.ItemStack sharpnessBook(net.minecraft.core.RegistryAccess access, int level, int count) {

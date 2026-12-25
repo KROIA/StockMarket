@@ -730,7 +730,7 @@ public class DefaultPresets {
             p("minecraft:experience_bottle", 10, 10),
             p("minecraft:heart_of_the_sea", 500, 0.5f),
             p("minecraft:nautilus_shell", 30, 5),
-            p("minecraft:scute", 15, 10),
+            p("minecraft:turtle_scute", 15, 10),
             p("minecraft:armadillo_scute", 12, 12),
             p("minecraft:breeze_rod", 30, 5),
             p("minecraft:trial_key", 40, 5),

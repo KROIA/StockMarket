@@ -82,6 +82,10 @@ public class MarketPresetManager {
                                 JsonObject root = rootEl.getAsJsonObject();
                                 List<String> filledFieldsPerPreset = new ArrayList<>();
                                 boolean changed = forwardMergeCategoryJson(root, filledFieldsPerPreset);
+                                if (renameRetiredItems(root)) {
+                                    filledFieldsPerPreset.add("minecraft:scute -> minecraft:turtle_scute");
+                                    changed = true;
+                                }
                                 if (fillDisplayName(root)) {
                                     filledFieldsPerPreset.add("displayName");
                                     changed = true;
@@ -404,6 +408,37 @@ public class MarketPresetManager {
             }
         }
         return anyChanged;
+    }
+
+    /**
+     * SM-526: preset files written before hold {@code minecraft:scute}, which does not exist (it is
+     * {@code minecraft:turtle_scute}). Renames that entry and keeps its values; drops it instead if the
+     * category already lists the turtle scute.
+     *
+     * @param categoryRoot the parsed {@code MarketPresetCategory} JSON object
+     * @return {@code true} if an entry was renamed or dropped (caller should rewrite the file)
+     */
+    public static boolean renameRetiredItems(JsonObject categoryRoot) {
+        JsonElement presetsEl = categoryRoot.get("presets");
+        if (presetsEl == null || !presetsEl.isJsonArray()) return false;
+        JsonArray presets = presetsEl.getAsJsonArray();
+        boolean present = false;
+        for (JsonElement e : presets) present |= isItem(e, "minecraft:turtle_scute");
+        boolean changed = false;
+        for (int i = presets.size() - 1; i >= 0; i--) {
+            if (!isItem(presets.get(i), "minecraft:scute")) continue;
+            if (present) presets.remove(i);
+            else presets.get(i).getAsJsonObject().addProperty("itemId", "minecraft:turtle_scute");
+            present = true;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static boolean isItem(JsonElement preset, String itemId) {
+        if (!preset.isJsonObject()) return false;
+        JsonElement id = preset.getAsJsonObject().get("itemId");
+        return id != null && id.isJsonPrimitive() && id.getAsString().equals(itemId);
     }
 
     // Renames a category and its JSON file
