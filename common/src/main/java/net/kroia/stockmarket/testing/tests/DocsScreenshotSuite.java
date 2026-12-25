@@ -43,9 +43,13 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -296,6 +300,19 @@ public class DocsScreenshotSuite extends TestSuite {
         return server.submit(call).thenCompose(f -> f);
     }
 
+    /** Removes every dropped item of all levels, so none is visible in a picture or GIF (SM-444). */
+    static void clearDroppedItems() {
+        MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+        boolean removed = server.submit(() -> {
+            List<ItemEntity> items = new ArrayList<>();
+            for (ServerLevel level : server.getAllLevels())
+                items.addAll(level.getEntities(EntityTypeTest.forClass(ItemEntity.class), e -> true));
+            items.forEach(Entity::discard);
+            return !items.isEmpty();
+        }).join();
+        if (removed) Gui.waitTicks(3); // the client drops them too
+    }
+
     /** Deposits {@code amount} raw units of {@code item} into the player's personal account; returns an error or null. */
     @Nullable String deposit(IAsyncBankManager bank, UUID self, ItemID item, long amount) {
         IAsyncBank b = await(bank.getOrCreatePersonalBankAsync(self, item), WAIT_MS);
@@ -366,6 +383,7 @@ public class DocsScreenshotSuite extends TestSuite {
         try {
             String problem = prepare.get();
             if (problem != null) return fail(problem);
+            clearDroppedItems();
             // in the world (no screen) the mouse turns the camera: it is left alone there
             boolean screen = Gui.onClient(() -> Minecraft.getInstance().screen != null);
             if (screen) Gui.hover(-100, -100); // no hover highlight or tooltip in the picture
@@ -385,7 +403,7 @@ public class DocsScreenshotSuite extends TestSuite {
     }
 
     /** Opens {@code screen} on the client thread and waits for it and its data. */
-    private static <T extends Screen> T open(Supplier<T> screen, Class<T> type) {
+    static <T extends Screen> T open(Supplier<T> screen, Class<T> type) {
         Gui.onClient(() -> ClientCompat.setScreen(screen.get()));
         T s = Gui.waitForScreen(type, 100);
         Gui.waitTicks(DATA_TICKS);
@@ -396,7 +414,7 @@ public class DocsScreenshotSuite extends TestSuite {
         return tradeScreen(Items.DIAMOND);
     }
 
-    private @Nullable String tradeScreen(Item item) {
+    @Nullable String tradeScreen(Item item) {
         Gui.onClient(() -> TradeScreen.openScreen(fixture.market(item)));
         Gui.waitForScreen(TradeScreen.class, 100);
         Gui.waitTicks(DATA_TICKS);
@@ -448,7 +466,7 @@ public class DocsScreenshotSuite extends TestSuite {
         return null;
     }
 
-    private @Nullable String management() {
+    @Nullable String management() {
         Gui.onClient(ManagementScreen::openScreen);
         Gui.waitForScreen(ManagementScreen.class, 100);
         Gui.waitTicks(DATA_TICKS);
@@ -543,7 +561,7 @@ public class DocsScreenshotSuite extends TestSuite {
     }
 
     /** Plugin Management with the entry whose name contains {@code keyword} scrolled to the top, selected, diamond on the chart. */
-    private @Nullable String pluginEntry(String keyword) {
+    @Nullable String pluginEntry(String keyword) {
         pluginManagement();
         GuiNode entry = entry(keyword);
         scrollTo(entry);
@@ -695,7 +713,8 @@ public class DocsScreenshotSuite extends TestSuite {
                 if (!(parent.getParent() instanceof ListView)) row = parent; // stop below the list's scroll container
                 parent = parent.getParent();
             }
-            if (parent instanceof ListView list) list.setScrollOffset(row.getTop() + list.getScrollOffset());
+            // the row's top is its position in the list's content, whatever the current offset
+            if (parent instanceof ListView list) list.setScrollOffset(row.getTop());
         });
         Gui.waitTicks(5);
     }

@@ -2,6 +2,7 @@ package net.kroia.stockmarket.pluginsystem.plugins.screen;
 
 import io.netty.buffer.ByteBuf;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.client.GuiScreen;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
@@ -1086,6 +1087,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             // T-107: cache the wall-clock deadline for the live per-row countdown.
             cooldownEndByEventId.put(d.id(), now + d.cooldownRemainingMs());
         }
+        allEventsTab.itemTextByMarket.clear();
         allEventsTab.rebuildRows();
         if (net.kroia.modutilities.gui.client.ClientCompat.screen() instanceof NewsEventDetailsScreen detailsScreen) {
             detailsScreen.onSnapshotRefreshed();
@@ -1338,6 +1340,8 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         // SM-452: filter label + text field above the list
         private final Label filterLabel = new Label(Texts.FILTER.getString());
         private final TextBox filterField = new TextBox();
+        /** SM-530: displayed item name + tooltip per marketId, so typing doesn't rebuild them. */
+        private final Map<Short, String> itemTextByMarket = new HashMap<>();
 
         AllEventsTab() {
             setEnableBackground(false);
@@ -1366,7 +1370,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             }
             rows.clear();
             for (NewsAdminRequest.EventDetails details : allEventDetails) {
-                if (!NewsAdminRequest.eventMatches(details, filterField.getText(),
+                if (!NewsAdminRequest.eventMatches(details, filterField.getText(), this::itemText,
                         Texts.FILTER_WORD_PERMANENT.getString(), Texts.FILTER_WORD_TEMPORARY.getString(),
                         Texts.FILTER_WORD_CRASH.getString(), Texts.FILTER_WORD_BOOM.getString())) {
                     continue;
@@ -1377,6 +1381,21 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             }
             listView.setScrollOffset(savedScroll);
             noDefinitionsLabel.setEnabled(allEventDetails.isEmpty());
+        }
+
+        /**
+         * SM-530: searchable text of an affected market in the player's language.
+         *
+         * @param market the affected market of an event definition
+         * @return hover name and tooltip text (with enchantments), or null while the market's item is unknown
+         */
+        private @Nullable String itemText(NewsAdminRequest.EventDetails.MarketImpact market) {
+            // A null result is not cached, so a not yet subscribed market is resolved again later.
+            return itemTextByMarket.computeIfAbsent(market.marketId(), id -> {
+                ItemStack stack = resolveMarketStack(id, market.displayName());
+                if (stack.is(Items.BARRIER)) return null; // unknown item fallback, displayName is searched anyway
+                return stack.getHoverName().getString() + '\n' + ClientPlayerUtilities.getItemDisplayText(stack);
+            });
         }
 
         @Override

@@ -1,0 +1,43 @@
+{
+  "id": "immersiveengineering_concrete_boom",
+  "picture": "immersiveengineering_concrete_boom.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Concrete is the new marble",
+    "zh_cn": "混凝土成了新的大理石",
+    "de_de": "Beton ist der neue Marmor"
+  },
+  "text": {
+    "en_us": "A celebrated architect has declared grey the most beautiful of all colours. Now everyone wants a house made of concrete, and the mixers are running short of clay and gravel.",
+    "zh_cn": "一位知名建筑师宣布，灰色是世上最美的颜色。如今人人都想要一座混凝土房子，搅拌工地上的黏土和沙砾也快不够用了。",
+    "de_de": "Ein gefeierter Architekt hat Grau zur schönsten aller Farben erklärt. Nun will jeder ein Haus aus Beton, und den Mischern gehen Ton und Kies aus."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:concrete",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:clay",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "minecraft:gravel",
+      "weightFactor": 0.2
+    }
+  ]
+}

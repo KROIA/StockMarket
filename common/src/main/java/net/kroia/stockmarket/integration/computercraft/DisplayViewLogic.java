@@ -128,7 +128,9 @@ public final class DisplayViewLogic {
      */
     public CompletableFuture<Object[]> setView(double candles, double back, double minPrice, double maxPrice, @Nullable Long timeframeMs) {
         return run(() -> {
-            CompoundTag tag = viewTag(host.view(), candles, back, minPrice, maxPrice, timeframeMs);
+            ItemID market = host.market();
+            CompoundTag tag = viewTag(host.view(), candles, back, minPrice, maxPrice, timeframeMs,
+                    market != null && IndexTrading.isIndexKey(market));
             host.applyView(tag);
             return CompletableFuture.completedFuture(true);
         });
@@ -155,15 +157,17 @@ public final class DisplayViewLogic {
 
     /**
      * The chart view tag for a script's view, in the format of CandlestickChart.serializeViewport. Keeps the timeframe and
-     * auto-scale entries of {@code old}. Throws {@link LuaFailure} for a view the chart cannot show.
+     * auto-scale entries of {@code old}. Throws {@link LuaFailure} for a view the chart cannot show. Only an index
+     * can have prices below zero ({@code negativePrices}).
      */
-    public static CompoundTag viewTag(@Nullable CompoundTag old, double candles, double back, double minPrice, double maxPrice, @Nullable Long timeframeMs) {
+    public static CompoundTag viewTag(@Nullable CompoundTag old, double candles, double back, double minPrice, double maxPrice, @Nullable Long timeframeMs,
+                                      boolean negativePrices) {
         if (!(candles >= MIN_VISIBLE_CANDLES) || Double.isInfinite(candles))
             throw new LuaFailure("candles must be at least " + (int) MIN_VISIBLE_CANDLES);
         if (!(back >= 0) || Double.isInfinite(back))
             throw new LuaFailure("back must be 0 or more");
-        if (!(minPrice >= 0) || !(maxPrice > minPrice) || Double.isInfinite(maxPrice))
-            throw new LuaFailure("price range must be 0 <= minPrice < maxPrice");
+        if (!(maxPrice > minPrice) || Double.isInfinite(minPrice) || Double.isInfinite(maxPrice) || (!negativePrices && minPrice < 0))
+            throw new LuaFailure(negativePrices ? "price range must be minPrice < maxPrice" : "price range must be 0 <= minPrice < maxPrice");
         if (timeframeMs != null && timeframeMs <= 0)
             throw new LuaFailure("timeframe must be positive");
         CompoundTag tag = old == null ? new CompoundTag() : old.copy();

@@ -13,7 +13,6 @@ import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -27,7 +26,7 @@ public class ManualMarketDialog extends IndexDialog {
     /** Preset category that receives presets saved from this dialog. */
     public static final String CATEGORY = "Custom";
 
-    private final String itemName;
+    private final ItemStack stack;
     private final Consumer<Boolean> onDone;
     private final Label status = new Label("");
     private final Label[] labels = new Label[4];
@@ -38,16 +37,21 @@ public class ManualMarketDialog extends IndexDialog {
     private final ItemView icon;
     private boolean busy;
 
-    /**
-     * @param parent   the screen to return to
-     * @param itemName registry name of the item that gets the market
-     * @param onDone   called on the render thread with true when the market exists afterwards
-     */
+    /** Same for a plain item given by its registry name. */
     public ManualMarketDialog(StockMarketGuiScreen parent, String itemName, Consumer<Boolean> onDone) {
-        super(IndexClient.tr("manual.title", IndexClient.stackOf(itemName).getHoverName().getString()), parent, 420, 280);
-        this.itemName = itemName;
+        this(parent, IndexClient.stackOf(itemName), onDone);
+    }
+
+    /**
+     * @param parent the screen to return to
+     * @param stack  the item (with its data components) that gets the market
+     * @param onDone called on the render thread with true when the market exists afterwards
+     */
+    public ManualMarketDialog(StockMarketGuiScreen parent, ItemStack stack, Consumer<Boolean> onDone) {
+        super(IndexClient.tr("manual.title", stack.getHoverName().getString()), parent, 420, 280);
+        this.stack = stack;
         this.onDone = onDone;
-        icon = new ItemView(IndexClient.stackOf(itemName));
+        icon = new ItemView(stack);
         String[] keys = {"price", "abundance", "max_order"};
         for (int i = 0; i < 3; i++) {
             labels[i] = IndexClient.tip(new Label(IndexClient.tr("manual." + keys[i])), "manual." + keys[i] + ".tooltip");
@@ -104,7 +108,7 @@ public class ManualMarketDialog extends IndexDialog {
         create.setClickable(false);
         status.setTextColor(0xFFDDDDDD);
         status.setText(IndexClient.tr("manual.working"));
-        MarketPreset preset = new MarketPreset(itemName, null, (float) price.getDouble(), (float) abundance.getDouble(), virtual.isChecked(), noAuto.isChecked());
+        MarketPreset preset = new MarketPreset(IndexClient.nameOf(stack), MarketPreset.serializeItemStack(stack).getAsJsonObject("components"), (float) price.getDouble(), (float) abundance.getDouble(), virtual.isChecked(), noAuto.isChecked());
         if (!maxOrder.getText().isEmpty()) preset.setMaxOrderVolume(maxOrder.getLong());
         CompletableFutureChain.run(this, preset, savePreset.isChecked());
     }
@@ -116,12 +120,10 @@ public class ManualMarketDialog extends IndexDialog {
             var saved = !save ? java.util.concurrent.CompletableFuture.completedFuture(true) : presets.getCategoriesAsync().thenCompose(cats -> {
                 MarketPresetCategory cat = null;
                 for (MarketPresetCategory c : cats) if (CATEGORY.equals(c.getCategory())) cat = c;
-                List<MarketPreset> list = new ArrayList<>();
-                if (cat != null) for (MarketPreset p : cat.getPresets()) if (!p.getItemId().equals(preset.getItemId())) list.add(p);
-                list.add(preset);
+                List<MarketPreset> list = MarketPreset.replaceSameItem(cat == null ? List.of() : cat.getPresets(), preset);
                 return presets.saveCategoryAsync(new MarketPresetCategory(CATEGORY, list));
             });
-            saved.thenCompose(ok -> IndexClient.itemIdOf(d.itemName))
+            saved.thenCompose(ok -> ItemID.getOrRegisterFromItemStackClientSide(d.stack))
                     .thenCompose(id -> d.getMarketManager().requestCreateMarket(id).thenApply(ok -> ok ? id : null))
                     .whenComplete((id, err) -> Minecraft.getInstance().execute(() -> d.finish(id, err == null, preset)));
         }

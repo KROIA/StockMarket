@@ -364,9 +364,9 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
      * canonical, deleted alias IDs, and the count of refunded player orders per market.
      * <p>
      * <b>Idempotent:</b> once the alias-keyed markets are gone, subsequent invocations
-     * with the same alias table are no-ops. This is what the load-time reconcile at the
-     * end of {@link #load(Map)} relies on to handle merges that fired during BankSystem
-     * startup before this manager registered its listener.
+     * with the same alias table are no-ops. This is what the load-time reconcile in
+     * {@code DataManager.loadTradingData} relies on to handle merges that fired during BankSystem
+     * startup before the listener was registered.
      * <p>
      * <b>Master-only.</b> Slaves receive the reconciled state via the existing sync
      * path — this method must not run on slave servers.
@@ -1497,6 +1497,17 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         return success;
     }
 
+    /** Test helper: the live market instances, to put back after a reload with {@link #test_setMarkets}. */
+    public Map<ItemID, ServerMarket> test_getMarkets() {
+        return new HashMap<>(markets);
+    }
+
+    /** Test helper: replaces all market instances (no packets, no plugin changes). */
+    public void test_setMarkets(Map<ItemID, ServerMarket> instances) {
+        markets.clear();
+        markets.putAll(instances);
+    }
+
     @Override
     public boolean load(Map<String, ListTag> listTags) {
         boolean success = true;
@@ -1581,12 +1592,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             }
         }
 
-        // Catch any BankSystem ItemID merges that fired before StockMarket registered its
-        // event listener (e.g. during BankSystem's own startup / world load). Reads the
-        // current alias table and consolidates any markets still keyed under a merged ID.
-        // Idempotent: on a fresh world with no aliases, or after a previous consolidation,
-        // this is a no-op.
-        consolidateMergedMarkets(ItemIDManager.getItemIDAliasMap());
+        // ItemID merges are not applied here: DataManager.loadTradingData does it once the investments are loaded (SM-449).
 
         return success;
     }

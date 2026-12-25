@@ -1,0 +1,51 @@
+{
+  "id": "farmersdelight_celebrity_chef",
+  "picture": "farmersdelight_celebrity_chef.png",
+  "requiredMods": [
+    "farmersdelight"
+  ],
+  "headline": {
+    "en_us": "Star chef's skillet show has everyone cooking",
+    "zh_cn": "名厨煎锅表演掀起下厨热",
+    "de_de": "Starkoch löst Ansturm auf Bratpfannen aus"
+  },
+  "text": {
+    "en_us": "A travelling star chef flipped twelve eggs at once on the market square and caught eleven of them. Since then every household wants a skillet of its own, and laundries report a great deal of egg.",
+    "zh_cn": "一位巡游名厨在集市广场上同时翻起十二个煎蛋，接住了十一个。如今家家户户都想要一口煎锅，洗衣铺则说蛋渍明显增多。",
+    "de_de": "Ein reisender Starkoch hat auf dem Marktplatz zwölf Spiegeleier auf einmal gewendet und elf davon wieder aufgefangen. Seitdem will jeder Haushalt eine eigene Bratpfanne, und die Wäschereien melden auffallend viele Eiflecken."
+  },
+  "category": "cultural",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.4,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "farmersdelight:skillet",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "farmersdelight:iron_knife",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "farmersdelight:cooking_pot",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "farmersdelight:cutting_board",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "farmersdelight:stove",
+      "weightFactor": 0.4
+    }
+  ]
+}

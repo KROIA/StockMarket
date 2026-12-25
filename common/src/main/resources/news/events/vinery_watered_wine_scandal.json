@@ -1,0 +1,58 @@
+{
+  "id": "vinery_watered_wine_scandal",
+  "picture": "vinery_watered_wine_scandal.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Watered wine: inspectors empty the cellars",
+    "zh_cn": "葡萄酒掺水，检查员清空酒窖",
+    "de_de": "Gepanschter Wein: Prüfer räumen die Keller"
+  },
+  "text": {
+    "en_us": "Inspectors became suspicious when a fish was found in a barrel of red wine. Several cellars had stretched their stock with river water, and customers now trust no label. Honest beekeepers are selling more mead than ever.",
+    "zh_cn": "一桶红葡萄酒里发现了一条鱼，这才引起检查员的怀疑。好几家酒窖用河水兑酒充数，如今顾客什么酒标都不信了。老实的养蜂人倒是卖出了空前多的蜂蜜酒。",
+    "de_de": "Misstrauisch wurden die Prüfer, als in einem Fass Rotwein ein Fisch schwamm. Mehrere Kellereien hatten ihre Bestände mit Flusswasser gestreckt, und nun traut die Kundschaft keinem Etikett mehr. Ehrliche Imker verkaufen so viel Met wie nie."
+  },
+  "category": "crime",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.35,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "vinery:red_wine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:noir_wine",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:cherry_wine",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:eiswein",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:cristel_wine",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "vinery:mead",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "vinery:apple_cider",
+      "weightFactor": -0.2
+    }
+  ]
+}

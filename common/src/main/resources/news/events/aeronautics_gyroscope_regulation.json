@@ -1,0 +1,55 @@
+{
+  "id": "aeronautics_gyroscope_regulation",
+  "picture": "aeronautics_gyroscope_regulation.png",
+  "requiredMods": [
+    "aeronautics",
+    "simulated"
+  ],
+  "headline": {
+    "en_us": "New rule: no airship without a gyroscope",
+    "zh_cn": "新规出台：飞艇必须配备陀螺仪",
+    "de_de": "Neue Vorschrift: kein Luftschiff ohne Kreisel"
+  },
+  "text": {
+    "en_us": "After an inspector spent a whole test flight upside down, every airship must now carry a gyroscope. Captains are queuing for gyroscopic parts and sensors, and plain propeller bearings are left on the shelf.",
+    "zh_cn": "一名检查员在整场试飞中都头朝下，此后每艘飞艇都必须配备陀螺仪。船长们排队购买陀螺仪构件和传感器，普通的螺旋桨轴承则无人问津。",
+    "de_de": "Nachdem ein Prüfer einen ganzen Testflug kopfüber verbracht hat, muss jedes Luftschiff einen Kreisel an Bord haben. Kapitäne stehen für Kreiselmechanismen und Sensoren an, gewöhnliche Propellerlager bleiben liegen."
+  },
+  "category": "politics",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "simulated:gyroscopic_mechanism",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "aeronautics:gyroscopic_propeller_bearing",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "simulated:gimbal_sensor",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "simulated:altitude_sensor",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:compass",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "aeronautics:propeller_bearing",
+      "weightFactor": -0.4
+    }
+  ]
+}

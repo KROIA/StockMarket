@@ -1,0 +1,59 @@
+{
+  "id": "cobblemon_regional_tournament",
+  "picture": "cobblemon_regional_tournament.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Regional tournament empties medicine shelves",
+    "zh_cn": "地区大赛开幕，药品货架被抢空",
+    "de_de": "Regionalturnier leert die Medizinregale"
+  },
+  "text": {
+    "en_us": "Trainers from every village are pouring into the arena, and each of them wants to be better stocked than the next. Full Restores and headbands sell out before noon, the good seats shortly after.",
+    "zh_cn": "各村的训练家纷纷涌入赛场，人人都想比对手准备得更充分。全复药和各式头带不到中午就卖光，好座位也紧随其后。",
+    "de_de": "Aus allen Dörfern strömen Trainer in die Arena, und jeder will besser ausgerüstet sein als der Nächste. Top-Genesungen und Stirnbänder sind schon vor Mittag ausverkauft, die guten Plätze kurz danach."
+  },
+  "category": "cultural",
+  "weight": 5,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "cobblemon:full_restore",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:max_potion",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:max_revive",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:full_heal",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "cobblemon:choice_band",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "cobblemon:muscle_band",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "cobblemon:focus_band",
+      "weightFactor": 0.5
+    }
+  ]
+}
