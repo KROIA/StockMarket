@@ -249,7 +249,10 @@ public class ModContentTestSuite extends TestSuite {
             IServerBankAccount account = fixture.createBankAccount("seller");
             account.createBank(money, 0);
             account.createBank(youngID, one);
-            account.createBank(oldID, one);
+            // only allowed items get a bank; createMarket allowed the plain wine only
+            backend.BANK_SYSTEM_API.getServerBankManager().getSync().allowItemID(oldID);
+            r = assertTrue("level 2 wine has a bank", account.createBank(oldID, one) != null);
+            if (!r.passed()) return r;
 
             market.test_setDefaultVolumeProviderFunction(price -> 5f);
             market.test_setCurrentMarketPrice(10);
