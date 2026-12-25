@@ -1,0 +1,51 @@
+{
+  "id": "cobblemon_evolution_stone_find",
+  "picture": "cobblemon_evolution_stone_find.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Miners strike a cave full of evolution stones",
+    "zh_cn": "矿工挖出满洞进化石",
+    "de_de": "Bergleute finden Höhle voller Evolutionssteine"
+  },
+  "text": {
+    "en_us": "What was meant to be a new cellar turned out to be the richest stone gallery in the region. Fire, Water, Thunder and Leaf Stones are leaving by the cartload, and collectors are watching their savings shrink.",
+    "zh_cn": "原本只想挖个地窖，结果挖出了本地区最富的进化石矿洞。火之石、水之石、雷之石和叶之石整车整车地往外运，收藏家们眼看着身家缩水。",
+    "de_de": "Eigentlich sollte es nur ein neuer Keller werden, nun ist es die reichste Fundstelle der Region. Feuer-, Wasser-, Donner- und Blattsteine verlassen den Stollen karrenweise, und Sammler sehen ihr Erspartes schrumpfen."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "cobblemon:fire_stone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:water_stone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:thunder_stone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:leaf_stone",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:ice_stone",
+      "weightFactor": 0.5
+    }
+  ]
+}

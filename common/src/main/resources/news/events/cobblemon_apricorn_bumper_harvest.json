@@ -1,0 +1,55 @@
+{
+  "id": "cobblemon_apricorn_bumper_harvest",
+  "picture": "cobblemon_apricorn_bumper_harvest.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Apricorn trees buckle under record harvest",
+    "zh_cn": "球果大丰收，压弯枝头",
+    "de_de": "Rekordernte: Aprikoko-Bäume biegen sich"
+  },
+  "text": {
+    "en_us": "Warm nights and plenty of rain have given growers more apricorns than they have baskets. Barns are full, children are juggling the surplus, and ball makers are naming their own price.",
+    "zh_cn": "夜晚温暖、雨水充足，球果多得连筐都不够装。谷仓堆满了，孩子们拿多余的球果玩杂耍，制球匠则随意压价。",
+    "de_de": "Warme Nächte und reichlich Regen haben den Bauern mehr Aprikokos beschert, als sie Körbe besitzen. Die Scheunen sind voll, Kinder jonglieren mit dem Überschuss, und die Ballmacher diktieren die Preise."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "cobblemon:red_apricorn",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:blue_apricorn",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:yellow_apricorn",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:black_apricorn",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:poke_ball",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "cobblemon:great_ball",
+      "weightFactor": 0.3
+    }
+  ]
+}

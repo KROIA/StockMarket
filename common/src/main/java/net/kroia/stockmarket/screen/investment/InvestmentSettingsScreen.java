@@ -13,6 +13,7 @@ import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.networking.client_server.arrs.AsynchronousRequestResponseSystem;
+import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.StockMarketModSettings;
 import net.kroia.stockmarket.client.company.ShareVisualHelpers;
 import net.kroia.stockmarket.networking.request.InvestmentSettingsRequest;
@@ -483,8 +484,9 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             long netOi = r.openLong() - r.openShort();
             statValues[2].setText((netOi > 0 ? "+" : "") + InvestmentUi.amount(netOi));
             statValues[3].setText(String.valueOf(r.accountsWithPosition()));
-            statValues[4].setText(InvestmentUi.signedMoney(r.virtualBankResult()));
-            statValues[4].setTextColor(r.virtualBankResult() < 0 ? InvestmentUi.TEXT_WARN : r.virtualBankResult() > 0 ? InvestmentUi.TEXT_GOOD : 0xFFFFFFFF);
+            long bankGain = InvestmentManager.bankGain(r.virtualBankResult());
+            statValues[4].setText(InvestmentUi.signedMoney(bankGain));
+            statValues[4].setTextColor(bankGain < 0 ? InvestmentUi.TEXT_WARN : bankGain > 0 ? InvestmentUi.TEXT_GOOD : 0xFFFFFFFF);
             statValues[5].setText(InvestmentUi.signedMoney(r.realizedProfit()));
         }
 

@@ -1,0 +1,46 @@
+{
+  "id": "cobblemon_counterfeit_ultra_balls",
+  "picture": "cobblemon_counterfeit_ultra_balls.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Fake Ultra Balls flood the market",
+    "zh_cn": "假冒高级球充斥市场",
+    "de_de": "Gefälschte Hyperbälle überschwemmen den Markt"
+  },
+  "text": {
+    "en_us": "Guards have seized crates of painted turnips that had been sold as Ultra Balls. Buyers now distrust anything in black and yellow and are sticking to the good old Great Ball.",
+    "zh_cn": "卫兵查获了成箱涂了漆的芜菁，它们一直被当作高级球出售。买家如今见到黑黄配色就起疑，纷纷改买老牌的超级球。",
+    "de_de": "Wachen haben kistenweise bemalte Rüben beschlagnahmt, die als Hyperbälle verkauft wurden. Käufer misstrauen nun allem, was schwarz-gelb ist, und bleiben beim guten alten Superball."
+  },
+  "category": "crime",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 1200,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "cobblemon:ultra_ball",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:quick_ball",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "cobblemon:dusk_ball",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "cobblemon:great_ball",
+      "weightFactor": -0.3
+    }
+  ]
+}

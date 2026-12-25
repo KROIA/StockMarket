@@ -268,8 +268,9 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         statValues[3].setText(String.valueOf(r.accountsWithPosition()));
         statValues[4].setText(InvestmentUi.signedMoney(r.realizedProfit()));
         statValues[5].setText(InvestmentUi.money(r.shortfall()));
-        statValues[6].setText(InvestmentUi.signedMoney(r.virtualBankResult()));
-        statValues[6].setTextColor(r.virtualBankResult() < 0 ? InvestmentUi.TEXT_WARN : r.virtualBankResult() > 0 ? InvestmentUi.TEXT_GOOD : 0xFFFFFFFF);
+        long bankGain = InvestmentManager.bankGain(r.virtualBankResult());
+        statValues[6].setText(InvestmentUi.signedMoney(bankGain));
+        statValues[6].setTextColor(bankGain < 0 ? InvestmentUi.TEXT_WARN : bankGain > 0 ? InvestmentUi.TEXT_GOOD : 0xFFFFFFFF);
     }
 
     /** Fills the chart: the lines end at the live value (the market's row, the flow keeps its last value). */
@@ -281,7 +282,8 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         List<Point> lng = carried(series.get(InvestmentManager.SERIES_OI_LONG), now);
         List<Point> sht = carried(series.get(InvestmentManager.SERIES_OI_SHORT), now);
         List<Point> flow = carried(series.get(InvestmentManager.SERIES_NET_FLOW), now);
-        List<Point> bank = carried(series.get(InvestmentManager.SERIES_BANK_RESULT), now);
+        List<Point> bank = carried(series.get(InvestmentManager.SERIES_BANK_RESULT), now).stream()
+                .map(p -> new Point(p.time(), InvestmentManager.bankGain(p.value()))).toList(); // SM-528: history too
         // built completely first and published in one assignment: other threads (GUI tests) never see a half-filled map
         Map<String, BalanceHistoryChart.LineSeries> map = new LinkedHashMap<>();
         map.put("long", line(0, lng, scale));

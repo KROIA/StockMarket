@@ -1623,6 +1623,20 @@ public final class IndexTrading
         return new Stats(d.id, positions, orders, lng, sht);
     }
 
+    /** SM-528: @return true when an index position of the account holds the market in one of its legs */
+    boolean holdsLeg(InvestmentAccount a, ItemID market)
+    {
+        for (Map.Entry<Integer, IndexPosition> e : a.indices.entrySet())
+        {
+            IndexDefinition d = defs.get(e.getKey());
+            if (d == null) continue;
+            long[] size = e.getValue().legSize;
+            for (int i = 0; i < size.length; i++)
+                if (size[i] != 0 && d.legs().get(i).item().equals(market)) return true;
+        }
+        return false;
+    }
+
     /** Adds the open index positions' legs to a per-market open-interest map ({@code {long, short}}). */
     void addOpenInterest(Map<ItemID, long[]> oi)
     {

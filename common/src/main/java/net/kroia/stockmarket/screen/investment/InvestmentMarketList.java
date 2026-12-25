@@ -64,7 +64,6 @@ public class InvestmentMarketList extends StockMarketGuiElement
         this.indices = indices;
         InvestmentUi.select(itemsBtn, !indices);
         InvestmentUi.select(indicesBtn, indices);
-        hint.setText(InvestmentUi.tr(indices ? "index.list_hint" : "market_list.no_shares"));
         applyFilter();
     }
 
@@ -111,6 +110,9 @@ public class InvestmentMarketList extends StockMarketGuiElement
 
     private void applyFilter()
     {
+        // SM-528: "no indices" only when there are none (a filter without a match is not that)
+        hint.setText(!indices ? InvestmentUi.tr("market_list.no_shares")
+                : indexButtons.isEmpty() ? InvestmentUi.tr("index.list_hint") : "");
         grid.removeChilds();
         String filter = search.getText().toLowerCase(Locale.ROOT).trim();
         for (Marked b : indices ? indexButtons : buttons)

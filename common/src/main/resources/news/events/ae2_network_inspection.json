@@ -1,0 +1,47 @@
+{
+  "id": "ae2_network_inspection",
+  "picture": "ae2_network_inspection.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Council orders inspection of all networks",
+    "zh_cn": "议会下令检查所有ME网络",
+    "de_de": "Rat lässt alle ME-Netzwerke prüfen"
+  },
+  "text": {
+    "en_us": "Inspectors tripped over loose cables three times in a single warehouse, and now the council demands tidy networks. Owners are hurrying to buy controllers and smart cables before the inspectors reach their door.",
+    "zh_cn": "检查员在同一间仓库里被散乱的线缆绊倒三次，议会随即要求整顿所有网络。业主赶在检查员上门之前抢购ME控制器和智能线缆。",
+    "de_de": "Dreimal sind die Prüfer in ein und demselben Lager über lose Kabel gestolpert, nun verlangt der Rat ordentliche Netzwerke. Die Besitzer kaufen eilig Controller und schlaue Kabel, bevor die Prüfer vor der Tür stehen."
+  },
+  "category": "politics",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:controller",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:fluix_smart_cable",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:energy_acceptor",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "ae2:fluix_glass_cable",
+      "weightFactor": -0.3
+    }
+  ]
+}
