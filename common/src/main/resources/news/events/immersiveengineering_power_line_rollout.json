@@ -1,0 +1,67 @@
+{
+  "id": "immersiveengineering_power_line_rollout",
+  "picture": "immersiveengineering_power_line_rollout.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Power lines for every village",
+    "zh_cn": "电网架设到每个村庄",
+    "de_de": "Stromleitungen für jedes Dorf"
+  },
+  "text": {
+    "en_us": "The council wants a light burning in every village before winter. Line crews are buying up wire coils and connectors by the cartload, and the birds are looking forward to the new seats.",
+    "zh_cn": "议会要在入冬前让每个村庄都亮起电灯。架线队整车整车地买走线圈和接线器，鸟儿们则盼着新座位。",
+    "de_de": "Der Rat will, dass noch vor dem Winter in jedem Dorf Licht brennt. Die Leitungstrupps kaufen Drahtspulen und Kabelanschlüsse wagenweise auf, und die Vögel freuen sich auf die neuen Sitzplätze."
+  },
+  "category": "economy",
+  "weight": 5,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 1200,
+    "durationSeconds": 3000,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "immersiveengineering:wirecoil_copper",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:wirecoil_electrum",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:wirecoil_steel",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:connector_lv",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "immersiveengineering:connector_hv",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "immersiveengineering:capacitor_lv",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "immersiveengineering:ingot_electrum",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "immersiveengineering:treated_wood_horizontal",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:copper_ingot",
+      "weightFactor": 0.1
+    }
+  ]
+}

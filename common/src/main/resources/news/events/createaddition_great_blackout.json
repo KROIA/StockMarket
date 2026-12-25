@@ -1,0 +1,58 @@
+{
+  "id": "createaddition_great_blackout",
+  "picture": "createaddition_great_blackout.png",
+  "requiredMods": [
+    "createaddition"
+  ],
+  "headline": {
+    "en_us": "Great blackout - the town reaches for candles",
+    "zh_cn": "全城大停电——居民重拾蜡烛",
+    "de_de": "Stromausfall - die Stadt greift zur Kerze"
+  },
+  "text": {
+    "en_us": "One overloaded accumulator put out every lamp from the harbour to the town hall. Repairs are done, but trust is not: orders for electrical machines are being cancelled by candlelight.",
+    "zh_cn": "一台过载的蓄电池让从港口到镇公所的灯全灭了。线路已经修好，信任却没有：人们正借着烛光取消电力机械的订单。",
+    "de_de": "Ein überlasteter Akkumulator hat vom Hafen bis zum Rathaus alle Lampen gelöscht. Die Leitungen sind repariert, das Vertrauen noch nicht: Bei Kerzenschein werden reihenweise Bestellungen für elektrische Maschinen storniert."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "createaddition:modular_accumulator",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:alternator",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "createaddition:electric_motor",
+      "weightFactor": 0.7
+    },
+    {
+      "item": "createaddition:connector",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "createaddition:large_connector",
+      "weightFactor": 0.5
+    },
+    {
+      "item": "minecraft:candle",
+      "weightFactor": -0.5
+    },
+    {
+      "item": "minecraft:torch",
+      "weightFactor": -0.4
+    }
+  ]
+}

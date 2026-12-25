@@ -1,0 +1,51 @@
+{
+  "id": "ae2_meteorite_find",
+  "picture": "ae2_meteorite_find.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Giant meteorite found just outside town",
+    "zh_cn": "城郊发现巨型陨石",
+    "de_de": "Riesiger Meteorit vor den Toren der Stadt"
+  },
+  "text": {
+    "en_us": "A farmer looking for a lost sheep has found a huge meteorite instead. Sky stone is being carted off by the ton, and enough inscriber presses turned up inside to spoil the dealers' prices. The sheep is still missing.",
+    "zh_cn": "一位农夫出门找羊，羊没找到，却发现了一颗巨型陨石。陨石被成吨运走，里面还挖出大量压印模板，商人的高价再也撑不住了。羊至今下落不明。",
+    "de_de": "Ein Bauer suchte ein entlaufenes Schaf und fand einen riesigen Meteoriten. Himmelsstein wird nun tonnenweise abgefahren, und die vielen Gravurdrucke aus seinem Inneren verderben den Händlern die Preise. Das Schaf fehlt weiterhin."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:sky_stone_block",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:logic_processor_press",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:calculation_processor_press",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:engineering_processor_press",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "ae2:silicon_press",
+      "weightFactor": 0.8
+    }
+  ]
+}

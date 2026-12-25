@@ -1,0 +1,58 @@
+{
+  "id": "mekanism_jetpack_ban_lifted",
+  "picture": "mekanism_jetpack_ban_lifted.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Jetpacks may fly over villages again",
+    "zh_cn": "喷气背包重获村庄上空飞行许可",
+    "de_de": "Jetpacks dürfen wieder über Dörfer fliegen"
+  },
+  "text": {
+    "en_us": "The council has lifted the jetpack ban, reportedly after its own messenger arrived two days late on foot. Pilots must now keep their distance from chimneys and laundry. Dealers expect their customers back.",
+    "zh_cn": "议会解除了喷气背包禁令，据说是因为议会自己的信使徒步赶路，迟到了两天。飞行者今后须与烟囱和晾晒的衣物保持距离，商家期待顾客回流。",
+    "de_de": "Der Rat hat das Jetpackverbot aufgehoben, angeblich weil sein eigener Bote zu Fuß zwei Tage zu spät kam. Piloten müssen künftig Abstand zu Schornsteinen und Wäscheleinen halten. Die Händler rechnen mit der Rückkehr ihrer Kundschaft."
+  },
+  "category": "politics",
+  "weight": 10,
+  "markets": [
+    {
+      "item": "mekanism:jetpack",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:free_runners",
+      "weightFactor": 0.5
+    }
+  ],
+  "undoes": "mekanism_jetpack_ban",
+  "undoDelaySeconds": {
+    "min": 259200,
+    "max": 1814400
+  },
+  "undoRepeatDelaySeconds": {
+    "min": 86400,
+    "max": 259200
+  },
+  "sequences": [
+    {
+      "name": "reversal",
+      "steps": [
+        {
+          "name": "reversal",
+          "durationSeconds": {
+            "min": 28800,
+            "max": 86400
+          },
+          "targetFactor": 0.35,
+          "curve": "linear",
+          "permanent": true
+        }
+      ]
+    }
+  ],
+  "records": {
+    "mekanism_jetpack_ban": "lifted"
+  }
+}

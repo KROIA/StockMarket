@@ -1,0 +1,43 @@
+{
+  "id": "ae2_silicon_glut",
+  "picture": "ae2_silicon_glut.png",
+  "requiredMods": [
+    "ae2"
+  ],
+  "headline": {
+    "en_us": "Silicon glut: furnaces ran all weekend",
+    "zh_cn": "硅产量过剩：熔炉忘了关",
+    "de_de": "Siliziumschwemme: Öfen liefen einfach durch"
+  },
+  "text": {
+    "en_us": "Someone forgot to switch off the furnaces at the silicon works before the weekend. Now the yard is full to the fence, dealers are giving discounts, and calculation processors are getting cheaper too.",
+    "zh_cn": "硅厂周末前有人忘了关熔炉。如今厂院里的硅堆到了围栏边，商人打折甩卖，运算处理器也跟着降价。",
+    "de_de": "Im Siliziumwerk hat vor dem Wochenende jemand vergessen, die Öfen abzustellen. Jetzt ist der Hof bis zum Zaun voll, die Händler gewähren Rabatte, und auch Kalkulationsprozessoren werden billiger."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.25,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "ae2:silicon",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "ae2:calculation_processor",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "ae2:logic_processor",
+      "weightFactor": 0.2
+    }
+  ]
+}

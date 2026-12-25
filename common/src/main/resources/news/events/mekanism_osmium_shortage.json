@@ -1,0 +1,58 @@
+{
+  "id": "mekanism_osmium_shortage",
+  "picture": "mekanism_osmium_shortage.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Osmium runs out - circuit makers panic",
+    "zh_cn": "锇告急，电路厂商慌了神",
+    "de_de": "Osmium wird knapp - Schaltkreisbauer in Not"
+  },
+  "text": {
+    "en_us": "Flooding has closed the most important osmium mine, and the pumps are waiting for spare parts made of osmium. Circuit makers are paying steep premiums for every ingot they can find.",
+    "zh_cn": "最重要的锇矿因透水而关闭，而抽水泵正等着用锇制造的备件。电路厂商正高价抢购能找到的每一块锇锭。",
+    "de_de": "Ein Wassereinbruch hat das wichtigste Osmiumbergwerk stillgelegt, und die Pumpen warten auf Ersatzteile aus Osmium. Die Schaltkreisbauer zahlen für jeden Barren, den sie auftreiben, happige Aufschläge."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.35,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:osmium_ore",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:deepslate_osmium_ore",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:raw_osmium",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:ingot_osmium",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:basic_control_circuit",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "mekanism:ingot_refined_obsidian",
+      "weightFactor": 0.3
+    },
+    {
+      "item": "mekanism:steel_casing",
+      "weightFactor": 0.2
+    }
+  ]
+}
