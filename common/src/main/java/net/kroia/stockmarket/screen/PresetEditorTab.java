@@ -378,6 +378,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     }
                     editedPresets.clear();
                     categoryModified = false;
+                    presetsChanged();
                     buildCategoryButtons();
                     rebuildItemGrid();
                 } else {
@@ -403,6 +404,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
                         MarketPresetCategory cat = findCategory(oldName);
                         if (cat != null) cat.setCategory(name);
                         selectedCategory = name;
+                        presetsChanged();
                         buildCategoryButtons();
                     } else {
                         warn("Failed to rename category");

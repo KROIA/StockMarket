@@ -81,6 +81,9 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-526: only existing items in the vanilla defaults, and old files get the new id
         addTest("default_presets_vanilla_ids_exist", this::test_vanillaIdsExist);
         addTest("retired_item_id_migrated_on_load", this::test_retiredItemMigrated);
+        // SM-527: enchanted books are told apart by their data
+        addTest("preset_save_keeps_other_item_variants", this::test_replaceSameItem);
+        addTest("deleted_enchanted_book_stays_deleted", this::test_deletedBookStaysDeleted);
     }
 
     /** The default EnchantedBook category holds sharpness 1..5 and one preset per enchantment level. */
@@ -148,6 +151,51 @@ public class MarketPresetTestSuite extends TestSuite {
             r = assertEquals("no duplicate", 1, both.size());
             if (!r.passed()) return r;
             return assertEquals("the turtle_scute entry stays", 5.0f, both.get(0).getDefaultPrice());
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /** Saving a preset for sharpness V replaces that book only. */
+    private TestResult test_replaceSameItem() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var access = getServer().registryAccess();
+        MarketPreset.setRegistryAccess(access);
+        var books = DefaultPresets.enchantedBooks(access).getPresets();
+        var five = sharpnessBook(access, 5, 1);
+        MarketPreset added = new MarketPreset("minecraft:enchanted_book",
+                MarketPreset.serializeItemStack(five).getAsJsonObject("components"), 999f, 1f);
+        var result = MarketPreset.replaceSameItem(books, added);
+        TestResult r = assertEquals("one book replaced, the others kept", books.size(), result.size());
+        if (!r.passed()) return r;
+        r = assertTrue("sharpness V has the new values", MarketPreset.findFor(result, five) == added);
+        if (!r.passed()) return r;
+        return assertNotNull("sharpness IV kept", MarketPreset.findFor(result, sharpnessBook(access, 4, 1)));
+    }
+
+    /** A default book an admin deleted is not added again at the next load. */
+    private TestResult test_deletedBookStaysDeleted() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var access = getServer().registryAccess();
+        MarketPreset.setRegistryAccess(access);
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_book_test");
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, access);
+            var category = manager.getCategory("EnchantedBook");
+            int size = category.getPresets().size();
+            category.getPresets().remove(0);
+            manager.saveCategory(dir, category);
+
+            MarketPresetManager reloaded = new MarketPresetManager();
+            reloaded.loadOrGenerate(dir, access);
+            return assertEquals("deleted book stays deleted", size - 1, reloaded.getCategory("EnchantedBook").getPresets().size());
         } catch (IOException e) {
             return fail("temp dir setup failed: " + e);
         } finally {

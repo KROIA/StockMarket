@@ -34,6 +34,9 @@ public class MarketPresetManager {
     /** SM-523: file in the preset directory listing the mod categories already generated, one name per line. */
     public static final String MOD_CATEGORY_MARKER = "generated_mod_categories.txt";
 
+    /** SM-527: file in the preset directory listing the default enchanted books already offered, one key per line. */
+    public static final String BOOK_MARKER = "generated_enchanted_books.txt";
+
     private final List<MarketPresetCategory> categories = new ArrayList<>();
 
     /** The mod's own lang files (language code to texts), read on first use after each load. */
@@ -58,12 +61,14 @@ public class MarketPresetManager {
             if (!hasFiles) {
                 // First startup: generate defaults and write to JSON
                 Files.deleteIfExists(presetDir.resolve(MOD_CATEGORY_MARKER)); // SM-523: full regeneration
+                Files.deleteIfExists(presetDir.resolve(BOOK_MARKER));
                 List<MarketPresetCategory> defaults = DefaultPresets.generate(registries);
                 for (MarketPresetCategory cat : defaults) {
                     fillDisplayName(cat);
                     saveCategory(presetDir, cat);
                 }
                 categories.addAll(defaults);
+                if (registries != null) addMissingEnchantedBooks(presetDir, registries); // only marks them as offered
                 StockMarketMod.LOGGER.info("Generated {} default market preset files", defaults.size());
             } else {
                 // Load existing JSON files. Before deserializing, forward-merge any fields
@@ -227,22 +232,19 @@ public class MarketPresetManager {
     /**
      * SM-515: older preset files hold only the max-level book per enchantment. Appends the default single-enchantment
      * books (every level) that the loaded "EnchantedBook" category lacks; existing entries are never changed.
-     * Caveat: a default book an admin deleted comes back on the next start.
+     * SM-527: each book is offered once ({@link #BOOK_MARKER}), so one an admin deletes stays deleted.
      */
-    private void addMissingEnchantedBooks(Path presetDir, RegistryAccess registries) {
+    private void addMissingEnchantedBooks(Path presetDir, RegistryAccess registries) throws IOException {
         MarketPresetCategory cat = getCategory("EnchantedBook");
         if (cat == null) return;
-        boolean added = false;
-        for (MarketPreset d : DefaultPresets.enchantedBooks(registries).getPresets()) {
-            boolean exists = false;
-            for (MarketPreset p : cat.getPresets())
-                if (p.getItemId().equals(d.getItemId()) && java.util.Objects.equals(p.components(), d.components())) { exists = true; break; }
-            if (!exists) { cat.getPresets().add(d); added = true; }
-        }
-        if (!added) return;
-        try { saveCategory(presetDir, cat); } catch (IOException e) {
-            StockMarketMod.LOGGER.error("Failed to save category: {}", cat.getCategory(), e);
-        }
+        int before = cat.getPresets().size();
+        addOnce(presetDir.resolve(BOOK_MARKER), DefaultPresets.enchantedBooks(registries).getPresets(),
+                MarketPreset::getUniqueKey, d -> true, d -> {
+                    for (MarketPreset p : cat.getPresets())
+                        if (p.getItemId().equals(d.getItemId()) && java.util.Objects.equals(p.components(), d.components())) return;
+                    cat.getPresets().add(d);
+                });
+        if (cat.getPresets().size() != before) saveCategory(presetDir, cat);
     }
 
     public void saveCategory(Path presetDir, MarketPresetCategory category) throws IOException {

@@ -141,11 +141,6 @@ public abstract class IndexClient extends StockMarketGuiElement {
         return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
-    /** @return the item number of an item (registered on the way when new), for creating its market */
-    public static CompletableFuture<ItemID> itemIdOf(String itemName) {
-        return ItemID.getOrRegisterFromItemStackClientSide(stackOf(itemName));
-    }
-
     /** @return the market preset catalog (master side files, via requests) */
     public static net.kroia.stockmarket.api.preset.IAsyncPresetManager presetManager() { return BACKEND_INSTANCES.PRESET_MANAGER; }
 
