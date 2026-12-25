@@ -453,7 +453,13 @@ public final class DepthMemory
             int key = key(k, above);
             if (key != lastKey)
             {
-                last = slots.computeIfAbsent(key, x -> new double[5]);
+                // Not computeIfAbsent: on this hot path Java 21's JIT compiler can crash the whole JVM in it.
+                last = slots.get(key);
+                if (last == null)
+                {
+                    last = new double[5];
+                    slots.put(key, last);
+                }
                 lastKey = key;
             }
             return last;
