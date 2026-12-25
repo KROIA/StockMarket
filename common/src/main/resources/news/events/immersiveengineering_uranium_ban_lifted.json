@@ -1,0 +1,58 @@
+{
+  "id": "immersiveengineering_uranium_ban_lifted",
+  "picture": "immersiveengineering_uranium_ban_lifted.png",
+  "requiredMods": [
+    "immersiveengineering"
+  ],
+  "headline": {
+    "en_us": "Uranium may be traded again",
+    "zh_cn": "铀交易解禁",
+    "de_de": "Uran darf wieder gehandelt werden"
+  },
+  "text": {
+    "en_us": "The council has lifted the uranium ban on condition that every ingot is kept in a lead box and well away from kitchens. Workshops are placing orders again, and demand is expected to return.",
+    "zh_cn": "议会解除了禁铀令，条件是每块铀锭都必须装进铅盒，并且远离厨房。工坊重新开始下单，需求有望回升。",
+    "de_de": "Der Rat hat das Uranverbot aufgehoben, sofern jeder Barren in einer Bleikiste liegt und der Küche fernbleibt. Die Werkstätten bestellen wieder, und die Nachfrage dürfte zurückkehren."
+  },
+  "category": "politics",
+  "weight": 10,
+  "markets": [
+    {
+      "item": "immersiveengineering:raw_uranium",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "immersiveengineering:ingot_uranium",
+      "weightFactor": 1.0
+    }
+  ],
+  "undoes": "immersiveengineering_uranium_ban",
+  "undoDelaySeconds": {
+    "min": 259200,
+    "max": 1814400
+  },
+  "undoRepeatDelaySeconds": {
+    "min": 86400,
+    "max": 259200
+  },
+  "sequences": [
+    {
+      "name": "reversal",
+      "steps": [
+        {
+          "name": "reversal",
+          "durationSeconds": {
+            "min": 28800,
+            "max": 86400
+          },
+          "targetFactor": 0.35,
+          "curve": "linear",
+          "permanent": true
+        }
+      ]
+    }
+  ],
+  "records": {
+    "immersiveengineering_uranium_ban": "lifted"
+  }
+}

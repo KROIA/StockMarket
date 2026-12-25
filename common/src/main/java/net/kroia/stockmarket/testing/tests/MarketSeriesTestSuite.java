@@ -340,10 +340,10 @@ public class MarketSeriesTestSuite extends TestSuite
             record(OI_SHORT, id, 3, t);
             var anon = request.handleOnMasterServer(in, "", null).get(30, TimeUnit.SECONDS);
             if (anon.success() || !anon.series().isEmpty()) return fail("no sender was served");
-            markets.setStockmarketAdminMode(player, false);
+            fixture.setStockmarketAdmin(player, false);
             var plain = request.handleOnMasterServer(in, "", player).get(30, TimeUnit.SECONDS);
             if (plain.success() || !plain.series().isEmpty()) return fail("a non-admin was served");
-            markets.setStockmarketAdminMode(player, true); // admin, but not an online operator: still refused
+            fixture.setStockmarketAdmin(player, true); // admin, but not an online operator: still refused
             var offline = request.handleOnMasterServer(in, "", player).get(30, TimeUnit.SECONDS);
             if (offline.success()) return fail("a player that is not an online operator was served");
             var slave = request.handleOnMasterServer(in, "untrusted_slave_450", player).get(30, TimeUnit.SECONDS);

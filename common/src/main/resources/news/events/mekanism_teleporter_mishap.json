@@ -1,0 +1,42 @@
+{
+  "id": "mekanism_teleporter_mishap",
+  "picture": "mekanism_teleporter_mishap.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Teleporter delivers trader without trousers",
+    "zh_cn": "传送机出岔子，商人到了裤子没到",
+    "de_de": "Teleporter liefert Händler ohne Hose"
+  },
+  "text": {
+    "en_us": "A respected trader stepped into a teleporter and arrived at the trade fair on time, but without trousers. The trousers have since turned up in the Nether. Until the cause is found, travellers prefer the minecart.",
+    "zh_cn": "一位体面的商人走进传送机，准时抵达了交易会，裤子却没跟来。后来裤子在下界被找到。在查明原因之前，旅客们宁愿坐矿车。",
+    "de_de": "Ein angesehener Händler stieg in einen Teleporter und kam pünktlich auf der Handelsmesse an, allerdings ohne Hose. Die ist inzwischen im Nether aufgetaucht. Bis die Ursache geklärt ist, reisen viele lieber per Lore."
+  },
+  "category": "disaster",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "crash",
+    "peakFactor": -0.3,
+    "durationSeconds": 900,
+    "reversal": "exponential",
+    "reversalSeconds": 4500,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "mekanism:teleporter",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "minecraft:ender_pearl",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:minecart",
+      "weightFactor": -0.3
+    }
+  ]
+}

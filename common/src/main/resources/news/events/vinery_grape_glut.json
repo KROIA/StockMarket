@@ -1,0 +1,67 @@
+{
+  "id": "vinery_grape_glut",
+  "picture": "vinery_grape_glut.png",
+  "requiredMods": [
+    "vinery"
+  ],
+  "headline": {
+    "en_us": "Bumper harvest: nobody can press this fast",
+    "zh_cn": "葡萄大丰收，榨都榨不过来",
+    "de_de": "Rekordernte: So schnell keltert niemand"
+  },
+  "text": {
+    "en_us": "The vines have carried twice as much as last year, and carts full of grapes are queuing in front of every winery. Growers sell at any price before the fruit turns. The coopers and glassblowers are not complaining.",
+    "zh_cn": "今年的葡萄产量是去年的两倍，满载葡萄的大车在每家酒庄门前排起长队。种植户赶在果子变坏前不计价格地抛售。箍桶匠和玻璃匠倒是毫无怨言。",
+    "de_de": "Die Reben haben doppelt so viel getragen wie im Vorjahr, und vor jeder Kelterei stauen sich die Karren voller Trauben. Die Winzer verkaufen zu jedem Preis, bevor die Früchte verderben. Küfer und Glasbläser beklagen sich nicht."
+  },
+  "category": "commodities",
+  "weight": 6,
+  "cooldownSeconds": 10800,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2400,
+    "reversal": "ramp",
+    "reversalSeconds": 2400,
+    "noise": 0.03
+  },
+  "markets": [
+    {
+      "item": "vinery:red_grape",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:white_grape",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "vinery:savanna_grapes_red",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:savanna_grapes_white",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:taiga_grapes_red",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:taiga_grapes_white",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "vinery:red_wine",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "vinery:wine_bottle",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "vinery:fermentation_barrel",
+      "weightFactor": -0.3
+    }
+  ]
+}

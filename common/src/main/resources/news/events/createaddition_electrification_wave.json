@@ -1,0 +1,59 @@
+{
+  "id": "createaddition_electrification_wave",
+  "picture": "createaddition_electrification_wave.png",
+  "requiredMods": [
+    "createaddition"
+  ],
+  "headline": {
+    "en_us": "Power lines for all - towns rush to get wired",
+    "zh_cn": "家家通电——各镇争相架设电线",
+    "de_de": "Strom für alle - Städte verlegen eilig Kabel"
+  },
+  "text": {
+    "en_us": "One village strung up its first cables, and now no mayor wants to govern the last dark town. Connectors and copper wire are sold before they are unpacked, while torch sellers are looking for other work.",
+    "zh_cn": "一座村庄刚架起第一批电线，如今哪位镇长都不愿自己的小镇最后一个摸黑。接线器和铜线还没拆箱就已售出，卖火把的小贩则在另谋生路。",
+    "de_de": "Ein Dorf hat seine ersten Leitungen gespannt, und nun will kein Bürgermeister die letzte dunkle Stadt regieren. Netzanschlüsse und Kupferkabel sind verkauft, bevor sie ausgepackt sind, während sich die Fackelhändler nach anderer Arbeit umsehen."
+  },
+  "category": "economy",
+  "weight": 4,
+  "cooldownSeconds": 43200,
+  "impact": {
+    "type": "trend",
+    "peakFactor": 0.35,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 3000,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "createaddition:connector",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:large_connector",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:copper_wire",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "createaddition:copper_spool",
+      "weightFactor": 0.8
+    },
+    {
+      "item": "createaddition:spool",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "minecraft:copper_ingot",
+      "weightFactor": 0.2
+    },
+    {
+      "item": "minecraft:torch",
+      "weightFactor": -0.3
+    }
+  ]
+}

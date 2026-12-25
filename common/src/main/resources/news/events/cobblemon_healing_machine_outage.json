@@ -1,0 +1,58 @@
+{
+  "id": "cobblemon_healing_machine_outage",
+  "picture": "cobblemon_healing_machine_outage.png",
+  "requiredMods": [
+    "cobblemon"
+  ],
+  "headline": {
+    "en_us": "Healing machines down across the region",
+    "zh_cn": "全地区治疗仪集体停机",
+    "de_de": "Heiler-Geräte in der ganzen Region ausgefallen"
+  },
+  "text": {
+    "en_us": "The machines hum, blink and heal nobody. Until the engineers find the fault, trainers are falling back on potions, revives and grandmother's leek compress.",
+    "zh_cn": "机器嗡嗡作响、灯光闪烁，却谁也治不好。在工程师找出故障之前，训练家们只能靠伤药、活力碎片和奶奶的疗草敷包应急。",
+    "de_de": "Die Geräte summen, blinken und heilen niemanden. Bis die Techniker den Fehler finden, greifen Trainer zu Tränken, Belebern und Großmutters Lauchwickel."
+  },
+  "category": "technology",
+  "weight": 4,
+  "cooldownSeconds": 21600,
+  "impact": {
+    "type": "shock",
+    "peakFactor": 0.3,
+    "durationSeconds": 1800,
+    "reversal": "exponential",
+    "reversalSeconds": 3600,
+    "noise": 0.05
+  },
+  "markets": [
+    {
+      "item": "cobblemon:potion",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:hyper_potion",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:revive",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "cobblemon:max_revive",
+      "weightFactor": 0.6
+    },
+    {
+      "item": "cobblemon:medicinal_leek",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "cobblemon:revival_herb",
+      "weightFactor": 0.4
+    },
+    {
+      "item": "cobblemon:healing_machine",
+      "weightFactor": -0.4
+    }
+  ]
+}

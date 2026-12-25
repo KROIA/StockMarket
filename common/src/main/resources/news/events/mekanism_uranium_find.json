@@ -1,0 +1,51 @@
+{
+  "id": "mekanism_uranium_find",
+  "picture": "mekanism_uranium_find.png",
+  "requiredMods": [
+    "mekanism"
+  ],
+  "headline": {
+    "en_us": "Miners strike a huge uranium deposit",
+    "zh_cn": "矿工发现巨型铀矿",
+    "de_de": "Bergleute stoßen auf riesiges Uranvorkommen"
+  },
+  "text": {
+    "en_us": "A mining crew noticed that its lunch was glowing and dug a little deeper. The deposit is enormous, and uranium prices are sliding. Geiger counters and hazmat gowns, however, are suddenly in demand.",
+    "zh_cn": "一队矿工发现自己的午饭在发光，便又往下挖了一点。矿藏规模惊人，铀价应声下滑，盖革计数器和防辐射外衣却突然抢手起来。",
+    "de_de": "Einem Bergbautrupp fiel auf, dass sein Mittagessen leuchtete, und er grub ein Stück tiefer. Das Vorkommen ist gewaltig, der Uranpreis rutscht ab. Geigerzähler und Strahlenschutzoberteile sind dagegen plötzlich gefragt."
+  },
+  "category": "commodities",
+  "weight": 5,
+  "cooldownSeconds": 14400,
+  "impact": {
+    "type": "trend",
+    "peakFactor": -0.3,
+    "rampUpSeconds": 900,
+    "durationSeconds": 2700,
+    "reversal": "ramp",
+    "reversalSeconds": 2700,
+    "noise": 0.04
+  },
+  "markets": [
+    {
+      "item": "mekanism:uranium_ore",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:raw_uranium",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:ingot_uranium",
+      "weightFactor": 1.0
+    },
+    {
+      "item": "mekanism:geiger_counter",
+      "weightFactor": -0.3
+    },
+    {
+      "item": "mekanism:hazmat_gown",
+      "weightFactor": -0.3
+    }
+  ]
+}

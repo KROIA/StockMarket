@@ -167,7 +167,15 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         for (int i = 0; i < bad.length; i++)
             if (!isError(refused[i], bad[i]))
                 return fail("case " + i + " not refused with: " + bad[i]);
-        return host.views == 1 ? pass("tag format and the four refusals ok") : fail("a refused view was applied");
+        if (host.views != 1)
+            return fail("a refused view was applied");
+        // SM-527: an item price is never below zero, an index price can be
+        if (!isError(await(logic.setView(10, 0, -5, 5, null)), "price range must be 0 <= minPrice < maxPrice"))
+            return fail("negative price accepted for an item market");
+        host.market = net.kroia.stockmarket.investment.IndexTrading.key(1);
+        if (!ok(await(logic.setView(10, 0, -5, 5, null))) || NbtCompat.getDouble(host.view, "viewY") != -5)
+            return fail("negative price refused for an index");
+        return pass("tag format, refusals and negative index prices ok");
     }
 
     private TestResult keepsTimeframe() throws Exception {
