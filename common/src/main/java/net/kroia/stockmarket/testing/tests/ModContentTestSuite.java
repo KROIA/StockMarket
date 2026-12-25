@@ -1,6 +1,9 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
+import net.kroia.banksystem.minecraft.item.BankSystemItems;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.investment.IndexDefinition;
@@ -13,6 +16,7 @@ import net.kroia.stockmarket.pluginsystem.plugins.NewsPlugin;
 import net.kroia.stockmarket.stockmarket.market.preset.DefaultPresets;
 import net.kroia.stockmarket.stockmarket.market.preset.IndexPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.IndexPresetManager;
+import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.marketmanager.MarketManager;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
@@ -24,6 +28,7 @@ import net.kroia.testkit.TestSuite;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,6 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -71,6 +77,7 @@ public class ModContentTestSuite extends TestSuite {
         addTest("mod_item_ids_exist", this::test_itemIdsExist);
         addTest("mod_events_load_clean", this::test_eventsLoadClean);
         addTest("mod_markets_indexes_and_news_work", this::test_contentWorks);
+        addTest("vinery_wine_sells_as_plain_item", requiresMod("vinery", this::test_vineryWine));
     }
 
     // ── the content of the installed mods ────────────────────────────────
@@ -209,6 +216,72 @@ public class ModContentTestSuite extends TestSuite {
             fixture.cleanup();
             deleteRecursively(dir);
         }
+    }
+
+    /**
+     * BS-358: a wine that carries a date but has effect level 0 is the plain item of the preset's market and sells
+     * there; a wine of a higher level is another item and stays in the bank.
+     */
+    private TestResult test_vineryWine() {
+        if (backend == null) return pass("checked on the master only");
+        TestFixture fixture = new TestFixture("vinerywine");
+        fixture.setBackend(backend);
+        try {
+            ItemStack plain = registeredItems().get("vinery:red_wine").getDefaultInstance();
+            IServerMarket market = fixture.createMarket("wine", plain);
+            ItemID wine = market.getItemID();
+            // the plain wine with the fixture's marker, so no live market is touched
+            ItemStack bottle = ItemIDManager.getItemIDMap().get(wine).copy();
+
+            ItemStack young = aged(bottle, 1);
+            TestResult r = assertFalse("the young bottle carries a date", ItemStack.isSameItemSameComponents(bottle, young));
+            if (!r.passed()) return r;
+            ItemID youngID = ItemIDManager.getItemID(young);
+            r = assertEquals("dated level 0 wine is the market's item", wine, youngID);
+            if (!r.passed()) return r;
+            // 2 * 144 days = effect level 2 with Vinery's default config
+            ItemID oldID = ItemIDManager.registerItemStackServerSide_direct(aged(bottle, 288));
+            r = assertTrue("level 2 wine is another item", oldID.isValid() && !oldID.equals(wine));
+            if (!r.passed()) return r;
+
+            ItemID money = ItemID.getOrRegisterFromItemStackServerSide_direct(BankSystemItems.MONEY.get().getDefaultInstance());
+            long one = backend.BANK_SYSTEM_API.getServerBankManager().getSync().getItemFractionScaleFactor();
+            IServerBankAccount account = fixture.createBankAccount("seller");
+            account.createBank(money, 0);
+            account.createBank(youngID, one);
+            account.createBank(oldID, one);
+
+            market.test_setDefaultVolumeProviderFunction(price -> 5f);
+            market.test_setCurrentMarketPrice(10);
+            market.test_clearOrderbook();
+            Order sell = new Order(wine, Order.Type.MARKET, -one, market.getCurrentMarketPrice(), 0, UUID.randomUUID(),
+                    account.getAccountNumber());
+            market.putOrder(sell);
+            market.update();
+
+            r = assertTrue("sell order filled: " + sell, sell.isFilled());
+            if (!r.passed()) return r;
+            r = assertEquals("young wine sold", 0L, account.getBank(wine).getTotalBalance());
+            if (!r.passed()) return r;
+            r = assertEquals("level 2 wine not sold", one, account.getBank(oldID).getTotalBalance());
+            if (!r.passed()) return r;
+            return pass("level 0 wine sells on the preset's item, level 2 wine is separate");
+        } finally {
+            fixture.cleanup();
+        }
+    }
+
+    /** A copy of {@code wine} aged with Vinery's own setter (Vinery isn't on the compile path). */
+    private ItemStack aged(ItemStack wine, int days) {
+        ItemStack stack = wine.copy();
+        try {
+            Class.forName("net.satisfy.vinery.core.wine.WineYears")
+                    .getMethod("setWineAgeDays", ItemStack.class, Level.class, int.class)
+                    .invoke(null, stack, getServer().overworld(), days);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        return stack;
     }
 
     private static void deleteRecursively(Path dir) {
