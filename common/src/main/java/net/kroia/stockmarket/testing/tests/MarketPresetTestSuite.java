@@ -787,7 +787,8 @@ public class MarketPresetTestSuite extends TestSuite {
             for (var m : e.getAsJsonArray("requiredMods")) {
                 allowed.add(m.getAsString());
                 modsWithNews.add(m.getAsString());
-                if (!mods.contains(m.getAsString())) problems.add(id + ": unknown mod " + m.getAsString());
+                // a mod can bring items of another one it bundles (Create Aeronautics: "simulated")
+                if (!mods.contains(m.getAsString()) && items.stream().noneMatch(i -> i.startsWith(m.getAsString() + ":"))) problems.add(id + ": unknown mod " + m.getAsString());
                 if (Set.of("createaddition", "aeronautics", "offroad").contains(m.getAsString())) allowed.add("create"); // Create addons
             }
             var markets = e.getAsJsonArray("markets");
