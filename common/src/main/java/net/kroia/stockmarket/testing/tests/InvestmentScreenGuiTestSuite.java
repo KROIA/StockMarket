@@ -1247,6 +1247,9 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                         + await(c.server().submit(() -> markets.marketExists(plain)), WAIT_MS) + ")");
             if (!hadPlain && await(c.server().submit(() -> markets.marketExists(plain)), WAIT_MS))
                 return fail("a market for the plain enchanted book was created too");
+            // the dialog must also find that market again for a client-made copy of the book, or it reports a missing market
+            if (!Gui.waitUntil(() -> id.equals(net.kroia.stockmarket.screen.index.IndexClient.marketOf(target)), OPEN_TICKS))
+                return fail("the Create Index tab does not find the book's new market");
             return pass("the manual market belongs to the enchanted book");
         } finally {
             Gui.close();

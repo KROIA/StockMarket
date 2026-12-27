@@ -140,6 +140,7 @@ public class WebInterfaceTestSuite extends TestSuite {
         addTest("occupied_port_rejected_start_fails_cleanly", this::test_occupiedPort);
         addTest("icon_path_validation", this::test_iconPathValidation);
         addTest("serves_page_and_json", this::test_servesPageAndJson);
+        addTest("wrong_item_market_unlisted_book_without_owners", this::test_wrongItemAndOwners);
         addTest("settings_change_moves_port", this::test_settingsChangeMovesPort);
         addTest("mod_settings_set_rejects_game_port", this::test_setRejectsReservedPort);
         addTest("slave_never_starts", this::test_slaveNeverStarts);
@@ -270,6 +271,65 @@ public class WebInterfaceTestSuite extends TestSuite {
             if (marketShort != -1)
                 backend.ORDER_RECORD_MANAGER.removeHistory(Optional.empty(), Optional.empty(), Optional.empty(),
                         Optional.of(new EqualityFilter(marketShort)));
+            fixture.cleanup();
+        }
+    }
+
+    /** SM-256: /api/markets leaves a wrong-item market out. Privacy: a resting order in the book carries no owner. */
+    private TestResult test_wrongItemAndOwners() {
+        if (!isMaster())
+            return skip("master only");
+        StockMarketModSettings.Integrations s = backend.SERVER_SETTINGS.INTEGRATIONS;
+        boolean enabledBefore = Boolean.TRUE.equals(s.WEB_INTERFACE_ENABLED.get());
+        int portBefore = s.WEB_INTERFACE_PORT.get();
+        TestFixture fixture = new TestFixture("WebWrongItem");
+        fixture.setBackend(backend);
+        var smm = backend.MARKET_MANAGER.getServerMarketManager();
+        var live = smm.test_getMarkets();
+        try {
+            var healthy = (net.kroia.stockmarket.stockmarket.market.ServerMarket) fixture.createMarket("healthy");
+            var other = (net.kroia.stockmarket.stockmarket.market.ServerMarket) fixture.createMarket("wrong");
+            ItemID ok = healthy.getItemID(), wrongID = other.getItemID();
+            UUID player = UUID.randomUUID();
+            var account = fixture.createBankAccount("owner");
+            var bank = account.createBank(ok, 500);
+            if (bank == null || bank.lockAmount(200) != net.kroia.banksystem.api.bank.BankStatus.SUCCESS) return fail("could not lock");
+            healthy.test_setCurrentMarketPrice(100);
+            healthy.getOrderbook().putOrder(new net.kroia.stockmarket.stockmarket.market.core.order.Order(ok,
+                    net.kroia.stockmarket.stockmarket.market.core.order.Order.Type.LIMIT, -200, 100_000, 0, player, account.getAccountNumber()));
+            net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+            other.save(tag);
+            tag.put("item", net.kroia.banksystem.util.ItemStackNbt.save(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK),
+                    TestFixture.registryAccess(), new net.minecraft.nbt.CompoundTag()));
+            var wrong = new net.kroia.stockmarket.stockmarket.market.ServerMarket(wrongID);
+            wrong.load(tag);
+            var markets = new java.util.HashMap<>(smm.test_getMarkets());
+            markets.put(wrongID, wrong);
+            smm.test_setMarkets(markets);
+
+            int port = freePort();
+            s.WEB_INTERFACE_ENABLED.set(true);
+            s.WEB_INTERFACE_PORT.set(port);
+            StockMarketWebInterface.apply(backend);
+            String list = get(port, "/api/markets?wrongitem").body(); // own cache key
+            TestResult r = assertTrue("healthy listed, wrong-item not: " + list,
+                    list.contains("\"id\":" + ok.getShort() + ",") && !list.contains("\"id\":" + wrongID.getShort() + ","));
+            if (!r.passed()) return r;
+            String body = get(port, "/api/book?market=" + ok.getShort()).body();
+            var orders = com.google.gson.JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("orders");
+            r = assertEquals("one aggregated order: " + body, 1, orders.size());
+            if (!r.passed()) return r;
+            r = assertEquals("only price and volumes, no owner", java.util.Set.of("p", "buy", "sell", "count"),
+                    orders.get(0).getAsJsonObject().keySet());
+            if (!r.passed()) return r;
+            return assertFalse("player UUID in the book", body.contains(player.toString()));
+        } catch (Exception e) {
+            return fail("unexpected exception: " + e);
+        } finally {
+            s.WEB_INTERFACE_ENABLED.set(enabledBefore);
+            s.WEB_INTERFACE_PORT.set(portBefore);
+            StockMarketWebInterface.apply(backend);
+            smm.test_setMarkets(live);
             fixture.cleanup();
         }
     }

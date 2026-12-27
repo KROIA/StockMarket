@@ -3,6 +3,13 @@ package net.kroia.stockmarket.testing.tests;
 import net.kroia.banksystem.api.bank.BankStatus;
 import net.kroia.banksystem.api.bank.IServerBank;
 import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
+import net.kroia.banksystem.banking.BankPermission;
+import net.kroia.banksystem.integration.computercraft.settings.InterfaceRight;
+import net.kroia.banksystem.integration.computercraft.settings.InterfaceSettings;
+import net.kroia.banksystem.banking.User;
+import net.kroia.stockmarket.integration.computercraft.DisplayViewLogic;
+import net.kroia.stockmarket.integration.computercraft.MarketInterfaceLogic;
+import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemStackNbt;
 import net.kroia.banksystem.util.VolatileItemComponents;
@@ -67,6 +74,8 @@ public class WrongItemMarketTestSuite extends TestSuite {
         addTest("wrongItem_noFalseAlarm", this::test_noFalseAlarm);
         addTest("wrongItem_listedForAdminsOnly", this::test_listed);
         addTest("wrongItem_joinNoticeForAdminsOnly", this::test_joinNotice);
+        addTest("wrongItem_realSaveFiles_orderAndLockSurviveRestarts", this::test_realFiles);
+        addTest("wrongItem_scriptsAndHistory_nameTheOriginalItem", this::test_names);
     }
 
     @Override
@@ -307,5 +316,121 @@ public class WrongItemMarketTestSuite extends TestSuite {
             smm.test_setMarkets(live);
         }
         return pass("only admins are told about wrong-item markets");
+    }
+
+    /** The market's entry in the market files, with its stored item replaced; returns the item stored before. */
+    private net.minecraft.nbt.Tag swapSavedItem(ItemID id, net.minecraft.nbt.Tag item) {
+        var files = backend.DATA_MANAGER;
+        var path = files.getAbsoluteSavePath("MarketManager");
+        Map<String, ListTag> data = files.readDataCompoundListMap(path);
+        ListTag markets = data.get("markets");
+        for (int i = 0; i < markets.size(); i++) {
+            CompoundTag entry = NbtCompat.getCompound(markets, i);
+            if (!id.equals(ItemID.createFromTag(entry))) continue;
+            net.minecraft.nbt.Tag before = entry.get("item").copy();
+            if (item != null) {
+                entry.put("item", item);
+                if (!files.saveDataCompoundListMap(path, data)) throw new IllegalStateException("market files not written");
+            }
+            return before;
+        }
+        throw new IllegalStateException("market " + id + " is not in the market files");
+    }
+
+    /** A real restart through the market files: save, the item changes, load, save, load, the item comes back. */
+    private TestResult test_realFiles() {
+        var market = (ServerMarket) fixture.createMarket("reload");
+        ItemID id = market.getItemID();
+        IServerBankAccount account = fixture.createBankAccount("restart");
+        IServerBank bank = account.createBank(id, 500);
+        if (bank == null || bank.lockAmount(200) != BankStatus.SUCCESS) return fail("could not lock the items");
+        market.test_setCurrentMarketPrice(100);
+        market.getOrderbook().putOrder(new Order(id, Order.Type.LIMIT, -200, 100_000, 0, UUID.randomUUID(), account.getAccountNumber()));
+        ServerMarketManager smm = backend.MARKET_MANAGER.getServerMarketManager();
+        var live = smm.test_getMarkets();
+        var server = UtilitiesPlatform.getServer();
+        try {
+            if (!backend.DATA_MANAGER.save(server)) return fail("save failed");
+            net.minecraft.nbt.Tag original = swapSavedItem(id, itemTag(new ItemStack(Items.STICK)));
+            for (int restart = 1; restart <= 2; restart++) {
+                if (!backend.DATA_MANAGER.loadTradingData()) return fail("load failed");
+                ServerMarket loaded = smm.getServerMarket(id);
+                if (loaded == null || !loaded.hasWrongItem() || !loaded.isUnderMaintenance())
+                    return fail("restart " + restart + ": the market is not closed as wrong-item");
+                if (loaded.getLimitOrders().size() != 1 || bank.getLockedBalance() != 200)
+                    return fail("restart " + restart + ": orders " + loaded.getLimitOrders().size() + ", locked " + bank.getLockedBalance());
+                if (!backend.DATA_MANAGER.save(server)) return fail("save of the closed market failed");
+            }
+            if (!"minecraft:stick".equals(NbtCompat.getString((CompoundTag) swapSavedItem(id, null), "id")))
+                return fail("the original item was not kept in the files");
+            swapSavedItem(id, original);
+            if (!backend.DATA_MANAGER.loadTradingData()) return fail("load failed");
+            ServerMarket back = smm.getServerMarket(id);
+            if (back == null || back.hasWrongItem() || back.isUnderMaintenance()) return fail("the market did not reopen");
+            if (back.getLimitOrders().size() != 1 || back.getLimitOrders().get(0).getRemainingVolume() != -200 || bank.getLockedBalance() != 200)
+                return fail("order or locked items lost: " + back.getLimitOrders().size() + " / " + bank.getLockedBalance());
+            return pass("the order and its locked items survive restarts with and without the right item");
+        } finally {
+            smm.test_setMarkets(live);
+            backend.DATA_MANAGER.save(server); // files match the live markets again
+        }
+    }
+
+    private static Object[] result(java.util.concurrent.CompletableFuture<Object[]> future) throws Exception {
+        return future.get(10, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    /** What Lua scripts and the history name a wrong-item market's item: the original one, never the new one. */
+    @SuppressWarnings("unchecked")
+    private TestResult test_names() {
+        String original = new ItemStack(Items.STICK).getHoverName().getString();
+        String closed = net.minecraft.network.chat.Component.translatableWithFallback(
+                "gui.stockmarket.market_closed_name", "%s (closed)", new ItemStack(Items.STICK).getHoverName()).getString();
+        String current = itemID.getStackTemplate().getHoverName().getString();
+        UUID owner = fixture.createUser("lua");
+        IServerBankAccount account = fixture.createBankAccount("lua");
+        account.addUser(new User(owner, "lua"), BankPermission.getAllPermissions());
+        InterfaceSettings settings = new InterfaceSettings();
+        settings.set(account.getAccountNumber(), List.of(InterfaceRight.TRADE));
+        ServerMarketManager smm = backend.MARKET_MANAGER.getServerMarketManager();
+        var live = smm.test_getMarkets();
+        boolean ccBefore = backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get();
+        try {
+            backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
+            ServerMarket source = new ServerMarket(itemID);
+            source.getOrderbook().putOrder(new Order(itemID, Order.Type.LIMIT, -200, 100_000, 0, owner, account.getAccountNumber()));
+            Map<ItemID, ServerMarket> markets = new HashMap<>(live);
+            markets.put(itemID, load(itemID, changedSave(source)));
+            smm.test_setMarkets(markets);
+
+            String line = InvestmentHistory.Event.of(InvestmentHistory.EventKind.SETTLEMENT, itemID, 100, 100, 100, Double.NaN, 0, null)
+                    .describe().getString();
+            TestResult r = assertTrue("event names the original item: " + line, line.contains(original) && !line.contains(current));
+            if (!r.passed()) return r;
+
+            MarketInterfaceLogic logic = new MarketInterfaceLogic(MarketInterfaceLogicTestSuite.hostOf(owner, settings));
+            Object[] price = result(logic.price((int) itemID.getShort()));
+            r = assertTrue("price refused with the closed name: " + java.util.Arrays.toString(price),
+                    price.length == 2 && price[0] == null && closed.equals(price[1]));
+            if (!r.passed()) return r;
+
+            Object[] orders = result(logic.orders(account.getAccountNumber()));
+            Map<Integer, Object> rows = (Map<Integer, Object>) orders[0];
+            r = assertTrue("order row: " + java.util.Arrays.toString(orders),
+                    rows != null && rows.size() == 1 && closed.equals(((Map<String, Object>) rows.get(1)).get("item")));
+            if (!r.passed()) return r;
+
+            DisplayViewLogicTestSuite.StubHost host = new DisplayViewLogicTestSuite.StubHost();
+            host.market = itemID;
+            host.pair = itemID;
+            Map<String, Object> shown = (Map<String, Object>) result(new DisplayViewLogic(host).getMarket())[0];
+            return assertTrue("getMarket: " + shown, closed.equals(shown.get("item")) && closed.equals(shown.get("pairItem"))
+                    && Integer.valueOf(itemID.getShort()).equals(shown.get("id")) && Integer.valueOf(itemID.getShort()).equals(shown.get("pairId")));
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        } finally {
+            smm.test_setMarkets(live);
+            backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(ccBefore);
+        }
     }
 }

@@ -63,7 +63,9 @@ public class FixtureTestRequest extends GenericRequest<FixtureTestRequest.Input,
         /** item = market, text = Order.Type name (LIMIT or MARKET), values = {raw volume (signed, + buy), raw price}; ok = accepted */
         BOT_ORDER,
         /** item = market; drops the market's plugin cache so plugins and their bots stop trading it */
-        DETACH_PLUGINS
+        DETACH_PLUGINS,
+        /** item = market; SM-256: reloads it as if its number had meant {@code text} (an item id) when it was saved */
+        MAKE_WRONG_ITEM
     }
 
     /**
@@ -147,6 +149,11 @@ public class FixtureTestRequest extends GenericRequest<FixtureTestRequest.Input,
         return send(new Input(Op.DETACH_PLUGINS, item, "", new long[0], List.of())).thenApply(Output::ok);
     }
 
+    /** @return true if the master's market of the item is now a wrong-item market (SM-256); delete it afterwards */
+    public static CompletableFuture<Boolean> makeWrongItem(ItemID item, String originalItemId) {
+        return send(new Input(Op.MAKE_WRONG_ITEM, item, originalItemId, new long[0], List.of())).thenApply(Output::ok);
+    }
+
     private static CompletableFuture<Output> send(Input input) {
         return INSTANCE.sendRequestToMaster(input);
     }
@@ -183,6 +190,7 @@ public class FixtureTestRequest extends GenericRequest<FixtureTestRequest.Input,
                 b.PLUGIN_MANAGER.getSync().removeCache(in.item());
                 return Output.of(true, 0);
             }, server);
+            case MAKE_WRONG_ITEM -> CompletableFuture.supplyAsync(() -> makeWrongItem(b, in), server);
             // these block on the db-worker and the diagnostics writer: off the server thread
             case BACKFILL_CANDLES -> CompletableFuture.supplyAsync(() -> backfill(b, in));
             case COLLECT -> CompletableFuture.supplyAsync(() -> collectRows(b, in.values()[0]));
@@ -201,6 +209,25 @@ public class FixtureTestRequest extends GenericRequest<FixtureTestRequest.Input,
         Setting<Long> longSetting = (Setting<Long>) setting;
         longSetting.set(value); // read live by the master (TRADE_COOLDOWN_MS per order, CANDLE_TIME per tick)
         return Output.of(true, previous);
+    }
+
+    private static Output makeWrongItem(StockMarketModBackend.ServerInstances b, Input in) {
+        var smm = b.MARKET_MANAGER.getServerMarketManager();
+        var market = smm.getServerMarket(in.item());
+        if (market == null)
+            return Output.FAILED;
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        market.save(tag);
+        net.minecraft.nbt.CompoundTag item = new net.minecraft.nbt.CompoundTag();
+        item.putString("id", in.text());
+        item.putInt("count", 1);
+        tag.put("item", item);
+        var wrong = new net.kroia.stockmarket.stockmarket.market.ServerMarket(in.item());
+        wrong.load(tag);
+        var markets = new java.util.HashMap<>(smm.test_getMarkets());
+        markets.put(in.item(), wrong);
+        smm.test_setMarkets(markets);
+        return Output.of(wrong.hasWrongItem(), 0);
     }
 
     private static Output putBotOrder(StockMarketModBackend.ServerInstances b, Input in) {

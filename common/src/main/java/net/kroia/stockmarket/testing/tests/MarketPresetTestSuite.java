@@ -9,6 +9,7 @@ import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.news.DefaultNewsEvents;
 import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.api.marketmanager.ISyncServerMarketManager;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
@@ -58,6 +59,8 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("default_presets_all_abundances_positive", this::test_allAbundancesPositive);
         addTest("default_presets_all_item_ids_valid_format", this::test_allItemIdsValidFormat);
         addTest("json_round_trip", this::test_jsonRoundTrip);
+        addTest("mod_presets_and_indexes_consistent_without_the_mods", this::test_modPresetsAndIndexes);
+        addTest("mod_news_events_consistent_without_the_mods", this::test_modEvents);
         addTest("json_round_trip_preserves_values", this::test_jsonRoundTripPreservesValues);
         addTest("category_names_unique", this::test_categoryNamesUnique);
         // SM-373: every default category name is translated in every shipped language
@@ -84,6 +87,7 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-527: enchanted books are told apart by their data
         addTest("preset_save_keeps_other_item_variants", this::test_replaceSameItem);
         addTest("deleted_enchanted_book_stays_deleted", this::test_deletedBookStaysDeleted);
+        addTest("enchantments_survive_either_registry", this::test_eitherRegistry);
     }
 
     /** The default EnchantedBook category holds sharpness 1..5 and one preset per enchantment level. */
@@ -174,6 +178,44 @@ public class MarketPresetTestSuite extends TestSuite {
         r = assertTrue("sharpness V has the new values", MarketPreset.findFor(result, five) == added);
         if (!r.passed()) return r;
         return assertNotNull("sharpness IV kept", MarketPreset.findFor(result, sharpnessBook(access, 4, 1)));
+    }
+
+    /**
+     * Singleplayer: a book of either side keeps its enchantment whichever registry is set, and the server thread
+     * rebuilds a stack the server can save. Only Fabric tells the two registries' holders apart.
+     */
+    private TestResult test_eitherRegistry() {
+        if (getServer() == null) return skip("needs the enchantment registry (in game)");
+        var server = getServer().registryAccess();
+        var client = net.kroia.modutilities.UtilitiesPlatform.isClient()
+                ? net.kroia.modutilities.UtilitiesPlatform.getRegistryAccessClientSide() : null;
+        if (client == null) return skip("needs the integrated server (singleplayer)");
+        try {
+            JsonObject expected = null;
+            for (var set : List.of(server, client)) {
+                MarketPreset.setRegistryAccess(set);
+                for (var origin : List.of(server, client)) {
+                    String which = (origin == server ? "server" : "client") + " book, " + (set == server ? "server" : "client") + " registry set";
+                    JsonObject json = MarketPreset.serializeItemStack(sharpnessBook(origin, 5, 1));
+                    TestResult r = assertNotNull("components of the " + which, json.getAsJsonObject("components"));
+                    if (!r.passed()) return r;
+                    if (expected == null) expected = json;
+                    r = assertEquals(which, expected, json);
+                    if (!r.passed()) return r;
+                    var rebuilt = MarketPreset.deserializeItemStack(json);
+                    r = assertTrue("rebuilt from the " + which, !rebuilt.isEmpty());
+                    if (!r.passed()) return r;
+                    try {
+                        net.kroia.banksystem.util.ItemStackNbt.save(rebuilt, server);
+                    } catch (RuntimeException e) {
+                        return fail("server can't save the stack rebuilt from the " + which + ": " + e.getMessage());
+                    }
+                }
+            }
+            return pass("enchantment kept for both registries");
+        } finally {
+            MarketPreset.setRegistryAccess(client); // what the client set when joining
+        }
     }
 
     /** A default book an admin deleted is not added again at the next load. */
@@ -693,5 +735,79 @@ public class MarketPresetTestSuite extends TestSuite {
             manager.deleteMarket(itemID);
             fixture.cleanup();
         }
+    }
+
+    private static Set<String> vanillaPresetItems() {
+        Set<String> ids = new HashSet<>();
+        for (MarketPresetCategory c : DefaultPresets.generate(null))
+            for (MarketPreset p : c.getPresets()) ids.add(p.getItemId());
+        return ids;
+    }
+
+    /** SM-524: what ModContentTestSuite can only check with the mods installed, as far as the data alone shows it. */
+    private TestResult test_modPresetsAndIndexes() {
+        List<String> problems = new java.util.ArrayList<>();
+        Map<String, String> modItems = new java.util.HashMap<>(); // item -> category
+        Set<String> vanilla = vanillaPresetItems();
+        for (var mod : DefaultPresets.modCategories())
+            for (MarketPreset p : mod.category().getPresets()) {
+                String other = modItems.put(p.getItemId(), mod.category().getCategory());
+                if (other != null || vanilla.contains(p.getItemId()))
+                    problems.add(p.getItemId() + " has a second preset in " + mod.category().getCategory());
+                if (!(p.getDefaultPrice() > 0) || !(p.getNaturalAbundance() > 0))
+                    problems.add(p.getItemId() + " price " + p.getDefaultPrice() + " abundance " + p.getNaturalAbundance());
+            }
+        Set<String> names = new HashSet<>();
+        for (IndexPreset index : IndexPresetManager.modDefaults()) {
+            if (!names.add(index.name.toLowerCase(Locale.ROOT))) problems.add("index name twice: " + index.name);
+            if (index.requiredMods.isEmpty() || index.legs.isEmpty()) problems.add("index without mods or legs: " + index.name);
+            List<String> used = new java.util.ArrayList<>(index.legs.stream().map(l -> l.item).toList());
+            used.add(index.icon.substring("item:".length()));
+            for (String item : used)
+                if (!modItems.containsKey(item) && !vanilla.contains(item)) problems.add("index " + index.name + ": no preset for " + item);
+            if (index.legs.stream().anyMatch(l -> l.quantity == 0)) problems.add("index " + index.name + " has a leg of quantity 0");
+        }
+        return assertEquals("problems in the shipped mod presets", List.of(), problems);
+    }
+
+    /** Every shipped event of another mod, parsed from its resource: markets, picture, languages. */
+    private TestResult test_modEvents() {
+        Set<String> items = vanillaPresetItems();
+        Set<String> mods = new HashSet<>(), modsWithNews = new HashSet<>();
+        for (var mod : DefaultPresets.modCategories()) {
+            mods.add(mod.modId());
+            for (MarketPreset p : mod.category().getPresets()) items.add(p.getItemId());
+        }
+        List<String> problems = new java.util.ArrayList<>();
+        for (String id : DefaultNewsEvents.DEFAULT_EVENT_IDS) {
+            JsonObject e = JsonParser.parseString(DefaultNewsEvents.readResource(DefaultNewsEvents.RESOURCE_DIR
+                    + DefaultNewsEvents.EVENTS_RESOURCE_DIR + id + ".json")).getAsJsonObject();
+            if (!e.has("requiredMods")) continue;
+            Set<String> allowed = new HashSet<>(Set.of("minecraft"));
+            for (var m : e.getAsJsonArray("requiredMods")) {
+                allowed.add(m.getAsString());
+                modsWithNews.add(m.getAsString());
+                if (!mods.contains(m.getAsString())) problems.add(id + ": unknown mod " + m.getAsString());
+                if (Set.of("createaddition", "aeronautics", "offroad").contains(m.getAsString())) allowed.add("create"); // Create addons
+            }
+            var markets = e.getAsJsonArray("markets");
+            if (markets == null || markets.isEmpty()) problems.add(id + ": no markets");
+            else
+                for (var m : markets) {
+                    String item = m.getAsJsonObject().get("item").getAsString();
+                    if (!items.contains(item)) problems.add(id + ": no preset for " + item);
+                    if (!allowed.contains(item.substring(0, item.indexOf(':')))) problems.add(id + ": " + item + " outside its mods");
+                }
+            String picture = "/news/pictures/" + (e.has("picture") ? e.get("picture").getAsString() : "none");
+            if (MarketPresetTestSuite.class.getResource(picture) == null) problems.add(id + ": no picture " + picture);
+            for (String key : List.of("headline", "text"))
+                for (String lang : List.of("en_us", "de_de"))
+                    if (!e.has(key) || !e.getAsJsonObject(key).has(lang) || e.getAsJsonObject(key).get(lang).getAsString().isBlank())
+                        problems.add(id + ": no " + lang + " " + key);
+        }
+        Set<String> without = new java.util.TreeSet<>(mods);
+        without.removeAll(modsWithNews);
+        if (!without.isEmpty()) problems.add("mods with presets but no news: " + without);
+        return assertEquals("problems in the shipped mod events", List.of(), problems);
     }
 }
