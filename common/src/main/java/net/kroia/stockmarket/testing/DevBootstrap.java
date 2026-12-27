@@ -33,6 +33,7 @@ public final class DevBootstrap {
             TestRegistry.register(new TradeScreenGuiTestSuite());
             TestRegistry.register(new InvestmentScreenGuiTestSuite()); // SM-440: investment trade view
             TestRegistry.register(new ScreenTradeClientScenarioSuite()); // SM-352: client part of the two-client trade scenario
+            TestRegistry.register(new net.kroia.stockmarket.testing.tests.WrongItemMarketGuiTestSuite()); // SM-256
             // documentation pictures (opt-in, --only); 1.21.1 only, see registerIfPresent
             registerIfPresent("DocsScreenshotSuite"); // SM-358: documentation screenshots
             registerIfPresent("DocsWorldShotsSuite"); // SM-361: in-world documentation shots
@@ -92,6 +93,7 @@ public final class DevBootstrap {
             MarketPriceManagerTestSuite.setBackend(instances);
             OrderRecordManagerTestSuite.setBackend(instances);
             ServerMarketTestSuite.setBackend(instances);
+            net.kroia.stockmarket.testing.tests.WrongItemMarketTestSuite.setBackend(instances); // SM-256
             PluginTestSuite.setBackend(instances);
             MarketMergeConsolidationTestSuite.setBackend(instances);
             VillagerTradeRewriteTestSuite.setBackend(instances); // T-243 market-impact test
