@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.uiElements;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.banking.clientdata.BankData;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
@@ -479,7 +480,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
         for (ItemID marketID : visible) {
             // custom share icon when available (T-148); vanilla ItemStack fallback
             MarketFavoriteButton btn = new MarketFavoriteButton(
-                    marketID.getStack(),
+                    ClientMarketManager.marketStack(marketID),
                     marketID,
                     id -> onDropdownItemSelected(id),
                     () -> {} // No favorite toggle in pair selector
@@ -739,8 +740,8 @@ public class PairSelectorWidget extends StockMarketGuiElement {
      */
     private void updateHaveDisplay() {
         if (haveMarketID != null) {
-            haveItemView.setItemStack(haveMarketID.getStack());
-            haveNameLabel.setText(haveMarketID.getStack().getHoverName().getString());
+            haveItemView.setItemStack(ClientMarketManager.marketStack(haveMarketID));
+            haveNameLabel.setText(ClientMarketManager.marketStack(haveMarketID).getHoverName().getString());
         } else {
             haveItemView.setItemStack(null); // empty slot: button background stays visible
             haveNameLabel.setText(Component.translatable("gui.stockmarket.pair_selector.select").getString());
@@ -752,8 +753,8 @@ public class PairSelectorWidget extends StockMarketGuiElement {
      */
     private void updateWantDisplay() {
         if (wantMarketID != null) {
-            wantItemView.setItemStack(wantMarketID.getStack());
-            wantNameLabel.setText(wantMarketID.getStack().getHoverName().getString());
+            wantItemView.setItemStack(ClientMarketManager.marketStack(wantMarketID));
+            wantNameLabel.setText(ClientMarketManager.marketStack(wantMarketID).getHoverName().getString());
         } else {
             wantItemView.setItemStack(null); // empty slot: button background stays visible
             wantNameLabel.setText(Component.translatable("gui.stockmarket.pair_selector.select").getString());
@@ -788,8 +789,8 @@ public class PairSelectorWidget extends StockMarketGuiElement {
         }
 
         double rate = wantPrice / havePrice;
-        String haveName = haveMarketID.getStack().getHoverName().getString();
-        String wantName = wantMarketID.getStack().getHoverName().getString();
+        String haveName = ClientMarketManager.marketStack(haveMarketID).getHoverName().getString();
+        String wantName = ClientMarketManager.marketStack(wantMarketID).getHoverName().getString();
         rateLabel.setText(String.format(Locale.ROOT, "%.2f %s / %s", rate, haveName, wantName));
     }
 
