@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.uiElements;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
@@ -295,7 +296,7 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
 
             // Item icon from the record's itemID
             ItemID itemID = new ItemID(record.itemID());
-            itemIcon = new ItemView(itemID.getStack());
+            itemIcon = new ItemView(ClientMarketManager.marketStack(itemID));
             addChild(itemIcon);
 
             // BUY / SELL — positive amount = buy, negative = sell
@@ -377,7 +378,7 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
 
             // Sell leg icon (what was given)
             ItemID sellItemID = new ItemID(sellLeg.itemID());
-            sellIcon = new ItemView(sellItemID.getStack());
+            sellIcon = new ItemView(ClientMarketManager.marketStack(sellItemID));
             addChild(sellIcon);
 
             // Arrow between icons
@@ -387,7 +388,7 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
 
             // Buy leg icon (what was received)
             ItemID buyItemID = new ItemID(buyLeg.itemID());
-            buyIcon = new ItemView(buyItemID.getStack());
+            buyIcon = new ItemView(ClientMarketManager.marketStack(buyItemID));
             addChild(buyIcon);
 
             // "Traded X.XX -> Y.YY" text

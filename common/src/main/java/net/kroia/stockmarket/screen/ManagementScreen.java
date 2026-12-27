@@ -2,6 +2,7 @@ package net.kroia.stockmarket.screen;
 
 
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.stockmarket.networking.packet.MarketChangedPacket;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
@@ -262,12 +263,9 @@ public class ManagementScreen extends StockMarketGuiScreen {
                 setBounds(getLeft(), getTop(), getWidth(), getHeight());
                 return;
             }
-            ItemStack stack = marketID.getStack();
-            if(stack.isEmpty()) {
-                // Dangling ItemID: show the "broken market" placeholder instead of a
-                // blank slot so the admin can see what is selected and delete it.
-                stack = createBrokenMarketPlaceholder(marketID);
-            }
+            // Dangling or wrong item: show a placeholder instead of a blank slot (or another item),
+            // so the admin can see what is selected and delete it.
+            ItemStack stack = marketStack(marketID);
             currentItemView.setItemStack(stack);
             hasSelection = true;
             setBounds(getLeft(), getTop(), getWidth(), getHeight());
@@ -325,6 +323,9 @@ public class ManagementScreen extends StockMarketGuiScreen {
             currentMarket.setMaintenanceAsync(maintenance).whenComplete((success, error) -> {
                 if (error != null || Boolean.TRUE.equals(success)) {
                     Minecraft.getInstance().execute(() -> overviewTab.refreshMarketStates());
+                } else {
+                    // refused (trading currency, or SM-256: the item is missing): the box goes back
+                    Minecraft.getInstance().execute(() -> setMaintenanceCheckBoxChecked(!maintenance));
                 }
             });
         }
@@ -563,14 +564,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
                         // the master has); the placeholder below is for the master only
                         if (!StockMarketGuiElement.isMarketVisible(id))
                             continue;
-                        ItemStack stack = id.getStack();
-                        if (stack.isEmpty()) {
-                            // The ItemID can no longer be resolved to an item (dangling
-                            // registry entry). Show an explicit "broken market" placeholder
-                            // instead of skipping the entry, so the market stays visible,
-                            // selectable and deletable.
-                            stack = createBrokenMarketPlaceholder(id);
-                        }
+                        ItemStack stack = marketStack(id);
                         allMarketItems.add(new MarketItemView(stack, id));
                     }
                     applySearchFilter(); // rebuilds the grids from allMarketItems
@@ -1047,6 +1041,14 @@ public class ManagementScreen extends StockMarketGuiScreen {
      * @param marketID the dangling market ItemID
      * @return a barrier stack carrying a translatable "broken market" name and tooltip
      */
+    private static ItemStack marketStack(ItemID marketID) {
+        // SM-256: a wrong-item market comes back as its barrier placeholder
+        ItemStack stack = ClientMarketManager.marketStack(marketID);
+        // The ItemID can no longer be resolved to an item: an explicit "broken market" placeholder keeps the
+        // market visible, selectable and deletable.
+        return stack.isEmpty() ? createBrokenMarketPlaceholder(marketID) : stack;
+    }
+
     private static ItemStack createBrokenMarketPlaceholder(ItemID marketID) {
         ItemStack placeholder = new ItemStack(Items.BARRIER);
         placeholder.set(DataComponents.CUSTOM_NAME,

@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.pluginsystem.plugins.screen;
 
 import io.netty.buffer.ByteBuf;
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.elements.base.ListView;
@@ -308,7 +309,7 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
         sortedMarkets.sort(MARKET_TYPE_COMPARATOR);
         List<ItemStack> stacks = new ArrayList<>();
         for (ItemID id : sortedMarkets) {
-            ItemStack stack = id.getStack();
+            ItemStack stack = ClientMarketManager.marketStack(id);
             // T-237: a slave lists no market for an item it cannot resolve (an item only the master has)
             if (stack != null && isMarketVisible(id)) {
                 stacks.add(stack);
