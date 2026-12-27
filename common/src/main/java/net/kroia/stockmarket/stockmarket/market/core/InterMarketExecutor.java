@@ -98,6 +98,8 @@ public class InterMarketExecutor
         try
         {
             // ── Pre-flight checks ─────────────────────────────────────────────
+            if (haveMarket.hasWrongItem() || wantMarket.hasWrongItem())
+                return ExecutionResult.SKIPPED; // SM-256: the order rests until an admin decides
             if ((haveMarket.isUnderMaintenance() || wantMarket.isUnderMaintenance()) && !order.isBotOrder())
             {
                 logWarn("One or both markets are closed, canceling order");

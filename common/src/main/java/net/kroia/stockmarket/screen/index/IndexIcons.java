@@ -2,6 +2,7 @@ package net.kroia.stockmarket.screen.index;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.modutilities.layered.LayeredLook;
 import net.kroia.modutilities.layered.LayeredLookRegistry;
 import net.kroia.stockmarket.investment.IndexDefinition;
@@ -57,7 +58,7 @@ public final class IndexIcons {
         stack.set(DataComponents.CUSTOM_NAME, Component.literal(def.name).withStyle(st -> st.withItalic(false)));
         List<Component> lines = new ArrayList<>();
         for (IndexDefinition.Leg leg : def.legs()) {
-            ItemStack legStack = leg.item().getStack();
+            ItemStack legStack = ClientMarketManager.marketStack(leg.item());
             String name = legStack.isEmpty() ? leg.item().getName() : legStack.getHoverName().getString();
             lines.add(Component.literal(leg.quantity() + " x " + name).withStyle(st -> st.withItalic(false)));
         }

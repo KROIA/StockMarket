@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.MoneyFormat;
 import net.kroia.modutilities.gui.elements.Button;
@@ -268,7 +269,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             boolean legBuy = buy == (leg.quantity() > 0);
             long legAmount = Math.abs(leg.quantity()) * volume;
             parts.add(InvestmentUi.tr(legBuy ? "index.leg_buy" : "index.leg_sell", InvestmentUi.amount(legAmount),
-                    leg.item().getStack().getHoverName().getString()));
+                    ClientMarketManager.marketStack(leg.item()).getHoverName().getString()));
         }
         if (full) return String.join("\n", parts);
         String joined = String.join(" · ", parts);

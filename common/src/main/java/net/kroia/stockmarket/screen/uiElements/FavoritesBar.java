@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.uiElements;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.banking.clientdata.BankAccountData;
 import net.kroia.banksystem.banking.clientdata.BankData;
 import net.kroia.banksystem.util.ItemID;
@@ -175,10 +176,10 @@ public class FavoritesBar extends StockMarketGuiElement {
 
         // Update selected market icon
         if (selectedMarketID != null) {
-            selectedMarketView.setItemStack(selectedMarketID.getStack());
+            selectedMarketView.setItemStack(ClientMarketManager.marketStack(selectedMarketID));
             selectedMarketView.setEnabled(true);
             priceLabel.setEnabled(true);
-            marketItemIcon.setItemStack(selectedMarketID.getStack());
+            marketItemIcon.setItemStack(ClientMarketManager.marketStack(selectedMarketID));
             marketItemIcon.setEnabled(true);
         } else {
             selectedMarketView.setEnabled(false);
@@ -207,7 +208,7 @@ public class FavoritesBar extends StockMarketGuiElement {
             boolean isFav = favoriteIDs.contains(marketID);
             boolean isSel = marketID.equals(selectedMarketID);
             MarketFavoriteButton btn = new MarketFavoriteButton(
-                    marketID.getStack(),
+                    ClientMarketManager.marketStack(marketID),
                     marketID,
                     id -> onMarketSelected.accept(id),
                     () -> onFavoriteToggled(marketID)
@@ -308,7 +309,7 @@ public class FavoritesBar extends StockMarketGuiElement {
             getMarketManager().getTradingCurrencyIDAsync().thenAccept(currencyID -> {
                 tradingCurrencyID = currencyID;
                 if (currencyID != null) {
-                    currencyIcon.setItemStack(currencyID.getStack());
+                    currencyIcon.setItemStack(ClientMarketManager.marketStack(currencyID));
                     currencyIcon.setEnabled(true);
                 }
                 fetchBalances(playerUUID);

@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.elements.Button;
@@ -148,7 +149,7 @@ public class InvestmentMarketList extends StockMarketGuiElement
 
         Marked(ItemID id)
         {
-            this(id, id.getStack(), id.getStack().getHoverName().getString(), () -> id.getStack().getHoverName().getString());
+            this(id, ClientMarketManager.marketStack(id), ClientMarketManager.marketStack(id).getHoverName().getString(), () -> ClientMarketManager.marketStack(id).getHoverName().getString());
         }
 
         /** SM-466: an index icon; {@code tip} gives the name (items) or the name and one line per leg (indices). */
