@@ -581,6 +581,7 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
 
     public void setSettings(MarketSettings marketSettings)
     {
+        if (marketSettings == null) return; // SM-533: refused, or the market was removed meanwhile
         loading = true;
         settings.maintenance = marketSettings.maintenance;
         settings.defaultPrice = marketSettings.defaultPrice;

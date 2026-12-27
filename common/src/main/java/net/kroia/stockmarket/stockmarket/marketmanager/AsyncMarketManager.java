@@ -248,8 +248,7 @@ public class AsyncMarketManager implements IAsyncMarketManager {
                 }
                 case FunctionType.SetStockmarketAdminMode ->              {
                     ParamGroup_UUID_Bool data = (ParamGroup_UUID_Bool)input.decodeParams();
-                    manager.setStockmarketAdminMode(data.uuid, data.bool);
-                    yield OutputData.of(input.function);
+                    yield OutputData.of(input.function, manager.setStockmarketAdminMode(data.uuid, data.bool));
                 }
                 case FunctionType.IsStockmarketAdmin -> {
                     // T-239: a player may ask only about itself. An untrusted slave sets the sender itself, so it
@@ -408,7 +407,9 @@ public class AsyncMarketManager implements IAsyncMarketManager {
      * or repeat a mutating call because of such a failure.
      *
      * @param input             the function and its encoded arguments
-     * @param unreachableResult returned at once, without sending, when this slave is not connected to the master
+     * @param unreachableResult returned at once, without sending, when this slave is not connected to the master;
+     *                          a yes/no or state answer also falls back to it when the master answers empty
+     *                          (see {@link MultiServerUtils#withFallback})
      * @param <T>               the function's return type
      * @return the function's decoded return value
      */
@@ -419,7 +420,7 @@ public class AsyncMarketManager implements IAsyncMarketManager {
             return CompletableFuture.completedFuture(unreachableResult);
         CompletableFuture<T> result = new CompletableFuture<>();
         AsyncFunctionOutputData.relay(response, result); // completes or fails result like response
-        return result;
+        return MultiServerUtils.withFallback(result, unreachableResult);
     }
 
 

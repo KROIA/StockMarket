@@ -214,6 +214,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         if (pm == null) return;
         pm.getCategoriesAsync().thenAccept(categories -> {
             Minecraft.getInstance().execute(() -> {
+                if (categories == null) return; // SM-533: refused
                 cachedCategories.clear();
                 cachedCategories.addAll(categories);
                 buildCategoryButtons();

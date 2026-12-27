@@ -455,7 +455,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             ClientMarket m = InvestmentSettingsScreen.this.getMarket(id);
             if (m != null)
                 m.getSettings().thenAccept(s -> Minecraft.getInstance().execute(() -> {
-                    if (id.equals(shown))
+                    if (s != null && id.equals(shown)) // SM-533: null = refused or removed market
                         bookInfo.setText(InvestmentUi.tr("settings.book_info",
                                 InvestmentUi.tr(s.virtualOrderbookEnabled ? "settings.on" : "settings.off"),
                                 s.maxOrderVolume <= 0 ? InvestmentUi.tr("settings.unlimited") : InvestmentUi.amount(s.maxOrderVolume * net.kroia.banksystem.util.MoneyFormat.SCALE)));
