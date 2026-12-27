@@ -62,6 +62,8 @@ public class WrongItemMarketGuiTestSuite extends TestSuite {
         if (client == null) return skip("not in a world");
         MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
         if (server == null) return skip("needs the integrated server (singleplayer)");
+        if (StockMarketModBackend.getServerInstances().MARKET_MANAGER.getServerMarketManager() == null)
+            return skip("the integrated server is a slave: the markets are on the master");
         UUID self = Gui.onClient(() -> Minecraft.getInstance().player.getUUID());
         ItemID id = await(Gui.onClient(() -> ItemID.getOrRegisterFromItemStackClientSide(new ItemStack(Items.SEA_PICKLE))), WAIT_MS);
 
