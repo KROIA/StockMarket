@@ -54,7 +54,7 @@ public class WrongItemMarketGuiTestSuite extends TestSuite {
         var nodes = Gui.findAll(n -> n.handle() instanceof ItemView);
         return Gui.onClient(() -> (int) nodes.stream()
                 .map(n -> ((ItemView) n.handle()).getItemStack())
-                .filter(s -> s.is(item) && s.getHoverName().getString().contains(name)).count());
+                .filter(s -> s != null && s.is(item) && s.getHoverName().getString().contains(name)).count());
     }
 
     private TestResult test_markedAndHidden() {

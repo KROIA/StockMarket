@@ -1175,8 +1175,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                     int rgb = image.getRGB(x, y);
                     if ((rgb >> 16 & 0xFF) >= 235 && (rgb >> 8 & 0xFF) >= 235 && (rgb & 0xFF) >= 235) white++;
                 }
-            // about two thirds of the card texture are white; a sixth of the 16x16 icon leaves room for the symbols
-            int needed = (int) (16 * px * 16 * px / 6);
+            // about a third of the picture is the white of the card; at half brightness no pixel counts
+            int needed = image.getWidth() * image.getHeight() / 6;
             if (white < needed)
                 return fail("only " + white + " white pixels in the index icon, expected at least " + needed + " (icon drawn too dark?)");
             return pass(white + " white pixels in the layered index icon");
