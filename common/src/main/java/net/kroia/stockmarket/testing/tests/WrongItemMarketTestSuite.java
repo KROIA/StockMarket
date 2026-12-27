@@ -72,6 +72,7 @@ public class WrongItemMarketTestSuite extends TestSuite {
         addTest("wrongItem_accept_refundsAndOpens", this::test_accept);
         addTest("wrongItem_oldSave_opensAndStoresItem", this::test_oldSave);
         addTest("wrongItem_noFalseAlarm", this::test_noFalseAlarm);
+        addTest("refusedItemNumber_getsNoMarket", this::test_refusedItemNumber);
         addTest("wrongItem_listedForAdminsOnly", this::test_listed);
         addTest("wrongItem_joinNoticeForAdminsOnly", this::test_joinNotice);
         addTest("wrongItem_realSaveFiles_orderAndLockSurviveRestarts", this::test_realFiles);
@@ -238,6 +239,22 @@ public class WrongItemMarketTestSuite extends TestSuite {
         r = assertEquals("item written", "minecraft:paper", savedId(save(market)));
         if (!r.passed()) return r;
         return pass("a save without the item opens and gets it");
+    }
+
+    /** A client whose item the server refused to register asks for a market of the invalid number. */
+    private TestResult test_refusedItemNumber() {
+        var smm = backend.MARKET_MANAGER.getServerMarketManager();
+        int before = smm.test_getMarkets().size();
+        try {
+            TestResult r = assertNull("createMarket", smm.createMarket(ItemID.INVALID_ID));
+            if (!r.passed()) return r;
+            r = assertNull("createMarketWithConfig", smm.createMarketWithConfig(ItemID.INVALID_ID,
+                    net.kroia.stockmarket.api.integration.MarketConfig.defaults()));
+            if (!r.passed()) return r;
+            return assertEquals("number of markets", before, smm.test_getMarkets().size());
+        } finally {
+            smm.deleteMarket(ItemID.INVALID_ID);
+        }
     }
 
     private TestResult test_noFalseAlarm() {

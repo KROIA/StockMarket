@@ -177,6 +177,11 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket m = markets.get(marketID);
         if (m == null)
         {
+            // the number of an item the server refused to register (BS-370)
+            if (!marketID.isValid()) {
+                warn("Cannot create market for an invalid item number");
+                return null;
+            }
             // SM-508: the trading currency is the money of every market, it has no market of its own
             if (marketID.equals(getTradingCurrencyID())) {
                 warn("Cannot create market for the trading currency: " + marketID);
@@ -246,6 +251,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     public @Nullable IServerMarket createMarketWithConfig(@NotNull ItemID marketID, @NotNull MarketConfig cfg)
     {
         if (markets.containsKey(marketID)) {
+            return null;
+        }
+        if (!marketID.isValid()) { // see createMarket(ItemID)
+            warn("Cannot create market for an invalid item number");
             return null;
         }
         if (marketID.equals(getTradingCurrencyID())) { // SM-508, see createMarket(ItemID)
