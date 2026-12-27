@@ -910,7 +910,7 @@ public class IndexTestSuite extends TestSuite
             var swapped = new java.util.HashMap<>(live);
             swapped.put(B, wrong);
             smm.test_setMarkets(swapped);
-            mA.test_setCurrentMarketPrice(1); // index 10001: past the stop loss
+            mA.test_setCurrentMarketPrice(PRICE * 4 / 10); // index at 14000: past the stop loss
             mA.test_resetVirtualOrderBookVolume();
             for (int i = 0; i < 4; i++) { mA.update(); manager.tick(); }
             p = pos(nr, d);
@@ -921,7 +921,7 @@ public class IndexTestSuite extends TestSuite
             smm.test_setMarkets(live);
         }
         // control: with the item back the same price does close the position
-        mA.test_setCurrentMarketPrice(2);
+        mA.test_setCurrentMarketPrice(PRICE * 4 / 10); // near 0 the book would have too few bids to close all
         mA.test_resetVirtualOrderBookVolume();
         step(6);
         p = pos(nr, d);
