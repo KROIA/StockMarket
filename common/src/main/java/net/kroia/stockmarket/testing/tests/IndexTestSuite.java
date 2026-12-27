@@ -87,6 +87,9 @@ public class IndexTestSuite extends TestSuite
         addTest("history_liquidation_eventNamesTheIndex", () -> scratch(this::test_historyLiquidation));
         addTest("admin_closeLockCancel_onIndexPosition", () -> scratch(this::test_adminActions));
         addTest("request_listAndAdminRights", () -> scratch(this::test_requests));
+        addTest("wrongItemLeg_noAutomaticClose_closeRefused", () -> scratch(this::test_wrongItemLeg)); // SM-256
+        addTest("openPositions_saveLoad_everyAmountKept", () -> scratch(this::test_positionsSaveLoad));
+        addTest("retire_thenCloseAccount_paysExactResultToBank", () -> scratch(this::test_retireExact));
     }
 
     @Override
@@ -837,5 +840,123 @@ public class IndexTestSuite extends TestSuite
             serverMarkets.removeUser(player);
         }
         return pass("every player reads the list; only a StockMarket admin creates, edits and retires");
+    }
+
+    /** Money, sizes and margin settings of an account with a position in item A and in index {@code d}. */
+    private String fingerprint(int nr, IndexDefinition d)
+    {
+        InvestmentAccount a = manager.getAccount(nr);
+        InvestmentAccount.ItemState s = a.items.get(A);
+        IndexPosition p = a.indices.get(d.id);
+        return "main=" + a.mainBalance + " paidIn=" + a.paidIn
+                + " item[size=" + s.size + " entry=" + s.entryValue + " pool=" + s.isolatedBalance + " lev=" + s.leverage
+                + " iso=" + s.isolated + " sl=" + s.stopLoss + " realized=" + s.realizedProfit + "]"
+                + " index[units=" + p.units + " legs=" + java.util.Arrays.toString(p.legSize) + " entry=" + java.util.Arrays.toString(p.legEntry)
+                + " pool=" + p.isolatedBalance + " lev=" + p.leverage + " iso=" + p.isolated + " sl=" + p.stopLossSet + ":" + p.stopLoss
+                + " realized=" + p.realizedProfit + "]"
+                + " market[realized=" + manager.getRealizedProfit(A) + " shortfall=" + manager.getShortfall(A)
+                + " oiA=" + java.util.Arrays.toString(manager.getOpenInterest(A)) + " oiB=" + java.util.Arrays.toString(manager.getOpenInterest(B)) + "]";
+    }
+
+    private TestResult test_positionsSaveLoad(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Persist", LEV, new Leg(A, 1), new Leg(B, 2));
+        int nr = account(accounts, 1_000_000);
+        manager.transfer(nr, InvestmentManager.TransferKind.MAIN_TO_ISOLATED, A, 50_000, null);
+        manager.placeMarketOrder(nr, A, 4L * scale, true, 2, null);
+        step(2);
+        manager.placeMarketOrder(nr, A, -scale, true, 2, null); // realizes a part
+        step(2);
+        if (manager.setStopLoss(nr, A, 5000) != Result.SUCCESS) return fail("item stop loss refused");
+        indices.transferIsolated(nr, d.id, true, 100_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, true, 3, null);
+        step(4);
+        if (indices.setStopLoss(nr, d.id, 1000, false) != Result.SUCCESS) return fail("index stop loss refused");
+        InvestmentAccount a = manager.getAccount(nr);
+        if (a.items.get(A) == null || a.items.get(A).size != 3L * scale || pos(nr, d) == null || pos(nr, d).units <= 0)
+            return fail("setup: positions not opened");
+        String before = fingerprint(nr, d);
+        if (!manager.save()) return fail("save failed");
+        a.mainBalance = 0; // whatever is not read from the file again stays wrong
+        a.items.clear();
+        a.indices.clear();
+        if (!manager.test_reload()) return fail("load failed");
+        return assertEquals("state after save and load", before, fingerprint(nr, d));
+    }
+
+    private TestResult test_wrongItemLeg(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Frozen", LEV, new Leg(A, 1), new Leg(B, 1));
+        int nr = account(accounts, 1_000_000);
+        indices.transferIsolated(nr, d.id, true, 50_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, true, 2, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        if (indices.setStopLoss(nr, d.id, 15_000, false) != Result.SUCCESS) return fail("stop loss refused");
+        long units = p.units, pool = p.isolatedBalance, main = manager.getAccount(nr).mainBalance;
+        var smm = backend.MARKET_MANAGER.getServerMarketManager();
+        var live = smm.test_getMarkets();
+        try {
+            net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+            mB.save(tag);
+            tag.put("item", net.kroia.banksystem.util.ItemStackNbt.save(new ItemStack(Items.STICK),
+                    TestFixture.registryAccess(), new net.minecraft.nbt.CompoundTag()));
+            ServerMarket wrong = new ServerMarket(B);
+            wrong.load(tag);
+            if (!wrong.hasWrongItem()) return fail("setup: leg B is not a wrong-item market");
+            var swapped = new java.util.HashMap<>(live);
+            swapped.put(B, wrong);
+            smm.test_setMarkets(swapped);
+            mA.test_setCurrentMarketPrice(PRICE * 4 / 10); // index at 14000: past the stop loss
+            mA.test_resetVirtualOrderBookVolume();
+            for (int i = 0; i < 4; i++) { mA.update(); manager.tick(); }
+            p = pos(nr, d);
+            if (p == null || p.units != units || p.isolatedBalance != pool || p.liquidating || manager.getAccount(nr).mainBalance != main)
+                return fail("closed against a wrong-item leg: " + (p == null ? null : p.units + " / " + p.isolatedBalance));
+            if (indices.closePosition(nr, d.id, null) != Result.MARKET_CLOSED) return fail("player close not refused");
+        } finally {
+            smm.test_setMarkets(live);
+        }
+        // control: with the item back the same price does close the position
+        mA.test_setCurrentMarketPrice(PRICE * 4 / 10); // near 0 the book would have too few bids to close all
+        mA.test_resetVirtualOrderBookVolume();
+        step(6);
+        p = pos(nr, d);
+        if (p != null && p.units != 0) return fail("stop loss did not run once the item was back: " + p.units);
+        return pass("no automatic or player close while a leg has the wrong item; the stop loss runs afterwards");
+    }
+
+    private TestResult test_retireExact(List<Integer> accounts)
+    {
+        resetMarkets(true);
+        IndexDefinition d = create("Exact", LEV, new Leg(A, 1), new Leg(B, 2));
+        var currency = backend.MARKET_MANAGER.getServerMarketManager().getTradingCurrencyID();
+        int nr = account(accounts, 500_000);
+        indices.transferIsolated(nr, d.id, true, 200_000);
+        indices.placeMarketOrder(nr, d.id, 2L * scale, true, 2, null);
+        step(4);
+        IndexPosition p = pos(nr, d);
+        if (p == null || p.units <= 0) return fail("no position opened");
+        long priceA = PRICE * 11 / 10, priceB = PRICE * 97 / 100;
+        mA.test_setCurrentMarketPrice(priceA);
+        mB.test_setCurrentMarketPrice(priceB);
+        long gainA = net.kroia.stockmarket.investment.InvestmentMath.unrealized(p.legSize[d.legOf(A)], p.legEntry[d.legOf(A)], priceA, scale);
+        long gainB = net.kroia.stockmarket.investment.InvestmentMath.unrealized(p.legSize[d.legOf(B)], p.legEntry[d.legOf(B)], priceB, scale);
+        long expected = manager.getAccount(nr).mainBalance + p.isolatedBalance + gainA + gainB;
+        long resultA = manager.getRealizedProfit(A), resultB = manager.getRealizedProfit(B);
+        var account = backend.BANK_SYSTEM_API.getServerBankManager().getSync().getBankAccount(nr);
+        long bankBefore = account.getBank(currency).getTotalBalance();
+        if (!indices.retire(d.id, "test")) return fail("retire refused");
+        createdIndices.remove((Integer) d.id);
+        long main = manager.getAccount(nr).mainBalance;
+        if (main != expected) return fail("main " + main + " expected " + expected);
+        if (manager.getRealizedProfit(A) - resultA != gainA || manager.getRealizedProfit(B) - resultB != gainB)
+            return fail("leg markets booked " + (manager.getRealizedProfit(A) - resultA) + " / " + (manager.getRealizedProfit(B) - resultB)
+                    + " instead of " + gainA + " / " + gainB);
+        if (!manager.closeAccount(nr, "test")) return fail("payout refused");
+        return assertEquals("bank after payout", bankBefore + expected, account.getBank(currency).getTotalBalance());
     }
 }

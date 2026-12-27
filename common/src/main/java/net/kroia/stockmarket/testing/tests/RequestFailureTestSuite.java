@@ -9,6 +9,7 @@ import net.kroia.stockmarket.networking.request.MarketPriceHistoryRequest;
 import net.kroia.stockmarket.networking.request.OrderHistoryRequest;
 import net.kroia.stockmarket.networking.request.TransactionHistoryRequest;
 import net.kroia.stockmarket.stockmarket.market.AsyncMarket;
+import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.marketmanager.AsyncMarketManager;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
@@ -46,6 +47,7 @@ public class RequestFailureTestSuite extends TestSuite {
         addTest("in_flight_guard_free_when_send_throws", this::test_inFlightGuardFreeWhenSendThrows);
         addTest("async_market_passes_failure_on", this::test_asyncMarketPassesFailureOn);
         addTest("async_market_decodes_answer", this::test_asyncMarketDecodesAnswer);
+        addTest("empty_answers_give_the_fallback", this::test_emptyAnswersGiveTheFallback); // SM-533
         addTest("async_market_manager_passes_failure_on", this::test_asyncMarketManagerPassesFailureOn);
         addTest("create_market_counts_when_factor_read_fails", this::test_createMarketCountsWhenFactorReadFails);
     }
@@ -149,6 +151,31 @@ public class RequestFailureTestSuite extends TestSuite {
         if (!r.passed()) return r;
         AsyncMarket unreachable = AsyncMarket.createForTesting(new ItemID((short) 1), input -> null);
         return assertEquals("fallback when unreachable", 0L, unreachable.getCurrentTimeAsync().join());
+    }
+
+    /**
+     * SM-533: the master answers empty when it refuses a call or no longer has the market. Yes/no and state answers
+     * then give the fallback (null crashed the trade screen); a price and the settings stay null.
+     */
+    private TestResult test_emptyAnswersGiveTheFallback() {
+        ItemID id = new ItemID((short) 1);
+        AsyncMarket market = AsyncMarket.createForTesting(id,
+                input -> CompletableFuture.completedFuture(AsyncMarket.OutputData.of(input.function)));
+        TestResult r = assertEquals("maintenance", Boolean.TRUE, market.isUnderMaintenanceAsync().join());
+        if (!r.passed()) return r;
+        r = assertEquals("trading state", MarketSettings.TradingState.MAINTENANCE, market.getTradingStateAsync().join());
+        if (!r.passed()) return r;
+        r = assertEquals("virtual order book reset", Boolean.FALSE, market.resetVirtualOrderbookAsync().join());
+        if (!r.passed()) return r;
+        r = assertNull("no made-up price", market.getCurrentMarketPriceAsync().join());
+        if (!r.passed()) return r;
+        r = assertNull("no made-up settings", market.getSettingsAsync().join());
+        if (!r.passed()) return r;
+        AsyncMarketManager manager = AsyncMarketManager.createForTesting(
+                input -> CompletableFuture.completedFuture(AsyncMarketManager.OutputData.of(input.function)));
+        r = assertEquals("market delete", Boolean.FALSE, manager.deleteMarketAsync(id).join());
+        if (!r.passed()) return r;
+        return assertEquals("admin flag", Boolean.FALSE, manager.isStockmarketAdminAsync(new java.util.UUID(0, 1)).join());
     }
 
     /** Same for the market manager, including getMarketAsync, which maps the answer to a market. */

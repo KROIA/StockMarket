@@ -113,6 +113,8 @@ public class InvestmentTestSuite extends TestSuite
         addTest("settlement_featureOff_affectedListAndPayout", () -> scratch(this::test_settlementFeatureOff));
         addTest("settlement_currencyChange_blockedUntilRestart", () -> scratch(this::test_settlementCurrency));
         addTest("settlement_payoutFailed_flaggedMoneyKept", () -> scratch(this::test_payoutFailed));
+        addTest("wrongItem_positionFrozen_acceptPaysAtLastPrice", () -> scratch(this::test_wrongItemPosition)); // SM-256
+        addTest("untrustedSlave_transferOrderClose_refusedMoneyUnchanged", () -> scratch(this::test_untrustedSlave));
         addTest("marketDeleted_closedAtLastPrice", () -> scratch(this::test_marketDeleted));
         addTest("itemIdMerged_positionFollows_orClosed", () -> scratch(this::test_itemIdMerged));
         addTest("itemIdMerged_pendingAtLoad_positionsKept", () -> scratch(this::test_itemIdMergedOnLoad)); // SM-449
@@ -1294,6 +1296,77 @@ public class InvestmentTestSuite extends TestSuite
         if (bank(nr) != BANK_MONEY + profit) return fail("bank " + bank(nr));
         if (manager.getPayoutFailedAccounts().contains(nr)) return fail("flag kept");
         return pass("a failed payout keeps the money in the account and flags it for the admin");
+    }
+
+    /** SM-256: while the market's number means another item nothing closes the position; accepting it pays out. */
+    private TestResult test_wrongItemPosition(List<Integer> accounts)
+    {
+        int nr = accountWithPosition(accounts); // 2x isolated long
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position opened");
+        if (manager.setStopLoss(nr, item, PRICE - 500) != Result.SUCCESS) return fail("stop loss refused");
+        long size = s.size, pool = s.isolatedBalance, main = manager.getAccount(nr).mainBalance, bankBefore = bank(nr);
+        var smm = backend.MARKET_MANAGER.getServerMarketManager();
+        var live = smm.test_getMarkets();
+        try {
+            net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+            ((ServerMarket) market).save(tag);
+            tag.put("item", net.kroia.banksystem.util.ItemStackNbt.save(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK),
+                    TestFixture.registryAccess(), new net.minecraft.nbt.CompoundTag()));
+            ServerMarket wrong = new ServerMarket(item);
+            wrong.load(tag);
+            if (!wrong.hasWrongItem()) return fail("setup: the market is not a wrong-item market");
+            var swapped = new java.util.HashMap<>(live);
+            swapped.put(item, wrong);
+            smm.test_setMarkets(swapped);
+
+            wrong.test_setCurrentMarketPrice(1); // far past stop loss and liquidation level
+            for (int i = 0; i < 3; i++) manager.tick();
+            s = state(nr);
+            if (s == null || s.size != size || s.isolatedBalance != pool || s.liquidating || s.stopLoss != PRICE - 500)
+                return fail("the position of a wrong-item market was touched: " + (s == null ? null : s.size + " / " + s.isolatedBalance));
+            if (manager.closePosition(nr, item, null) != Result.MARKET_CLOSED) return fail("close not refused");
+            if (manager.placeMarketOrder(nr, item, scale, true, 2, null) != Result.MARKET_CLOSED) return fail("order not refused");
+            if (manager.getAccount(nr).mainBalance != main || bank(nr) != bankBefore) return fail("refused calls moved money");
+
+            wrong.test_setCurrentMarketPrice(PRICE + 300);
+            long profit = InvestmentMathTestHelper.unrealizedAt(s, PRICE + 300, scale);
+            if (!wrong.setMaintenance(false)) return fail("accepting the current item refused");
+            InvestmentAccount a = manager.getAccount(nr);
+            if (a.items.containsKey(item)) return fail("position kept after the item was accepted");
+            if (a.mainBalance != main + pool + profit) return fail("main " + a.mainBalance + " expected " + (main + pool + profit));
+        } finally {
+            smm.test_setMarkets(live);
+        }
+        return pass("a wrong-item market freezes positions; accepting the item pays pool and result at the last price");
+    }
+
+    /** A slave nobody trusts may forward a player's investment calls; none of them may move money. */
+    private TestResult test_untrustedSlave(List<Integer> accounts) throws Exception
+    {
+        int nr = accountWithPosition(accounts);
+        java.util.UUID player = fixture.createUser("slaveplayer");
+        backend.BANK_SYSTEM_API.getServerBankManager().getSync().getBankAccount(nr).addUser(
+                new net.kroia.banksystem.banking.User(player, "slaveplayer"), net.kroia.banksystem.banking.BankPermission.getAllPermissions());
+        long size = state(nr).size, main = manager.getAccount(nr).mainBalance, bankBefore = bank(nr);
+        var transfer = new net.kroia.stockmarket.networking.request.InvestmentTransferRequest();
+        var order = new net.kroia.stockmarket.networking.request.InvestmentOrderRequest();
+        String slave = "sm-test-untrusted-slave";
+        var deposit = new net.kroia.stockmarket.networking.request.InvestmentTransferRequest.InputData(nr, TransferKind.BANK_TO_MAIN, item, 1000);
+        var withdraw = new net.kroia.stockmarket.networking.request.InvestmentTransferRequest.InputData(nr, TransferKind.MAIN_TO_BANK, item, 1000);
+        var close = new net.kroia.stockmarket.networking.request.InvestmentOrderRequest.InputData(nr, item, -size, true, 2, true);
+        for (var in : List.of(deposit, withdraw))
+            if (transfer.handleOnMasterServer(in, slave, player).get(10, TimeUnit.SECONDS) != Result.NO_PERMISSION)
+                return fail("untrusted transfer not refused: " + in.kind());
+        if (order.handleOnMasterServer(close, slave, player).get(10, TimeUnit.SECONDS) != Result.NO_PERMISSION)
+            return fail("untrusted close not refused");
+        step(2);
+        if (state(nr).size != size || manager.getAccount(nr).mainBalance != main || bank(nr) != bankBefore)
+            return fail("a refused slave call changed position or money");
+        // control: the same call from the master itself works, so the refusal came from the slave gate
+        if (transfer.handleOnMasterServer(deposit, "", player).get(10, TimeUnit.SECONDS) != Result.SUCCESS) return fail("control deposit refused");
+        if (manager.getAccount(nr).mainBalance != main + 1000 || bank(nr) != bankBefore - 1000) return fail("control deposit amounts wrong");
+        return pass("an untrusted slave can neither move money nor close a position");
     }
 
     private TestResult test_marketDeleted(List<Integer> accounts) throws Exception

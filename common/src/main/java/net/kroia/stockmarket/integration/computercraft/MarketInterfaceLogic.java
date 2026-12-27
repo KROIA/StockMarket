@@ -13,16 +13,19 @@ import net.kroia.banksystem.minecraft.item.custom.money.MoneyItem;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.api.market.IAsyncMarket;
 import net.kroia.stockmarket.api.marketmanager.IAsyncMarketManager;
 import net.kroia.stockmarket.networking.request.ActiveOrdersRequest;
 import net.kroia.stockmarket.networking.request.CancelOrderRequest;
 import net.kroia.stockmarket.networking.request.CreateOrderRequest;
 import net.kroia.stockmarket.networking.request.MarketPriceHistoryRequest;
+import net.kroia.stockmarket.networking.request.MarketsRequest;
 import net.kroia.stockmarket.networking.request.OrderbookVolumeRequest;
 import net.kroia.stockmarket.util.PriceHistoryData;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.util.StockMarketGenericRequest;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -117,7 +120,7 @@ public final class MarketInterfaceLogic {
     public CompletableFuture<Object[]> price(Object item) {
         return run(() -> {
             ItemID id = item(item);
-            return markets().getMarketAsync(id).thenCompose(market -> {
+            return market(id).thenCompose(market -> {
                 if (market == null)
                     return CompletableFuture.<Double>failedFuture(new LuaFailure(noMarket(String.valueOf(item))));
                 return market.getCurrentMarketPriceAsync().thenCombine(scale(), MarketInterfaceLogic::real);
@@ -139,7 +142,7 @@ public final class MarketInterfaceLogic {
             double end = endPrice == null ? price : endPrice;
             if (!(price >= 0) || !(end >= 0) || Double.isInfinite(price) || Double.isInfinite(end))
                 throw new LuaFailure("invalid price");
-            return markets().getMarketAsync(id).thenCompose(market -> {
+            return market(id).thenCompose(market -> {
                 if (market == null)
                     return CompletableFuture.<Double>failedFuture(new LuaFailure(noMarket(String.valueOf(item))));
                 return market.getCurrentMarketPriceAsync().thenCombine(scale(), (current, scale) -> {
@@ -182,7 +185,7 @@ public final class MarketInterfaceLogic {
             long candleMs = Math.max(1L, StockMarketModBackend.getServerInstances().SERVER_SETTINGS.MARKET.CANDLE_TIME.get());
             long from = PriceHistoryData.floorTime((long) Math.min(startTime, endTime), candleMs);
             long to = PriceHistoryData.floorTime((long) Math.max(startTime, endTime), candleMs) + candleMs;
-            return markets().getMarketAsync(id).thenCompose(market -> {
+            return market(id).thenCompose(market -> {
                 if (market == null)
                     return CompletableFuture.<PriceHistoryData>failedFuture(new LuaFailure(noMarket(String.valueOf(item))));
                 return send(StockMarketModBackend.getServerInstances().NETWORKING.MARKET_PRICE_HISTORY_REQUEST,
@@ -203,23 +206,23 @@ public final class MarketInterfaceLogic {
     public CompletableFuture<Object[]> orders(int account) {
         return run(() -> {
             host.settings().check(account, InterfaceRight.READ);
-            return LuaAccounts.member(host.owner(), account).thenCompose(acc ->
+            return LuaAccounts.member(host.owner(), account).thenCompose(acc -> wrongItemMarkets()).thenCompose(wrong ->
                 send(StockMarketModBackend.getServerInstances().NETWORKING.ACTIVE_ORDERS_REQUEST,
                         new ActiveOrdersRequest.InputData(null, account, null, 0, Long.MAX_VALUE))
                         .thenCombine(scale(), (out, scale) -> {
                             List<Object> rows = new ArrayList<>();
                             for (Order order : out.orders())
                                 if (ItemIDManager.isResolvableOnThisServer(order.getItemID()))
-                                    rows.add(orderRow(order, scale));
+                                    rows.add(orderRow(order, scale, wrong));
                             return LuaResult.array(rows);
                         }));
         });
     }
 
-    private static Map<String, Object> orderRow(Order order, int scale) {
+    private static Map<String, Object> orderRow(Order order, int scale, Map<ItemID, Component> wrong) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", (double) order.getOrderID());
-        row.put("item", LuaItems.name(order.getItemID()));
+        row.put("item", itemName(order.getItemID(), wrong));
         row.put("type", order.isBuyOrder() ? "buy" : "sell");
         row.put("amount", Math.abs(real(order.getTargetVolume(), scale)));
         row.put("filled", Math.abs(real(order.getFilledVolume(), scale)));
@@ -307,6 +310,36 @@ public final class MarketInterfaceLogic {
     }
 
     // ---------------------------------------------------------------- plumbing
+
+    /** SM-256: the wrong-item markets with the name of the item each was created for; a slave asks the master. */
+    static CompletableFuture<Map<ItemID, Component>> wrongItemMarkets() {
+        MarketsRequest request = StockMarketModBackend.getServerInstances().NETWORKING.MARKETS_REQUEST;
+        CompletableFuture<MarketsRequest.OutputData> out = isSlave()
+                ? request.sendRequestToMaster(0)
+                : request.handleOnMasterServer(0, "", null);
+        return out == null ? CompletableFuture.completedFuture(Map.of()) : out.thenApply(MarketsRequest.OutputData::wrongItem);
+    }
+
+    /** SM-256: the item's name for a script; a wrong-item market reads as its original item, marked closed. */
+    static String itemName(ItemID id, Map<ItemID, Component> wrong) {
+        Component original = wrong.get(id);
+        return original == null ? LuaItems.name(id) : closedName(original);
+    }
+
+    /** With fallback: the server may not have the mod's language file. */
+    private static String closedName(Component original) {
+        return Component.translatableWithFallback("gui.stockmarket.market_closed_name", "%s (closed)", original).getString();
+    }
+
+    /** SM-256: the item's market; fails for a wrong-item market, whose data belongs to the original item. */
+    private static CompletableFuture<IAsyncMarket> market(ItemID id) {
+        return wrongItemMarkets().thenCompose(wrong -> {
+            Component original = wrong.get(id);
+            if (original != null)
+                throw new LuaFailure(closedName(original));
+            return markets().getMarketAsync(id);
+        });
+    }
 
     /** The StockMarket CC setting (read live) first, then BankSystem's refusal rules (its own setting, no owner). */
     private CompletableFuture<Object[]> run(Supplier<CompletableFuture<?>> body) {

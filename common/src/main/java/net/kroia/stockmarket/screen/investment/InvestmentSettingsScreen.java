@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
@@ -340,7 +341,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     {
         MarketButton(ItemID id)
         {
-            super(id.getStack(), id, InvestmentSettingsScreen.this::select, null);
+            super(ClientMarketManager.marketStack(id), id, InvestmentSettingsScreen.this::select, null);
             setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString()
                     + (unavailable(id) ? "\n" + InvestmentUi.tr("settings.tip.unavailable") : "")
                     + (hasOwnValues(id) ? "\n" + InvestmentUi.tr("settings.tip.own") : ""));
@@ -448,13 +449,13 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             if (id == null) return;
             MarketRow r = rows.get(id);
             MarketOverride o = drafts.get(id);
-            icon.setItemStack(id.getStack());
-            name.setText(id.getStack().getHoverName().getString());
+            icon.setItemStack(ClientMarketManager.marketStack(id));
+            name.setText(ClientMarketManager.marketStack(id).getHoverName().getString());
             bookInfo.setText("");
             ClientMarket m = InvestmentSettingsScreen.this.getMarket(id);
             if (m != null)
                 m.getSettings().thenAccept(s -> Minecraft.getInstance().execute(() -> {
-                    if (id.equals(shown))
+                    if (s != null && id.equals(shown)) // SM-533: null = refused or removed market
                         bookInfo.setText(InvestmentUi.tr("settings.book_info",
                                 InvestmentUi.tr(s.virtualOrderbookEnabled ? "settings.on" : "settings.off"),
                                 s.maxOrderVolume <= 0 ? InvestmentUi.tr("settings.unlimited") : InvestmentUi.amount(s.maxOrderVolume * net.kroia.banksystem.util.MoneyFormat.SCALE)));

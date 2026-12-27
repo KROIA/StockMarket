@@ -519,7 +519,29 @@ public class MarketIntegrationTestSuite extends TestSuite {
     /** Like {@link #managerAs(UUID)}, but as if slave {@code slaveID} forwarded the client request. */
     private static AsyncMarketManager managerAs(String slaveID, UUID playerSender) {
         return AsyncMarketManager.createForTesting(input ->
-                AsyncMarketManager.Request.instance.handleOnMasterServer(input, slaveID, playerSender));
+                AsyncMarketManager.Request.instance.handleOnMasterServer(input, slaveID, playerSender)
+                        .whenComplete((out, ex) -> lastAnswerEmpty = out != null && out.encodedResult.length == 0));
+    }
+
+    /** Whether the last {@link #managerAs} call was answered empty, which is how the master refuses a call. */
+    private static volatile boolean lastAnswerEmpty;
+
+    /**
+     * SM-533: a refused yes/no call reads as {@code false} for the caller, like a normal "no". So the raw answer
+     * is checked as well: only a refusal is empty.
+     *
+     * @param what   the check's name
+     * @param answer the call, made through {@link #managerAs} right before
+     */
+    private TestResult assertRefused(String what, CompletableFuture<Boolean> answer) {
+        TestResult r = assertEquals(what, Boolean.FALSE, answer.join());
+        return r.passed() ? assertTrue(what + ": the master's answer is empty", lastAnswerEmpty) : r;
+    }
+
+    /** The opposite of {@link #assertRefused}: the master really answered the call, with yes or no. */
+    private TestResult assertAnswered(String what, CompletableFuture<Boolean> answer) {
+        TestResult r = assertNotNull(what, answer.join());
+        return r.passed() ? assertFalse(what + ": the master's answer is empty", lastAnswerEmpty) : r;
     }
 
     /**
@@ -568,13 +590,13 @@ public class MarketIntegrationTestSuite extends TestSuite {
     /** A player without admin mode cannot delete a market; a server-internal call still can. */
     private TestResult test_deleteMarket_nonAdminRefused() {
         ItemID id = serverMarket.getItemID();
-        TestResult r = assertNull("non-admin player is refused", managerAs(UUID.randomUUID()).deleteMarketAsync(id).join());
+        TestResult r = assertRefused("non-admin player is refused", managerAs(UUID.randomUUID()).deleteMarketAsync(id));
         if (!r.passed()) return r;
         r = assertTrue("market still exists", BACKEND_INSTANCES.MARKET_MANAGER.getSync().marketExists(id));
         if (!r.passed()) return r;
         // A missing market, so the allowed delete changes nothing.
-        return assertEquals("server-internal delete still answers", Boolean.FALSE,
-                managerAs(null).deleteMarketAsync(ItemID.INVALID_ID).join());
+        return assertAnswered("server-internal delete still answers",
+                managerAs(null).deleteMarketAsync(ItemID.INVALID_ID));
     }
 
     /** A player can read only their own preferences. */
@@ -588,11 +610,11 @@ public class MarketIntegrationTestSuite extends TestSuite {
     /** A player can write only their own preferences (unknown users, so an allowed write changes nothing). */
     private TestResult test_updatePreferences_otherPlayerRefused() {
         UUID player = UUID.randomUUID();
-        TestResult r = assertNull("other player's preferences refused",
-                managerAs(player).updatePlayerPreferencesAsync(UUID.randomUUID(), new PlayerPreferences()).join());
+        TestResult r = assertRefused("other player's preferences refused",
+                managerAs(player).updatePlayerPreferencesAsync(UUID.randomUUID(), new PlayerPreferences()));
         if (!r.passed()) return r;
-        return assertEquals("own preferences answered", Boolean.FALSE,
-                managerAs(player).updatePlayerPreferencesAsync(player, new PlayerPreferences()).join());
+        return assertAnswered("own preferences answered",
+                managerAs(player).updatePlayerPreferencesAsync(player, new PlayerPreferences()));
     }
 
     // ---- T-239: an untrusted slave sets the forwarded player UUID itself ----
@@ -632,18 +654,18 @@ public class MarketIntegrationTestSuite extends TestSuite {
         UUID player = UUID.randomUUID();
         bank.trustSlaveServer(trustedSlaveID);
         try {
-            TestResult r = assertNull("other player's admin flag refused",
-                    managerAs(player).isStockmarketAdminAsync(UUID.randomUUID()).join());
+            TestResult r = assertRefused("other player's admin flag refused",
+                    managerAs(player).isStockmarketAdminAsync(UUID.randomUUID()));
             if (!r.passed()) return r;
-            r = assertNotNull("own admin flag answered", managerAs(player).isStockmarketAdminAsync(player).join());
+            r = assertAnswered("own admin flag answered", managerAs(player).isStockmarketAdminAsync(player));
             if (!r.passed()) return r;
             r = assertFalse("test slave is untrusted", bank.isSlaveServerTrusted(untrustedSlaveID));
             if (!r.passed()) return r;
-            r = assertNull("untrusted slave gets no answer",
-                    managerAs(untrustedSlaveID, null).isStockmarketAdminAsync(player).join());
+            r = assertRefused("untrusted slave gets no answer",
+                    managerAs(untrustedSlaveID, null).isStockmarketAdminAsync(player));
             if (!r.passed()) return r;
-            return assertNotNull("server-internal call through a trusted slave answered",
-                    managerAs(trustedSlaveID, null).isStockmarketAdminAsync(player).join());
+            return assertAnswered("server-internal call through a trusted slave answered",
+                    managerAs(trustedSlaveID, null).isStockmarketAdminAsync(player));
         } finally {
             if (!wasTrusted)
                 bank.untrustSlaveServer(trustedSlaveID);

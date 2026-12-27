@@ -98,6 +98,8 @@ public final class StockMarketIntegrationImpl implements IStockMarketIntegration
         // Sync accessor: the SPI is documented server-thread-only, so the
         // synchronous variant is correct here (no async marshalling needed).
         // Integration "open" ends maintenance, "closed" enables maintenance.
+        // SM-256: only an admin accepts another item (checkbox / settings panel), never a programmatic "open"
+        if (open && market instanceof net.kroia.stockmarket.stockmarket.market.ServerMarket m && m.hasWrongItem()) return;
         market.setMaintenance(!open, reasonKey);
     }
 

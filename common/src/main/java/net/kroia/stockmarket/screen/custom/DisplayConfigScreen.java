@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.custom;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ColorUtilities;
 import net.kroia.modutilities.gui.Gui;
@@ -262,15 +263,15 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
 
     private void updateSelectedLabel() {
         if (selectedItemID != null) {
-            String name = isIndex(selectedItemID) ? InvestmentIndices.name(selectedItemID) : selectedItemID.getStack().getHoverName().getString();
+            String name = isIndex(selectedItemID) ? InvestmentIndices.name(selectedItemID) : ClientMarketManager.marketStack(selectedItemID).getHoverName().getString();
             selectedLabel.setText(Component.translatable(Texts.PREFIX + "selected", name).getString());
         } else {
             selectedLabel.setText(Component.translatable(Texts.PREFIX + "no_market_selected").getString());
         }
 
         if (selectedSecondItemID != null) {
-            String firstName = selectedItemID != null ? selectedItemID.getStack().getHoverName().getString() : "?";
-            String secondName = selectedSecondItemID.getStack().getHoverName().getString();
+            String firstName = selectedItemID != null ? ClientMarketManager.marketStack(selectedItemID).getHoverName().getString() : "?";
+            String secondName = ClientMarketManager.marketStack(selectedSecondItemID).getHoverName().getString();
             secondSelectedLabel.setText(Component.translatable(Texts.PREFIX + "pair", firstName, secondName).getString());
         } else {
             secondSelectedLabel.setText(Component.translatable(Texts.PREFIX + "no_pair").getString());
@@ -301,7 +302,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private static MarketItemButton createMarketIcon(ItemID itemID, boolean selected, Consumer<ItemID> onSelected) {
         // getStack() is the registered template with its components, so ItemView's default hover tooltip is the
         // full vanilla one (name, enchantments, potion effects, ...) like in an inventory
-        MarketItemButton icon = new MarketItemButton(itemID.getStack(), itemID, onSelected, null);
+        MarketItemButton icon = new MarketItemButton(ClientMarketManager.marketStack(itemID), itemID, onSelected, null);
         icon.setSelected(selected);
         return icon;
     }
