@@ -15,6 +15,7 @@ import net.kroia.modutilities.gui.elements.SortableListHeader.Column;
 import net.kroia.modutilities.gui.elements.TabElement;
 import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.stockmarket.investment.InvestmentHistory.ClosedPosition;
 import net.kroia.stockmarket.investment.InvestmentMath;
@@ -403,7 +404,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
             for (InvestmentHistory.Event e : page.events())
             {
                 if (page.isUnread(e)) unreadSeen.add(e.id());
-                rows.add(new EventRow(e.id(), e.time(), e.describe().getString(), unreadSeen.contains(e.id())));
+                rows.add(new EventRow(e.id(), e.time(), e.describe(id -> ClientMarketManager.marketStack(id).getHoverName()).getString(), unreadSeen.contains(e.id())));
             }
             if (rows.equals(eventRows)) return; // BS-339: unchanged -> keep scroll position and rows
             eventRows = rows;

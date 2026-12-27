@@ -129,4 +129,23 @@ public class MultiServerUtils {
         }
         return true;
     }
+
+    /**
+     * SM-533: replaces an empty (null) yes/no or state answer of the master by {@code fallback}. The master answers
+     * empty when it refuses a call or no longer has the market; unboxing that null crashed the trade screen.
+     * <p>
+     * Numbers, lists and settings keep their null: a made-up price of 0 or default settings would look like real
+     * data and could be written back.
+     *
+     * @param answer   the decoded answer; its failure is passed on
+     * @param fallback the value for an empty answer, used only if it is a Boolean or an enum constant
+     * @param <T>      the answer's type
+     * @return the answer, never completing with null if {@code fallback} is a Boolean or an enum constant
+     */
+    public static <T> java.util.concurrent.CompletableFuture<T> withFallback(java.util.concurrent.CompletableFuture<T> answer, T fallback)
+    {
+        if (!(fallback instanceof Boolean || fallback instanceof Enum<?>))
+            return answer;
+        return answer.thenApply(value -> value == null ? fallback : value);
+    }
 }

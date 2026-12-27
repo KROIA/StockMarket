@@ -14,6 +14,11 @@ import net.kroia.stockmarket.util.MultiServerUtils;
 import net.kroia.stockmarket.util.StockMarketClientHooks;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,6 +44,9 @@ public class ClientMarketManager implements IClientMarketManager
     private final BiConsumer<MarketChangedPacket.Kind, @Nullable ItemID> marketsChangedListener;
 
     private final Map<ItemID, ClientMarket> clientMarkets = new HashMap<>();
+    // SM-256: markets closed for a missing/changed item, with the original item's name (from MarketsRequest)
+    private final Map<ItemID, Component> wrongItemMarkets = new HashMap<>();
+    private static int wrongItemVersion;
 
     /**
      * SM-320: markets whose ADDED notice is waiting for the item fraction scale factor read (a server round trip).
@@ -192,7 +200,11 @@ public class ClientMarketManager implements IClientMarketManager
                 if(response == null) // not sent; must not be read as "the server has no markets" (that prunes all)
                     throw new IllegalStateException("Markets request could not be sent");
                 boolean added = false;
-                for(ItemID itemID : response) {
+                if (!wrongItemMarkets.keySet().equals(response.wrongItem().keySet()))
+                    wrongItemVersion++;
+                wrongItemMarkets.clear();
+                wrongItemMarkets.putAll(response.wrongItem());
+                for(ItemID itemID : response.markets()) {
                     added |= createClientMarket(itemID, factor);
                 }
                 // Prune cached markets the server no longer reports (deleted markets).
@@ -209,7 +221,7 @@ public class ClientMarketManager implements IClientMarketManager
                 // started this request) built its lists from the old cache; let it refresh them.
                 if(added)
                     marketsChangedListener.accept(MarketChangedPacket.Kind.ADDED, null);
-                return response;
+                return response.markets();
             }));
     }
 
@@ -225,10 +237,51 @@ public class ClientMarketManager implements IClientMarketManager
         return BACKEND_INSTANCES.NETWORKING.ACTIVE_ORDERS_REQUEST.sendRequestToServer(inp);
     }
 
+    /** @return SM-256: changes whenever a market gains or loses its wrong-item mark; for icons that stay on screen */
+    public static int wrongItemVersion()
+    {
+        return wrongItemVersion;
+    }
+
+    /**
+     * SM-256: the icon to show for a market: its item, or for a wrong-item market a barrier named after the item
+     * the market was created for. Every client place that draws a market's item goes through here.
+     *
+     * @param marketID the market
+     * @return a fresh stack; {@link ItemStack#EMPTY} for an unresolvable item without a mark
+     */
+    public static ItemStack marketStack(ItemID marketID)
+    {
+        Component original = BACKEND_INSTANCES == null || BACKEND_INSTANCES.MARKET_MANAGER == null
+                ? null : BACKEND_INSTANCES.MARKET_MANAGER.getWrongItemName(marketID);
+        if (original == null)
+            return marketID.getStack();
+        ItemStack placeholder = new ItemStack(Items.BARRIER);
+        placeholder.set(DataComponents.CUSTOM_NAME, Component.translatable("gui.stockmarket.market_closed_name", original)
+                .withStyle(style -> style.withItalic(false)));
+        placeholder.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.translatable("gui.stockmarket.management_screen.wrong_item.tooltip_line1", original),
+                Component.translatable("gui.stockmarket.management_screen.wrong_item.tooltip_line2"),
+                Component.translatable("gui.stockmarket.management_screen.wrong_item.tooltip_line3"))));
+        return placeholder;
+    }
+
     @Override
     public List<ItemID> getAvailableMarkets()
     {
+        return clientMarkets.keySet().stream().filter(id -> !wrongItemMarkets.containsKey(id)).toList();
+    }
+
+    @Override
+    public List<ItemID> getAllMarkets()
+    {
         return clientMarkets.keySet().stream().toList();
+    }
+
+    @Override
+    public @Nullable Component getWrongItemName(ItemID marketID)
+    {
+        return wrongItemMarkets.get(marketID);
     }
 
     @Override
@@ -306,6 +359,8 @@ public class ClientMarketManager implements IClientMarketManager
     public void onMarketRemoved(ItemID marketID)
     {
         ClientMarket removedMarket = clientMarkets.remove(marketID);
+        if (wrongItemMarkets.remove(marketID) != null)
+            wrongItemVersion++;
         if (removedMarket != null) {
             // Stop the price stream even if GUI elements are still subscribed —
             // the server-side market is gone, the stream can never deliver again.
@@ -348,6 +403,8 @@ public class ClientMarketManager implements IClientMarketManager
                 marketsChangedListener.accept(kind, marketID);
             }
             default -> {
+                if (kind == MarketChangedPacket.Kind.MAINTENANCE_OFF && wrongItemMarkets.remove(marketID) != null)
+                    wrongItemVersion++; // SM-256: an admin accepted the current item
                 ClientMarket market = clientMarkets.get(marketID);
                 if (market == null)
                     return; // not listed here (unresolvable item, or not loaded yet); requestMarkets loads it

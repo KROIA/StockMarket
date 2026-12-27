@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.investment.IndexDefinition;
 import net.kroia.stockmarket.screen.index.IndexIcons;
@@ -94,7 +95,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     /** @return the display name of an item or an index key */
     public static String name(ItemID id)
     {
-        if (!isIndex(id)) return id.getStack().getHoverName().getString();
+        if (!isIndex(id)) return ClientMarketManager.marketStack(id).getHoverName().getString();
         IndexTrading.Info i = infoOf(id);
         return i != null ? i.def().name : InvestmentUi.tr("index.unknown", IndexTrading.indexIdOf(id));
     }
@@ -102,7 +103,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     /** @return the icon stack of an item or an index key (see {@link #iconStack}) */
     public static ItemStack stack(ItemID id)
     {
-        if (!isIndex(id)) return id.getStack();
+        if (!isIndex(id)) return ClientMarketManager.marketStack(id);
         IndexTrading.Info i = infoOf(id);
         return i != null ? iconStack(i.def()) : ItemStack.EMPTY;
     }
@@ -131,7 +132,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
     /** @return one signed leg line, e.g. {@code -2 × Copper Ingot} */
     static String legLine(IndexDefinition.Leg leg)
     {
-        return (leg.quantity() > 0 ? "+" : "−") + Math.abs(leg.quantity()) + " × " + leg.item().getStack().getHoverName().getString();
+        return (leg.quantity() > 0 ? "+" : "−") + Math.abs(leg.quantity()) + " × " + ClientMarketManager.marketStack(leg.item()).getHoverName().getString();
     }
 
     /** @return the tooltip of an index in the list: its name and one line per leg */
@@ -169,7 +170,7 @@ public abstract class InvestmentIndices extends StockMarketGuiElement
             net.kroia.stockmarket.stockmarket.market.ClientMarket m = BACKEND_INSTANCES.MARKET_MANAGER.getMarket(leg.item());
             String now = m == null ? "--" : InvestmentUi.money(m.getCurrentMarketPrice());
             sb.append('\n').append(size > 0 ? "+" : size < 0 ? "−" : "").append(InvestmentUi.amount(Math.abs(size))).append(' ')
-                    .append(leg.item().getStack().getHoverName().getString())
+                    .append(ClientMarketManager.marketStack(leg.item()).getHoverName().getString())
                     .append(" · ").append(InvestmentUi.tr("index.leg_entry", InvestmentUi.money(entryPrice), now));
         }
         sb.append('\n').append(InvestmentUi.tr("index.entry_now", InvestmentUi.money(p.entryPrice()), InvestmentUi.money(p.price())));

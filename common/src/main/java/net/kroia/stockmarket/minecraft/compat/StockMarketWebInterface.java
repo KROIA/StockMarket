@@ -473,7 +473,7 @@ public final class StockMarketWebInterface {
         Map<Item, CreativeSlot> order = creativeOrder(UtilitiesPlatform.getServer());
         for (ItemID id : smm.getAvailableMarketIDs()) {
             ServerMarket market = smm.getServerMarket(id);
-            if (market == null || id.equals(currency))
+            if (market == null || market.hasWrongItem() || id.equals(currency)) // SM-256
                 continue;
             MarketPriceStruct candle = market.getCurrentMarketPriceStruct();
             JsonObject m = new JsonObject();

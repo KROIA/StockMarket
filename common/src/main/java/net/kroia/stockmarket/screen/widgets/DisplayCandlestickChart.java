@@ -1,5 +1,8 @@
 package net.kroia.stockmarket.screen.widgets;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
+import java.util.Map;
+import java.util.HashMap;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.modutilities.gui.Gui;
@@ -61,6 +64,9 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
     private int iconVersion = -1;
     /** SM-500: the icon element of the display (index mode only); this chart keeps its stack in step with the index list. */
     private @Nullable ItemView iconView = null;
+    /** SM-256: the display's item icons; refreshed when a market gains or loses its wrong-item mark. */
+    private final Map<ItemView, ItemID> marketIcons = new HashMap<>();
+    private int wrongItemVersion = -1;
 
     /**
      * @param itemID       the primary market to display
@@ -167,6 +173,17 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
         this.iconView = iconView;
     }
 
+    /**
+     * SM-256: keeps an item icon of the display in step with the market's wrong-item mark, which can arrive after
+     * the display was built.
+     *
+     * @param icon     the icon element
+     * @param marketID the market it stands for
+     */
+    public void addMarketIcon(ItemView icon, ItemID marketID) {
+        marketIcons.put(icon, marketID);
+    }
+
     public boolean isConnected() {
         return connected;
     }
@@ -188,6 +205,10 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
             connect();
         super.renderBackground();
         if (isIndex()) renderIndexState();
+        if (wrongItemVersion != ClientMarketManager.wrongItemVersion()) {
+            wrongItemVersion = ClientMarketManager.wrongItemVersion();
+            marketIcons.forEach((icon, id) -> icon.setItemStack(ClientMarketManager.marketStack(id)));
+        }
     }
 
     /** @return true if a subscribed market is no longer the one in the client cache */

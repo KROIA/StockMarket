@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.pluginsystem.plugins.screen;
 
 import io.netty.buffer.ByteBuf;
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.client.GuiScreen;
@@ -625,7 +626,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         List<ItemStack> stacks = new ArrayList<>();
         for (ItemID id : sortedMarkets) {
             subscribedMarketsByShort.put(id.getShort(), id);
-            ItemStack stack = id.getStack();
+            ItemStack stack = ClientMarketManager.marketStack(id);
             // T-237: a slave lists no market for an item it cannot resolve (an item only the master has)
             if (stack != null && isMarketVisible(id)) {
                 stacks.add(stack);
@@ -1179,7 +1180,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
      */
     ItemStack resolveMarketStack(short marketId, String displayName) {
         ItemID itemID = subscribedMarketsByShort.get(marketId);
-        ItemStack stack = itemID != null ? itemID.getStack() : null;
+        ItemStack stack = itemID != null ? ClientMarketManager.marketStack(itemID) : null;
         if (stack == null || stack.isEmpty()) {
             String name = displayName.isEmpty()
                     ? Texts.unknownMarket(marketId).getString() : displayName;

@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.banking.BankPermission;
 import net.kroia.banksystem.banking.clientdata.BankAccountData;
 import net.kroia.banksystem.screen.custom.BankAccountSelectionScreen;
@@ -326,7 +327,7 @@ public class InvestmentTradeView extends StockMarketGuiElement
         List<OrderbookVolumeHistogram.IndexLeg> hist = new ArrayList<>();
         for (int i = 0; i < legs.size(); i++)
             hist.add(new OrderbookVolumeHistogram.IndexLeg(legs.get(i), info.def().legs().get(i).quantity(),
-                    info.def().legs().get(i).item().getStack().getHoverName().getString()));
+                    ClientMarketManager.marketStack(info.def().legs().get(i).item()).getHoverName().getString()));
         histogram.setIndex(hist);
         tagOverlay.setCurrentMarket(key); // SM-502: the index's orders and stop loss get their line, drag handle and X like an item's
         tagOverlay.setSigned(signed);

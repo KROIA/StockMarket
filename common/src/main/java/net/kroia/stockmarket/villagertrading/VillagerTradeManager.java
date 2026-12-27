@@ -146,7 +146,7 @@ public class VillagerTradeManager {
         Map<Short, Long> prices = new HashMap<>();
         for (ItemID marketID : marketManager.getAvailableMarketIDs()) {
             IServerMarket market = marketManager.getMarket(marketID);
-            if (market == null) {
+            if (market == null || (market instanceof net.kroia.stockmarket.stockmarket.market.ServerMarket m && m.hasWrongItem())) {
                 continue;
             }
             long priceRaw = market.getCurrentMarketPrice();
