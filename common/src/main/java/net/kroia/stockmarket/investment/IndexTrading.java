@@ -1022,7 +1022,10 @@ public final class IndexTrading
     private boolean hasMarkets(IndexDefinition d)
     {
         for (IndexDefinition.Leg l : d.legs())
-            if (im.market(l.item()) == null) return false;
+        {
+            ServerMarket m = im.market(l.item());
+            if (m == null || m.hasWrongItem()) return false; // SM-256: no automatic closes on a wrong-item leg
+        }
         return true;
     }
 

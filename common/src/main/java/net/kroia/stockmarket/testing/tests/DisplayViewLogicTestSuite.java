@@ -35,7 +35,7 @@ public class DisplayViewLogicTestSuite extends TestSuite {
     }
 
     /** Records what the logic asks of the display. */
-    private static final class StubHost implements DisplayViewHost {
+    static final class StubHost implements DisplayViewHost {
         ItemID market, pair;
         boolean autoScale;
         CompoundTag view;

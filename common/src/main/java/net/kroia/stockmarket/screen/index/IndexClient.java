@@ -102,9 +102,9 @@ public abstract class IndexClient extends StockMarketGuiElement {
     /** @return the market of an item by registry name, or null when the item has no market (plain items only) */
     public static @org.jetbrains.annotations.Nullable ItemID marketOf(net.minecraft.world.item.ItemStack stack) {
         // SM-506: compare the full stack (item + components), not the registry name: two enchanted books are different markets
-        for (ItemID id : BACKEND_INSTANCES.MARKET_MANAGER.getAvailableMarkets())
-            if (net.minecraft.world.item.ItemStack.isSameItemSameComponents(id.getStackTemplate(), stack)) return id;
-        return null;
+        // BankSystem's lookup: in singleplayer the templates are on the server's registry, the stack on the client's
+        ItemID id = net.kroia.banksystem.util.ItemIDManager.getItemID(stack);
+        return BACKEND_INSTANCES.MARKET_MANAGER.getAvailableMarkets().contains(id) ? id : null;
     }
 
     /** SM-506: @return the stack of a template leg: the stored full stack when there is one, else the plain item */

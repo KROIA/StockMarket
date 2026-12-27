@@ -57,6 +57,22 @@ public interface IClientMarketManager {
                                                                            long timeBegin,
                                                                            long timeEnd);
     List<ItemID> getAvailableMarkets();
+
+    /**
+     * SM-256: like {@link #getAvailableMarkets()}, plus the markets closed because their item is missing or changed.
+     * For admin screens.
+     *
+     * @return every market known to the client
+     */
+    List<ItemID> getAllMarkets();
+
+    /**
+     * SM-256: tells whether a market is closed because its item is missing or changed.
+     *
+     * @param marketID the market
+     * @return the name of the item the market was created for, or null for a normal market
+     */
+    @org.jetbrains.annotations.Nullable net.minecraft.network.chat.Component getWrongItemName(ItemID marketID);
     CompletableFuture<ItemID> getTradingCurrencyIDAsync();
 
     /**
