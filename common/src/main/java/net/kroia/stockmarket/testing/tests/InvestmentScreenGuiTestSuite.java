@@ -33,6 +33,25 @@ import net.kroia.testkit.gui.Gui;
 import net.kroia.testkit.gui.GuiNode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.ItemView;
+import net.kroia.modutilities.gui.elements.Label;
+import net.kroia.modutilities.gui.elements.base.ListView;
+import net.kroia.modutilities.gui.elements.TextBox;
+import net.kroia.stockmarket.investment.IndexDefinition;
+import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.networking.request.NewsAdminRequest;
+import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsPluginGuiElement;
+import net.kroia.stockmarket.screen.ManagementScreen;
+import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
+import net.kroia.testkit.gui.Keys;
+import net.kroia.testkit.gui.Screenshots;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Predicate;
 
 import java.util.List;
 import java.util.UUID;
@@ -90,6 +109,16 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("market_stats_checkboxes_toggle_lines", () -> settingsTest(this::test_statsToggles));
         addTest("market_stats_opens_on_last_selected_market", () -> settingsTest(this::test_statsRemembersMarket));
         addTest("manage_screen_statistics_button_opens_stats", () -> settingsTest(this::test_manageButton));
+        // SM-528: texts of the bank result and of the empty index list
+        addTest("bank_result_is_shown_as_the_banks_gain", () -> settingsTest(this::test_bankResultShown));
+        addTest("index_list_hint_only_without_indices", () -> tradeView(0, this::test_indexListHint));
+        // SM-529: a layered index icon is drawn lit from the front
+        addTest("index_icon_drawn_at_full_brightness", () -> tradeView(0, this::test_indexIconBrightness));
+        // SM-527: management screen paths
+        addTest("create_index_manual_market_keeps_item_data", () -> settingsTest(this::test_manualMarketItemData));
+        addTest("preset_category_rename_delete_shows_in_create_markets", () -> settingsTest(this::test_categoryChangesShown));
+        // SM-530: the news filter box
+        addTest("news_filter_finds_displayed_name_and_enchantment", () -> settingsTest(this::test_newsFilter));
     }
 
     /** Everything the test sets up on the integrated server, and what it restores. */
@@ -1007,5 +1036,395 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (Gui.waitForScreen(net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.class, OPEN_TICKS) == null)
             return fail("the button did not open the market statistics");
         return pass("the manage screen offers Market statistics and opens the screen");
+    }
+
+    // ── SM-527..SM-530: what only shows on screen ────────────────────────────
+
+    /** Raw money the players lost on the fixture market, i.e. what the virtual bank gained. */
+    private static final long LOSS = 12_345;
+    /** Two small symbols on the white index card. */
+    private static final String LAYERED_ICON = "[{\"symbol\":\"stockmarket:bars\",\"tint\":-14659376},"
+            + "{\"symbol\":\"stockmarket:pickaxe\",\"tint\":-2084816,\"small\":true,\"slot\":8}]";
+
+    /** The three screens with a bank result show a player loss as a positive bank result. */
+    @SuppressWarnings("unchecked")
+    private TestResult test_bankResultShown(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        UUID self = Gui.onClient(() -> Minecraft.getInstance().player.getUUID());
+        var bank = backend().BANK_SYSTEM_API.getServerBankManager().getSync();
+        String expected = "+" + MoneyFormat.format(LOSS);
+        boolean wasBankAdmin = await(c.server().submit(() -> bank.isBanksystemAdmin(self)), WAIT_MS);
+        Map<ItemID, Long> realized = (Map<ItemID, Long>) field(manager(), "realizedByMarket");
+        try {
+            await(c.server().submit(() -> {
+                realized.put(id, -LOSS);
+                bank.setBanksystemAdminMode(self, true);
+            }), WAIT_MS);
+
+            Gui.onClient(() -> net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.open(null));
+            var stats = Gui.waitForScreen(net.kroia.stockmarket.screen.investment.InvestmentMarketStatsScreen.class, OPEN_TICKS);
+            if (stats == null) return fail("market statistics screen did not open");
+            if (!Gui.waitUntil(() -> !stats.getMarketButtons().isEmpty(), OPEN_TICKS)) return fail("no markets listed");
+            Gui.onClient(() -> stats.select(id));
+            Label statsValue = ((Label[]) field(stats, "statValues"))[6];
+            if (!Gui.waitUntil(() -> expected.equals(statsValue.getText()), OPEN_TICKS))
+                return fail("statistics screen: bank result '" + statsValue.getText() + "', expected " + expected);
+            Gui.close();
+
+            Gui.onClient(() -> ClientCompat.setScreen(new InvestmentSettingsScreen(null)));
+            var settings = Gui.waitForScreen(InvestmentSettingsScreen.class, OPEN_TICKS);
+            if (settings == null || !Gui.waitUntil(settings::isLoaded, OPEN_TICKS)) return fail("investment settings never loaded");
+            Gui.onClient(() -> settings.select(id));
+            Label settingsValue = ((Label[]) field(field(settings, "detail"), "statValues"))[4];
+            if (!Gui.waitUntil(() -> expected.equals(settingsValue.getText()), OPEN_TICKS))
+                return fail("settings screen: bank result '" + settingsValue.getText() + "', expected " + expected);
+            Gui.close();
+
+            Gui.onClient(() -> ClientCompat.setScreen(new net.kroia.stockmarket.screen.investment.InvestmentAdminScreen(c.setup().account, null)));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            // the realized column shows the loss with a minus, so the plus text can only be the bank result
+            for (int i = 0; i < 20 && Gui.findAll(n -> expected.equals(n.text())).isEmpty(); i++) Gui.waitTicks(10);
+            if (Gui.findAll(n -> expected.equals(n.text())).isEmpty())
+                return fail("admin screen: no virtual bank cell shows " + expected);
+            return pass("statistics, settings and admin screen show the bank result " + expected);
+        } finally {
+            await(c.server().submit(() -> {
+                realized.remove(id);
+                bank.setBanksystemAdminMode(self, wasBankAdmin);
+            }), WAIT_MS);
+        }
+    }
+
+    private int createIndex(MinecraftServer server, ItemID leg) {
+        return await(server.submit(() -> {
+            var r = manager().indices().create("GuiTestIndex", LAYERED_ICON, new int[]{1, 2},
+                    List.of(new IndexDefinition.Leg(leg, 1)));
+            if (r.def() == null) throw new IllegalStateException("index not created: " + r.problem());
+            return r.def().id;
+        }), WAIT_MS);
+    }
+
+    private void retireIndex(MinecraftServer server, int index) {
+        await(server.submit(() -> manager().indices().retire(index, "GUI test cleanup")), WAIT_MS);
+    }
+
+    /** The index button of the market list, or null. */
+    private static GuiNode indexButton(int index) {
+        List<GuiNode> found = Gui.findAll(n -> n.visible() && n.handle() instanceof MarketItemButton b
+                && IndexTrading.key(index).equals(b.getMarketID()));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    private static GuiNode waitIndexButton(int index) {
+        for (int i = 0; i < 30; i++) { // the list reloads every few seconds
+            GuiNode n = indexButton(index);
+            if (n != null) return n;
+            Gui.waitTicks(10);
+        }
+        return null;
+    }
+
+    /** "No indices yet." shows only while there is no index, not with one listed or filtered away. */
+    private TestResult test_indexListHint(TCtx c) throws Exception {
+        var list = c.view().getMarketList();
+        Label hint = (Label) field(list, "hint");
+        String problem = click((GuiElement) field(list, "indicesBtn"));
+        if (problem != null) return fail(problem);
+        String none = Gui.onClient(() -> Component.translatable("gui.stockmarket.investment.index.list_hint").getString());
+        if (await(c.server().submit(() -> manager().indices().all().isEmpty()), WAIT_MS)
+                && !Gui.waitUntil(() -> none.equals(hint.getText()), DATA_TICKS))
+            return fail("no index, but the hint reads '" + hint.getText() + "'");
+        int index = createIndex(c.server(), c.setup().market);
+        try {
+            if (waitIndexButton(index) == null) return fail("the new index never appeared in the list");
+            if (!hint.getText().isEmpty()) return fail("an index is listed, but the hint reads '" + hint.getText() + "'");
+            problem = click((GuiElement) field(list, "search"));
+            if (problem != null) return fail(problem);
+            Gui.type("zzzz");
+            Gui.waitTicks(5);
+            if (indexButton(index) != null) return fail("the search did not filter the index away");
+            if (!hint.getText().isEmpty()) return fail("a search without a match shows '" + hint.getText() + "'");
+            return pass("the hint shows only without indices");
+        } finally {
+            retireIndex(c.server(), index);
+        }
+    }
+
+    /** The white card of a layered index icon must be white on screen (it was about half as bright, 129 of 255). */
+    private TestResult test_indexIconBrightness(TCtx c) throws Exception {
+        String problem = click((GuiElement) field(c.view().getMarketList(), "indicesBtn"));
+        if (problem != null) return fail(problem);
+        int index = createIndex(c.server(), c.setup().market);
+        try {
+            GuiNode button = waitIndexButton(index);
+            if (button == null) return fail("the new index never appeared in the list");
+            Gui.hover(0, 0); // no hover highlight or tooltip over the icon
+            int[] window = Gui.onClient(() -> {
+                var w = Minecraft.getInstance().getWindow();
+                return new int[]{w.getWidth(), w.getHeight(), w.getGuiScaledWidth()};
+            });
+            // the current window size and GUI scale, so the node position stays valid
+            var scene = new Screenshots.Scene(window[0], window[1], Gui.guiScale(), 6000, false);
+            double px = (double) window[0] / window[2];
+            var crop = new java.awt.Rectangle((int) (button.x() * px), (int) (button.y() * px),
+                    (int) (button.width() * px), (int) (button.height() * px));
+            var image = javax.imageio.ImageIO.read(Screenshots.take("stockmarket/test/index-icon.png", scene, crop).toFile());
+            int white = 0;
+            for (int y = 0; y < image.getHeight(); y++)
+                for (int x = 0; x < image.getWidth(); x++) {
+                    int rgb = image.getRGB(x, y);
+                    if ((rgb >> 16 & 0xFF) >= 235 && (rgb >> 8 & 0xFF) >= 235 && (rgb & 0xFF) >= 235) white++;
+                }
+            // about two thirds of the card texture are white; a sixth of the 16x16 icon leaves room for the symbols
+            int needed = (int) (16 * px * 16 * px / 6);
+            if (white < needed)
+                return fail("only " + white + " white pixels in the index icon, expected at least " + needed + " (icon drawn too dark?)");
+            return pass(white + " white pixels in the layered index icon");
+        } finally {
+            retireIndex(c.server(), index);
+        }
+    }
+
+    /** A stored-enchantment book of the client's world. */
+    private static ItemStack book(net.minecraft.resources.ResourceKey<net.minecraft.world.item.enchantment.Enchantment> key, int level) {
+        return Gui.onClient(() -> {
+            var holder = Minecraft.getInstance().level.registryAccess()
+                    .lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).get(key).orElseThrow();
+            ItemStack stack = new ItemStack(Items.ENCHANTED_BOOK);
+            var m = new net.minecraft.world.item.enchantment.ItemEnchantments.Mutable(net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+            m.set(holder, level);
+            stack.set(net.minecraft.core.component.DataComponents.STORED_ENCHANTMENTS, m.toImmutable());
+            return stack;
+        });
+    }
+
+    private ItemID itemId(ItemStack stack) {
+        return await(Gui.onClient(() -> ItemID.getOrRegisterFromItemStackClientSide(stack)), WAIT_MS);
+    }
+
+    private static String openManagement(String tabKey) {
+        Gui.onClient(ManagementScreen::openScreen);
+        if (!Gui.waitUntil(() -> ClientCompat.screen() instanceof ManagementScreen, OPEN_TICKS))
+            return "the manage screen did not open";
+        Gui.waitTicks(DATA_TICKS);
+        if (tabKey != null) {
+            Gui.click(translate(tabKey));
+            Gui.waitTicks(DATA_TICKS);
+        }
+        return null;
+    }
+
+    private static String translate(String key) {
+        return Gui.onClient(() -> Component.translatable(key).getString());
+    }
+
+    /** Create Index → "+ Add item" (an enchanted book) → "Create manually" → Create gives that book a market. */
+    private TestResult test_manualMarketItemData(Ctx2 c) throws Exception {
+        ItemStack target = book(net.minecraft.world.item.enchantment.Enchantments.BANE_OF_ARTHROPODS, 4);
+        ItemID id = itemId(target);
+        ItemID plain = itemId(new ItemStack(Items.ENCHANTED_BOOK));
+        var markets = backend().MARKET_MANAGER.getSync();
+        if (await(c.server().submit(() -> markets.marketExists(id)), WAIT_MS)) return skip("the book already has a market");
+        boolean hadPlain = await(c.server().submit(() -> markets.marketExists(plain)), WAIT_MS);
+        try {
+            String problem = openManagement("gui.stockmarket.index_admin.tab_create_index");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            problem = clickText(translate("gui.stockmarket.index_admin.create.add_item"));
+            if (problem != null) return fail(problem);
+            Gui.click(Gui.find(n -> n.visible() && n.handle() instanceof TextBox, "item search field"));
+            Gui.type("bane of arthropods iv");
+            Gui.waitTicks(10);
+            Gui.click(Gui.find(n -> n.visible() && n.handle() instanceof ItemView v
+                    && ItemStack.isSameItemSameComponents(v.getItemStack(), target), "the Bane of Arthropods IV book"));
+            Gui.waitTicks(DATA_TICKS);
+            problem = clickText(translate("gui.stockmarket.index_admin.create.row.manual"));
+            if (problem != null) return fail(problem);
+            problem = clickText(translate("gui.stockmarket.index_admin.manual.create"));
+            if (problem != null) return fail(problem);
+            if (!waitServer(c.server(), () -> markets.marketExists(id)))
+                return fail("no market for the enchanted book (plain book market: "
+                        + await(c.server().submit(() -> markets.marketExists(plain)), WAIT_MS) + ")");
+            if (!hadPlain && await(c.server().submit(() -> markets.marketExists(plain)), WAIT_MS))
+                return fail("a market for the plain enchanted book was created too");
+            return pass("the manual market belongs to the enchanted book");
+        } finally {
+            Gui.close();
+            await(c.server().submit(() -> {
+                if (markets.marketExists(id)) markets.deleteMarket(id);
+                if (!hadPlain && markets.marketExists(plain)) markets.deleteMarket(plain);
+            }), WAIT_MS);
+        }
+    }
+
+    private static List<String> createMarketCategories() {
+        Object screen = Gui.onClient(() -> ClientCompat.screen());
+        return Gui.onClient(() -> ((List<?>) field(field(screen, "createMarketTab"), "categoryButtons")).stream()
+                .map(b -> ((Button) b).getText()).toList());
+    }
+
+    private static boolean waitCategories(Predicate<List<String>> condition) {
+        for (int i = 0; i < 30; i++) {
+            if (condition.test(createMarketCategories())) return true;
+            Gui.waitTicks(5);
+        }
+        return false;
+    }
+
+    /** Enters a name in the Preset Editor after one of its category buttons was clicked. */
+    private static String enterCategoryName(Object editor, String buttonKey, String name) {
+        String problem = clickText(translate("gui.stockmarket.preset_editor_tab." + buttonKey));
+        if (problem != null) return problem;
+        TextBox box = (TextBox) field(editor, "categoryNameInput");
+        Gui.onClient(() -> box.setText(name));
+        problem = clickText(translate("gui.stockmarket.preset_editor_tab.confirm"));
+        Gui.waitTicks(DATA_TICKS);
+        return problem;
+    }
+
+    /** Renaming and deleting a preset category shows in Create Markets without reopening the screen. */
+    private TestResult test_categoryChangesShown(Ctx2 c) throws Exception {
+        String first = "GuiTestCat", second = "GuiTestCatRenamed";
+        String createTab = translate("gui.stockmarket.create_market_tab.title");
+        String presetTab = translate("gui.stockmarket.management_screen.tab_presets");
+        try {
+            String problem = openManagement("gui.stockmarket.management_screen.tab_presets");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object editor = field(Gui.onClient(() -> ClientCompat.screen()), "presetEditorTab");
+            problem = enterCategoryName(editor, "new_category", first);
+            if (problem != null) return fail(problem);
+            Gui.click(createTab);
+            if (!waitCategories(n -> n.contains(first))) return fail("new category not in Create Markets: " + createMarketCategories());
+
+            Gui.click(presetTab);
+            problem = enterCategoryName(editor, "rename", second);
+            if (problem != null) return fail(problem);
+            Gui.click(createTab);
+            if (!waitCategories(n -> n.contains(second) && !n.contains(first)))
+                return fail("rename not shown in Create Markets: " + createMarketCategories());
+
+            Gui.click(presetTab);
+            Gui.waitTicks(5);
+            problem = clickText(translate("gui.stockmarket.preset_editor_tab.delete"));
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(DATA_TICKS);
+            Gui.click(createTab);
+            if (!waitCategories(n -> !n.contains(second))) return fail("deleted category still in Create Markets");
+            return pass("Create Markets follows rename and delete");
+        } finally {
+            Gui.close();
+            for (String name : new String[]{first, second})
+                await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER.deleteCategoryAsync(name)), WAIT_MS);
+        }
+    }
+
+    private static NewsAdminRequest.EventDetails newsEvent(String id, String headline, ItemID market, String item) {
+        return new NewsAdminRequest.EventDetails(id, true, false, false, 0, 1f,
+                new LinkedHashMap<>(Map.of("en_us", headline)), new LinkedHashMap<>(), 0, 0, 1.2, 10, 10, "ramp", 5,
+                List.of(new NewsAdminRequest.EventDetails.MarketImpact(market.getShort(), item, 1f)));
+    }
+
+    private static List<String> newsRows() {
+        return Gui.findAll(n -> n.visible() && "EventDefRow".equals(n.type())).stream()
+                .map(n -> String.valueOf(field(n.handle(), "headline"))).toList();
+    }
+
+    /** Replaces the text of the filter box by typing, as a player does. */
+    private static void typeFilter(TextBox box, String text) {
+        GuiNode n = node(box);
+        Gui.click(n);
+        int length = Gui.onClient(() -> box.getText().length());
+        for (int i = 0; i < length; i++) Gui.key(Keys.RIGHT);
+        for (int i = 0; i < length; i++) Gui.key(Keys.BACKSPACE);
+        Gui.type(text);
+        Gui.waitTicks(5);
+    }
+
+    /** Scrolls the list that holds the element so the element's row is at the top. */
+    private static void scrollIntoList(GuiElement element) {
+        Gui.onClient(() -> {
+            GuiElement row = element;
+            GuiElement parent = row.getParent();
+            while (parent != null && !(parent instanceof ListView)) {
+                if (!(parent.getParent() instanceof ListView)) row = parent;
+                parent = parent.getParent();
+            }
+            if (parent instanceof ListView list) list.setScrollOffset(row.getTop());
+        });
+        Gui.waitTicks(5);
+    }
+
+    /**
+     * The real news settings screen (Manage Plugins → News → All events) with two injected event definitions:
+     * typing "dust" finds the redstone event by its displayed name, "sharpness" the book event by its enchantment.
+     */
+    @SuppressWarnings("unchecked")
+    private TestResult test_newsFilter(Ctx2 c) throws Exception {
+        ItemID redstone = itemId(new ItemStack(Items.REDSTONE));
+        ItemID sharpness = itemId(book(net.minecraft.world.item.enchantment.Enchantments.SHARPNESS, 5));
+        if (!Gui.waitUntil(() -> !redstone.getStack().isEmpty() && !sharpness.getStack().isEmpty(), OPEN_TICKS))
+            return fail("the client does not know the test items");
+        String problem = openManagement(null);
+        if (problem != null) return fail(problem);
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        problem = clickText(translate("gui.stockmarket.management_screen.plugins.manage"));
+        if (problem != null) return fail(problem);
+        Predicate<GuiNode> newsEntry = n -> "PluginEntryWidget".equals(n.type())
+                && field(n.handle(), "pluginGuiElement") instanceof NewsPluginGuiElement;
+        for (int i = 0; i < 20 && Gui.findAll(newsEntry).isEmpty(); i++) Gui.waitTicks(10);
+        if (Gui.findAll(newsEntry).isEmpty()) return skip("no news plugin instance in this world");
+        Object entry = Gui.findAll(newsEntry).get(0).handle();
+        Object news = field(entry, "pluginGuiElement");
+        Button open = (Button) field(entry, "openPluginScreenButton");
+        scrollIntoList(open);
+        problem = click(open);
+        if (problem != null) return fail(problem);
+        Gui.waitTicks(DATA_TICKS);
+        problem = clickText(translate("gui.stockmarket.news_plugin.tab_all_events"));
+        if (problem != null) Gui.click(translate("gui.stockmarket.news_plugin.tab_all_events")); // a tab title, not a Button
+        List<?> loaded = (List<?>) field(news, "allEventDetails");
+        if (!Gui.waitUntil(() -> !loaded.isEmpty(), OPEN_TICKS)) return fail("the news definitions never arrived");
+
+        Gui.onClient(() -> {
+            var subscribed = (Map<Short, ItemID>) field(news, "subscribedMarketsByShort");
+            subscribed.put(redstone.getShort(), redstone);
+            subscribed.put(sharpness.getShort(), sharpness);
+            try {
+                var refresh = NewsPluginGuiElement.class.getDeclaredMethod("refreshEventDetails", List.class);
+                refresh.setAccessible(true);
+                refresh.invoke(news, List.of(newsEvent("gui_test_a", "Event A", redstone, "minecraft:redstone"),
+                        newsEvent("gui_test_b", "Event B", sharpness, "minecraft:enchanted_book")));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Gui.waitTicks(10);
+        TextBox filter = (TextBox) field(field(news, "allEventsTab"), "filterField");
+        if (node(filter) == null) return fail("the filter box is not on screen");
+        if (!List.of("Event A", "Event B").equals(newsRows())) return fail("unfiltered rows: " + newsRows());
+        typeFilter(filter, "dust"); // "Redstone Dust"; the id is minecraft:redstone
+        if (!List.of("Event A").equals(newsRows())) return fail("rows for 'dust': " + newsRows());
+        typeFilter(filter, "sharpness");
+        if (!List.of("Event B").equals(newsRows())) return fail("rows for 'sharpness': " + newsRows());
+        typeFilter(filter, "zzzz");
+        if (!newsRows().isEmpty()) return fail("rows for 'zzzz': " + newsRows());
+        return pass("the filter finds events by displayed item name and by enchantment");
+    }
+
+    /** Reads a private field, also an inherited one. */
+    private static Object field(Object target, String name) {
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                var f = type.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException ignored) {
+                // inherited: look in the superclass
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        throw new IllegalStateException("no field " + name + " in " + target.getClass().getName());
     }
 }
