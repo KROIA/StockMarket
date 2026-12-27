@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.minecraft.entity.custom;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.modutilities.NbtCompat;
 
 import net.kroia.banksystem.integration.computercraft.ComputerCraftSupport;
@@ -602,22 +603,25 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
                 int startY = (h - totalHeight) / 2;
 
                 ItemView haveIcon = new ItemView(iconX, startY, iconSize, iconSize);
-                haveIcon.setItemStack(itemID.getStack());
+                haveIcon.setItemStack(ClientMarketManager.marketStack(itemID));
                 haveIcon.setShowTooltip(true);
                 gui.addElement(haveIcon);
+                chart.addMarketIcon(haveIcon, itemID);
 
                 ItemView wantIcon = new ItemView(iconX, startY + iconSize + 2, iconSize, iconSize);
-                wantIcon.setItemStack(secondItemID.getStack());
+                wantIcon.setItemStack(ClientMarketManager.marketStack(secondItemID));
                 wantIcon.setShowTooltip(true);
                 gui.addElement(wantIcon);
+                chart.addMarketIcon(wantIcon, secondItemID);
             } else {
                 // Single mode: one icon vertically centered
                 int iconX = w - margin - iconSize;
                 int iconY = (h - iconSize) / 2;
                 ItemView icon = new ItemView(iconX, iconY, iconSize, iconSize);
-                icon.setItemStack(itemID.getStack());
+                icon.setItemStack(ClientMarketManager.marketStack(itemID));
                 icon.setShowTooltip(true);
                 gui.addElement(icon);
+                chart.addMarketIcon(icon, itemID);
             }
         }
     }

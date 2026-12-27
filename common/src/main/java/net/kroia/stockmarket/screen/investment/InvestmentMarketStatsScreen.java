@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.screen.widgets.BalanceHistoryChart;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.MoneyFormat;
@@ -259,8 +260,8 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
             chartHint.setText("");
             return;
         }
-        icon.setItemStack(selected.getStack());
-        name.setText(selected.getStack().getHoverName().getString());
+        icon.setItemStack(ClientMarketManager.marketStack(selected));
+        name.setText(ClientMarketManager.marketStack(selected).getHoverName().getString());
         long net = r.openLong() - r.openShort();
         statValues[0].setText(InvestmentUi.amount(r.openLong()));
         statValues[1].setText(InvestmentUi.amount(r.openShort()));
@@ -358,7 +359,7 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
     {
         MarketButton(ItemID id)
         {
-            super(id.getStack(), id, InvestmentMarketStatsScreen.this::select, null);
+            super(ClientMarketManager.marketStack(id), id, InvestmentMarketStatsScreen.this::select, null);
             setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString());
             setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         }

@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.index;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
@@ -35,7 +36,7 @@ public class MarketDeleteWarningDialog extends IndexDialog {
      * @param onDeleted called on the render thread after the market was deleted
      */
     public MarketDeleteWarningDialog(StockMarketGuiScreen parent, ItemID market, List<IndexTrading.Info> indices, Runnable onDeleted) {
-        super(IndexClient.tr("market_delete.title", market.getStack().getHoverName().getString()), parent, 520, 150 + indices.size() * 20 + 70);
+        super(IndexClient.tr("market_delete.title", ClientMarketManager.marketStack(market).getHoverName().getString()), parent, 520, 150 + indices.size() * 20 + 70);
         this.market = market;
         this.onDeleted = onDeleted;
         this.indices = indices;

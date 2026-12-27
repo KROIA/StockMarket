@@ -2,6 +2,9 @@ package net.kroia.stockmarket.networking.request;
 
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.networking.ExtraCodecUtils;
+import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.kroia.stockmarket.util.MultiServerUtils;
 import net.kroia.stockmarket.util.PriceHistoryData;
 import net.kroia.stockmarket.util.StockMarketGenericRequest;
@@ -9,11 +12,25 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-public class MarketsRequest extends StockMarketGenericRequest<Integer, List<ItemID>> {
+public class MarketsRequest extends StockMarketGenericRequest<Integer, MarketsRequest.OutputData> {
+
+    /**
+     * @param markets   every market of the server
+     * @param wrongItem SM-256: the markets closed because their item is missing or changed, with the name of the
+     *                  item they were created for. Only the management screen shows them.
+     */
+    public record OutputData(List<ItemID> markets, Map<ItemID, Component> wrongItem) {
+        /** @return whether the server has a market of this item */
+        public boolean contains(ItemID marketID) {
+            return markets.contains(marketID);
+        }
+    }
 
 
     @Override
@@ -22,17 +39,22 @@ public class MarketsRequest extends StockMarketGenericRequest<Integer, List<Item
     }
 
     @Override
-    protected List<ItemID> getDefaultResponse() {
-        return List.of();
+    protected OutputData getDefaultResponse() {
+        return new OutputData(List.of(), Map.of());
     }
 
     @Override
-    public CompletableFuture<List<ItemID>> handleOnMasterServer(Integer input, String slaveID, UUID playerSender) {
-        if(needsRoutingToMaster() && !MultiServerUtils.canInteractWithStockMarket(playerSender))
-            return CompletableFuture.completedFuture(List.of());
-        CompletableFuture<List<ItemID>> future = new CompletableFuture<>();
-        future.complete(getServerMarketManager().getAvailableMarketIDs());
-        return future;
+    public CompletableFuture<OutputData> handleOnMasterServer(Integer input, String slaveID, UUID playerSender) {
+        if(needsRoutingToMaster() && !MultiServerUtils.canInteractWithStockMarket(playerSender)) {
+            // SM-256: the marks go out anyway, a display on such a slave must not show the wrong item either
+            return CompletableFuture.completedFuture(new OutputData(List.of(), wrongItemMarkets()));
+        }
+        Map<ItemID, Component> wrongItem = wrongItemMarkets();
+        return CompletableFuture.completedFuture(new OutputData(getServerMarketManager().getAvailableMarketIDs(), wrongItem));
+    }
+
+    private Map<ItemID, Component> wrongItemMarkets() {
+        return getServerMarketManager() instanceof ServerMarketManager manager ? manager.getWrongItemMarkets() : Map.of();
     }
 
     @Override
@@ -41,8 +63,13 @@ public class MarketsRequest extends StockMarketGenericRequest<Integer, List<Item
     }
 
     @Override
-    public void encodeOutput(RegistryFriendlyByteBuf buf, List<ItemID> output) {
-        ExtraCodecUtils.listStreamCodec(ItemID.STREAM_CODEC).encode(buf, output);
+    public void encodeOutput(RegistryFriendlyByteBuf buf, OutputData output) {
+        ExtraCodecUtils.listStreamCodec(ItemID.STREAM_CODEC).encode(buf, output.markets());
+        buf.writeVarInt(output.wrongItem().size());
+        output.wrongItem().forEach((id, name) -> {
+            ItemID.STREAM_CODEC.encode(buf, id);
+            ComponentSerialization.STREAM_CODEC.encode(buf, name);
+        });
     }
 
     @Override
@@ -51,7 +78,11 @@ public class MarketsRequest extends StockMarketGenericRequest<Integer, List<Item
     }
 
     @Override
-    public List<ItemID> decodeOutput(RegistryFriendlyByteBuf buf) {
-        return ExtraCodecUtils.listStreamCodec(ItemID.STREAM_CODEC).decode(buf);
+    public OutputData decodeOutput(RegistryFriendlyByteBuf buf) {
+        List<ItemID> markets = ExtraCodecUtils.listStreamCodec(ItemID.STREAM_CODEC).decode(buf);
+        Map<ItemID, Component> wrongItem = new HashMap<>();
+        for (int i = buf.readVarInt(); i > 0; i--)
+            wrongItem.put(ItemID.STREAM_CODEC.decode(buf), ComponentSerialization.STREAM_CODEC.decode(buf));
+        return new OutputData(markets, wrongItem);
     }
 }
