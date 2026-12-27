@@ -573,7 +573,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         List<EventRow> events = new ArrayList<>();
         if (data != null && data.events() != null)
             for (InvestmentHistory.Event e : data.events().events())
-                events.add(new EventRow(e.id(), e.time(), e.describe().getString()));
+                events.add(new EventRow(e.id(), e.time(), e.describe(id -> ClientMarketManager.marketStack(id).getHoverName()).getString()));
         if (!events.equals(eventRows))
         {
             eventRows = events;

@@ -400,11 +400,13 @@ public final class InvestmentManager implements IInvestmentFillListener
                     + " on " + id + ", recorded as shortfall");
             // SM-436: every shortfall is an admin alert
             String amount = String.format(Locale.ROOT, "%.2f", (double) shortfall / scale());
+            Component original = ServerMarket.originalItemNameOf(id); // SM-256
             TradeAlerts.raise(new TradeAlerts.Row(TradeAlerts.Row.KIND_INVESTMENT_SHORTFALL, null, a.accountNr, id,
                             shortfall, null, null, null),
                     "Investment account " + a.accountNr + ": liquidation loss on " + id.getName() + " exceeded the pool by "
                             + amount + " (covered by the virtual bank)",
-                    Component.translatable("message.stockmarket.alert.investment_shortfall", a.accountNr, id.getName(), amount));
+                    Component.translatable("message.stockmarket.alert.investment_shortfall", a.accountNr,
+                            original != null ? original : id.getName(), amount));
             balance = 0;
         }
         return new long[]{balance, shortfall};

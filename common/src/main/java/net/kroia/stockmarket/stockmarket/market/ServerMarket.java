@@ -686,10 +686,16 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     /** @return SM-256: true if the server has a market of this item that {@link #hasWrongItem()} */
     public static boolean isWrongItemMarket(ItemID id)
     {
+        return originalItemNameOf(id) != null;
+    }
+
+    /** @return SM-256: {@link #getOriginalItemName()} of this server's market of the item; null without such a market */
+    public static @Nullable Component originalItemNameOf(ItemID id)
+    {
         return BACKEND_INSTANCES != null && BACKEND_INSTANCES.MARKET_MANAGER != null
                 && BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager() != null
                 && BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getServerMarket(id) instanceof ServerMarket m
-                && m.wrongItem;
+                ? m.originalItemName : null;
     }
 
     /** @return SM-256: name of the item the market was created for; null unless {@link #hasWrongItem()} */
