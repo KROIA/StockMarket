@@ -26,6 +26,7 @@ import net.kroia.stockmarket.screen.uiElements.trading_panel.InterMarketTradingP
 import net.kroia.stockmarket.screen.uiElements.trading_panel.TradingPanel;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.screen.widgets.DisplayCandlestickChart;
+import net.kroia.stockmarket.stockmarket.market.AsyncMarket;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.stockmarket.stockmarket.marketmanager.AsyncMarketManager;
@@ -102,6 +103,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     @Override
     public void registerTests() {
         addTest("layout_full_hd_scale_2_and_3", this::test_layout);
+        addTest("removed_market_answers_maintenance", this::test_removedMarketAnswersMaintenance); // SM-533
         addTest("layout_market_closed", this::test_layoutMarketClosed); // SM-367
         addTest("chart_texts_do_not_overlap", this::test_chartTexts); // SM-367
         addTest("chart_widens_to_new_price", this::test_chartWidensToNewPrice); // SM-368
@@ -114,6 +116,19 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         addTest("display_sneak_use_opens_setup", this::test_display_sneak_use_opens_setup); // SM-360
         addTest("display_config_from_far_corner", this::test_display_config_from_far_corner); // SM-376
         addTest("display_reconfigure_through_ui", this::test_display_reconfigure_through_ui); // SM-360, SM-364
+    }
+
+    /**
+     * SM-533: the trade screen asks a market without live data whether it is under maintenance. For a market the
+     * server no longer has, the real answer over the network must be "yes", not empty (that crashed the client).
+     */
+    private TestResult test_removedMarketAnswersMaintenance() {
+        StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
+        if (client == null) return skip("not in a world");
+        ItemID gone = new ItemID(Short.MAX_VALUE); // no market uses it
+        if (client.MARKET_MANAGER.getMarket(gone) != null) return skip("the test id is in use");
+        return assertEquals("maintenance answer for a market that does not exist", Boolean.TRUE,
+                await(AsyncMarket.createClientMarket(gone).isUnderMaintenanceAsync(), WAIT_MS));
     }
 
     /**

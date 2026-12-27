@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.uiElements;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
@@ -187,7 +188,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             setEnableBackground(true);
 
             // Item icon from the order's ItemID
-            itemIcon = new ItemView(order.getItemID().getStack());
+            itemIcon = new ItemView(ClientMarketManager.marketStack(order.getItemID()));
             addChild(itemIcon);
 
             // BUY / SELL type label
@@ -306,7 +307,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             setEnableBackground(true);
 
             // Have icon: the item being sold (sell side)
-            haveIcon = new ItemView(order.getSellItemID().getStack());
+            haveIcon = new ItemView(ClientMarketManager.marketStack(order.getSellItemID()));
             addChild(haveIcon);
 
             // Arrow label between icons
@@ -315,7 +316,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             addChild(arrowLabel);
 
             // Want icon: the item being bought (buy side)
-            wantIcon = new ItemView(order.getBuyItemID().getStack());
+            wantIcon = new ItemView(ClientMarketManager.marketStack(order.getBuyItemID()));
             addChild(wantIcon);
 
             // Type label: LIMIT or MKT

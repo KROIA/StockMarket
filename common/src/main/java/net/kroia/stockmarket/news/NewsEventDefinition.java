@@ -843,7 +843,7 @@ public final class NewsEventDefinition {
         }
 
         for (ItemID market : candidateMarkets) {
-            if (market == null) continue;
+            if (market == null || net.kroia.stockmarket.stockmarket.market.ServerMarket.isWrongItemMarket(market)) continue; // SM-256
             try {
                 String registryName = market.getName();
                 ItemStack template = market.getStackTemplate();

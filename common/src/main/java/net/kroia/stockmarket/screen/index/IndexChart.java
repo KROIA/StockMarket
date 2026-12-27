@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.index;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.stockmarket.investment.IndexDefinition;
 import net.kroia.stockmarket.screen.investment.IndexPriceProvider;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
@@ -44,7 +45,7 @@ public final class IndexChart {
             List<OrderbookVolumeHistogram.IndexLeg> hist = new ArrayList<>();
             for (int i = 0; i < legs.size(); i++) {
                 IndexDefinition.Leg l = def.legs().get(i);
-                hist.add(new OrderbookVolumeHistogram.IndexLeg(legs.get(i), l.quantity(), l.item().getStack().getHoverName().getString()));
+                hist.add(new OrderbookVolumeHistogram.IndexLeg(legs.get(i), l.quantity(), ClientMarketManager.marketStack(l.item()).getHoverName().getString()));
             }
             depth.setIndex(hist);
         }
