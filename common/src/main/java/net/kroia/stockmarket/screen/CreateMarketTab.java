@@ -275,7 +275,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
      */
     private void refreshExistingMarkets() {
         existingMarketStacks.clear();
-        List<ItemID> markets = getAvailableMarkets();
+        List<ItemID> markets = BACKEND_INSTANCES.MARKET_MANAGER.getAllMarkets(); // SM-256: they exist too
         if (markets != null) {
             for (ItemID id : markets) {
                 ItemStack stack = id.getStack();

@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.Button;
@@ -589,7 +590,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
             {
                 if (m.openLong() == 0 && m.openShort() == 0 && m.realizedProfit() == 0 && m.shortfall() == 0) continue;
                 ItemID id = m.override().itemID();
-                rows.add(new BankRow(id, id.getStack().getHoverName().getString(), m.openLong(), m.openShort(), m.realizedProfit(),
+                rows.add(new BankRow(id, ClientMarketManager.marketStack(id).getHoverName().getString(), m.openLong(), m.openShort(), m.realizedProfit(),
                         m.shortfall(), InvestmentManager.bankGain(m.virtualBankResult())));
                 lng += m.openLong();
                 sht += m.openShort();

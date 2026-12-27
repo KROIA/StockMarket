@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
@@ -340,7 +341,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     {
         MarketButton(ItemID id)
         {
-            super(id.getStack(), id, InvestmentSettingsScreen.this::select, null);
+            super(ClientMarketManager.marketStack(id), id, InvestmentSettingsScreen.this::select, null);
             setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString()
                     + (unavailable(id) ? "\n" + InvestmentUi.tr("settings.tip.unavailable") : "")
                     + (hasOwnValues(id) ? "\n" + InvestmentUi.tr("settings.tip.own") : ""));
@@ -448,8 +449,8 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             if (id == null) return;
             MarketRow r = rows.get(id);
             MarketOverride o = drafts.get(id);
-            icon.setItemStack(id.getStack());
-            name.setText(id.getStack().getHoverName().getString());
+            icon.setItemStack(ClientMarketManager.marketStack(id));
+            name.setText(ClientMarketManager.marketStack(id).getHoverName().getString());
             bookInfo.setText("");
             ClientMarket m = InvestmentSettingsScreen.this.getMarket(id);
             if (m != null)

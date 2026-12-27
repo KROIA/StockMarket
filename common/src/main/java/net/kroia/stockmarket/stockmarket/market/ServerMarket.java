@@ -24,7 +24,14 @@ import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
 import net.kroia.stockmarket.stockmarket.market.core.Orderbook;
 import net.kroia.modutilities.ServerPlayerUtilities;
+import net.kroia.banksystem.util.ItemIDManager;
+import net.kroia.banksystem.util.ItemStackNbt;
+import net.kroia.banksystem.util.VolatileItemComponents;
+import net.kroia.modutilities.ItemUtilities;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
@@ -71,6 +78,18 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     // SM-354: translation key of the maintenance close reason; null = plain maintenance text.
     // Cleared whenever maintenance ends. Persisted in NBT ("maintenanceReason").
     private @Nullable String maintenanceReason;
+
+    /** SM-256: close reason of a market whose item is missing or no longer the one it was created for. */
+    public static final String WRONG_ITEM_REASON = "gui.stockmarket.maintenance.wrong_item";
+    // SM-256: the item the market was created for, as saved ("item"); null until the first save.
+    private @Nullable CompoundTag savedItem;
+    private int savedItemDataVersion;
+    // SM-256: set by load(); the ItemID's number resolves to nothing or to another item than savedItem.
+    private boolean wrongItem;
+    private @Nullable Component originalItemName;
+    // SM-256: the admin's maintenance state from before WRONG_ITEM_REASON, restored if the item comes back.
+    private boolean priorMaintenance;
+    private @Nullable String priorMaintenanceReason;
 
     // ---- Trading hours (T-158) ----
     // Runtime "inside trading hours" flag. When false: putOrder rejects ALL orders (player, bot,
@@ -354,6 +373,8 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     @Override
     public boolean putOrder(Order order)
     {
+        if(wrongItem) // SM-256: not even bot orders
+            return false;
         if(order.isFilled())
             return false;
         if(settings.maintenance && (order.isPlayerOrder() || order.isInvestmentOrder()))
@@ -615,6 +636,9 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
             warn("Refused to end maintenance: " + itemID + " is the trading currency");
             return false;
         }
+        // SM-256: ending the maintenance of a wrong-item market accepts the item its number stands for now
+        if (!maintenance && wrongItem && !acceptCurrentItem())
+            return false;
         this.settings.maintenance = maintenance;
         if (!maintenance)
             maintenanceReason = null; // SM-354: every reopen clears the close reason
@@ -627,6 +651,51 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
             }
         }
         return true;
+    }
+
+    /**
+     * SM-256: cancels and refunds the orders placed for the old item, closes the investment positions on it and
+     * forgets it (the next save stores the current one).
+     *
+     * @return false if the number stands for no item at all, so there is nothing to accept
+     */
+    private boolean acceptCurrentItem()
+    {
+        if (itemID.getStackTemplate().isEmpty())
+        {
+            warn("Refused to end maintenance: the item of this market is missing. Restore it or delete the market.");
+            return false;
+        }
+        cancelAllPlayerOrdersAndBuffers();
+        if (marketMaintenanceCallback != null)
+            marketMaintenanceCallback.accept(itemID);
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(itemID, "market item replaced");
+        wrongItem = false;
+        originalItemName = null;
+        savedItem = null;
+        return true;
+    }
+
+    /** @return SM-256: true while the market's item is missing or not the one it was created for (closed). */
+    public boolean hasWrongItem()
+    {
+        return wrongItem;
+    }
+
+    /** @return SM-256: true if the server has a market of this item that {@link #hasWrongItem()} */
+    public static boolean isWrongItemMarket(ItemID id)
+    {
+        return BACKEND_INSTANCES != null && BACKEND_INSTANCES.MARKET_MANAGER != null
+                && BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager() != null
+                && BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getServerMarket(id) instanceof ServerMarket m
+                && m.wrongItem;
+    }
+
+    /** @return SM-256: name of the item the market was created for; null unless {@link #hasWrongItem()} */
+    public @Nullable Component getOriginalItemName()
+    {
+        return originalItemName;
     }
 
     @Override
@@ -878,12 +947,9 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         // Entering maintenance via the settings panel must have the same side effects as
         // setMaintenance(true) (cancel + refund player orders, cancel inter-market orders);
         // otherwise only the flag would flip and open player orders would stay in the book.
-        if (settings.maintenance && !this.settings.maintenance)
-            setMaintenance(true);
-        else
-            this.settings.maintenance = settings.maintenance;
-        if (!this.settings.maintenance)
-            maintenanceReason = null; // SM-354: reopening via the settings panel clears the reason
+        // Leaving it goes the same way (clears the reason, SM-354; currency and wrong-item checks).
+        if (settings.maintenance != this.settings.maintenance)
+            setMaintenance(settings.maintenance);
         this.settings.defaultPrice = settings.defaultPrice;
         this.settings.naturalAbundance = settings.naturalAbundance;
         this.settings.virtualOrderbookEnabled = settings.virtualOrderbookEnabled;
@@ -953,7 +1019,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         }
         // Closed (outside trading hours / override): no matching, price stays static. Buffered
         // orders stay buffered; putOrder already rejects new ones while closed.
-        if (!tradingOpen)
+        if (!tradingOpen || wrongItem) // SM-256: the orders of a wrong-item market rest
             return;
         orderbook.setCurrentMarketPrice(currentMarketPrice);
 
@@ -1317,6 +1383,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         // SM-354: close reason (only while under maintenance; missing key -> no reason).
         if (settings.maintenance && maintenanceReason != null)
             tag.putString("maintenanceReason", maintenanceReason);
+        saveItem(tag);
         // Trading hours. Override stored as byte: -1 = none, 0 = forced closed, 1 = forced open.
         tag.putInt("tradingOpenMinute", settings.tradingOpenMinute);
         tag.putInt("tradingCloseMinute", settings.tradingCloseMinute);
@@ -1392,6 +1459,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         settings.maintenance = tag.contains("maintenance") && NbtCompat.getBoolean(tag, "maintenance");
         maintenanceReason = settings.maintenance && tag.contains("maintenanceReason")
                 ? NbtCompat.getString(tag, "maintenanceReason") : null;
+        checkItem(tag); // SM-256
         // Trading hours: missing keys (old saves) -> always open, no override.
         applyTradingWindow(
                 tag.contains("tradingOpenMinute") ? NbtCompat.getInt(tag, "tradingOpenMinute") : 0,
@@ -1419,6 +1487,101 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
 
 
 
+
+    /** SM-256: writes the market's item; a wrong-item market keeps the original one. */
+    private void saveItem(CompoundTag tag)
+    {
+        RegistryAccess access = UtilitiesPlatform.getRegistryAccessServerSide();
+        ItemStack current = itemID.getStackTemplate();
+        if (!wrongItem && access != null && !current.isEmpty())
+        {
+            try {
+                savedItem = (CompoundTag) ItemStackNbt.save(current, access, new CompoundTag());
+                savedItemDataVersion = SharedConstants.WORLD_VERSION;
+            } catch (RuntimeException e) {
+                warn("Failed to save the market's item: " + e.getMessage());
+            }
+        }
+        if (savedItem != null)
+        {
+            tag.put("item", savedItem.copy());
+            tag.putInt("itemDataVersion", savedItemDataVersion);
+        }
+        if (wrongItem)
+        {
+            tag.putBoolean("priorMaintenance", priorMaintenance);
+            if (priorMaintenanceReason != null)
+                tag.putString("priorMaintenanceReason", priorMaintenanceReason);
+        }
+    }
+
+    /**
+     * SM-256: compares the saved item with the one the ItemID's number stands for now. A difference (or no item at
+     * all) closes the market without cancelling anything; when the item is back, the market reopens.
+     * Saves without the item are not checked.
+     */
+    private void checkItem(CompoundTag tag)
+    {
+        savedItem = tag.contains("item") ? NbtCompat.getCompound(tag, "item") : null;
+        savedItemDataVersion = tag.contains("itemDataVersion") ? NbtCompat.getInt(tag, "itemDataVersion") : SharedConstants.WORLD_VERSION;
+        originalItemName = null;
+
+        ItemStack current = itemID.getStackTemplate();
+        RegistryAccess access = UtilitiesPlatform.getRegistryAccessServerSide();
+        ItemStack original = savedItem == null || access == null ? null
+                : ItemIDManager.decodeSavedStack(access, savedItem, savedItemDataVersion).orElse(null);
+        wrongItem = current.isEmpty()
+                || (savedItem != null && access != null && (original == null || !isSameIdentity(original, current, access)));
+
+        boolean ourReason = settings.maintenance && WRONG_ITEM_REASON.equals(maintenanceReason);
+        if (ourReason)
+        {
+            priorMaintenance = tag.contains("priorMaintenance") && NbtCompat.getBoolean(tag, "priorMaintenance");
+            priorMaintenanceReason = tag.contains("priorMaintenanceReason") ? NbtCompat.getString(tag, "priorMaintenanceReason") : null;
+        }
+        if (!wrongItem)
+        {
+            if (ourReason)
+            {
+                settings.maintenance = priorMaintenance;
+                maintenanceReason = priorMaintenance ? priorMaintenanceReason : null;
+                BACKEND_INSTANCES.LOGGER.info("Market #" + itemID.getShort() + ": its item is back");
+            }
+            return;
+        }
+        if (!ourReason)
+        {
+            priorMaintenance = settings.maintenance;
+            priorMaintenanceReason = maintenanceReason;
+        }
+        // not setMaintenance(): the orders stay
+        settings.maintenance = true;
+        maintenanceReason = WRONG_ITEM_REASON;
+
+        String originalId = savedItem == null ? "unknown" : NbtCompat.getString(savedItem, "id");
+        originalItemName = original == null ? Component.literal(originalId) : original.getHoverName();
+        BACKEND_INSTANCES.LOGGER.warn("Market #" + itemID.getShort() + " closed: it was created for " + originalId
+                + ", but its number now stands for "
+                + (current.isEmpty() ? "nothing" : ItemUtilities.getItemIDStr(current.getItem()))
+                + ". Delete the market in the management screen"
+                + (current.isEmpty() ? " or restore the item." : ", or end its maintenance to trade the new item."));
+    }
+
+    /** SM-256: equality on BankSystem's normalized form; the NBT compare covers registry-backed components. */
+    private static boolean isSameIdentity(ItemStack a, ItemStack b, RegistryAccess access)
+    {
+        ItemStack x = VolatileItemComponents.normalize(a);
+        ItemStack y = VolatileItemComponents.normalize(b);
+        x.setCount(1);
+        y.setCount(1);
+        if (ItemStack.isSameItemSameComponents(x, y))
+            return true;
+        try {
+            return x.is(y.getItem()) && ItemStackNbt.save(x, access).equals(ItemStackNbt.save(y, access));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
 
     protected void info(String message) {
         BACKEND_INSTANCES.LOGGER.debug("[ServerMarket:"+itemID+"]: "+message);

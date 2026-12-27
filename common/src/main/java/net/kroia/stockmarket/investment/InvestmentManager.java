@@ -961,7 +961,7 @@ public final class InvestmentManager implements IInvestmentFillListener
                 InvestmentAccount.ItemState s = e.getValue();
                 if (s.orders.isEmpty()) continue;
                 ServerMarket m = market(e.getKey());
-                if (m == null) continue;
+                if (m == null || m.hasWrongItem()) continue; // SM-256: the entries and take profits stay
                 for (Iterator<InvestmentAccount.RestingOrder> it = s.orders.iterator(); it.hasNext(); )
                 {
                     InvestmentAccount.RestingOrder r = it.next();
@@ -1040,7 +1040,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             InvestmentAccount.ItemState s = e.getValue();
             if (s.stopLoss == 0 || s.size == 0 || s.liquidating) continue;
             ServerMarket m = market(e.getKey());
-            if (m == null || (s.pendingOrder != null && !closedBook(m))) continue;
+            if (m == null || m.hasWrongItem() || (s.pendingOrder != null && !closedBook(m))) continue;
             if (InvestmentMath.stopLossTriggered(s.size, s.stopLoss, m.getCurrentMarketPrice()))
                 stopOut(a, e.getKey(), s, m);
         }
@@ -1821,7 +1821,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     private void evaluateIsolated(InvestmentAccount a, ItemID id, InvestmentAccount.ItemState s)
     {
         ServerMarket m = market(id);
-        if (m == null) return;
+        if (m == null || m.hasWrongItem()) return; // SM-256
         double loss = isolatedPool(id, s).loss();
         if (s.liquidating || loss <= liquidationThreshold())
         {
@@ -1840,7 +1840,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             {
                 InvestmentAccount.ItemState s = e.getValue();
                 ServerMarket m = market(e.getKey());
-                if (!s.isolated && s.liquidating && m != null)
+                if (!s.isolated && s.liquidating && m != null && !m.hasWrongItem())
                     liquidate(a, e.getKey(), s, m);
             }
             indices.continueCrossLiquidation(a); // SM-462
@@ -1856,7 +1856,7 @@ public final class InvestmentManager implements IInvestmentFillListener
             {
                 InvestmentAccount.ItemState s = e.getValue();
                 ServerMarket m = market(e.getKey());
-                if (s.isolated || s.size == 0 || m == null) continue;
+                if (s.isolated || s.size == 0 || m == null || m.hasWrongItem()) continue;
                 long profit = InvestmentMath.unrealized(s.size, s.entryValue, m.getCurrentMarketPrice(), scale());
                 if (profit < worstProfit)
                 {

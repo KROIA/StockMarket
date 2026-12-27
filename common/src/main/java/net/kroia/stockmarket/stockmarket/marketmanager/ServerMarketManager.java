@@ -146,7 +146,8 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     }
     @Override
     public CompletableFuture<List<ItemID>> getAvailableMarketIDsAsync() {
-        return onServerThread(() -> getAvailableMarketIDs());
+        // SM-256: this list is what scripts, commands and slaves are offered; wrong-item markets are left out
+        return onServerThread(() -> getAvailableMarketIDs().stream().filter(id -> !markets.get(id).hasWrongItem()).toList());
     }
 
 
@@ -456,6 +457,38 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             userMap.put(playerUUID, user);
         }
         markOtherUsersNamedStale(playerUUID, playerName);
+
+        // SM-256: admins learn of wrong-item markets when they join (at load time nobody is online)
+        net.minecraft.network.chat.Component notice = wrongItemNotice(playerUUID);
+        if (notice != null)
+            net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(playerUUID), notice);
+    }
+
+    /**
+     * SM-256: the chat line a joining player gets about wrong-item markets.
+     *
+     * @param playerUUID the player
+     * @return the line, or null when the player is no StockMarket admin or no market is affected
+     */
+    public @Nullable net.minecraft.network.chat.Component wrongItemNotice(UUID playerUUID)
+    {
+        int wrong = getWrongItemMarkets().size();
+        return wrong > 0 && isStockmarketAdmin(playerUUID)
+                ? net.minecraft.network.chat.Component.translatable("message.stockmarket.markets_wrong_item", wrong) : null;
+    }
+
+    /**
+     * SM-256: the markets closed because their item is missing or changed.
+     *
+     * @return market ItemID to the name of the item it was created for
+     */
+    public Map<ItemID, net.minecraft.network.chat.Component> getWrongItemMarkets()
+    {
+        Map<ItemID, net.minecraft.network.chat.Component> wrong = new HashMap<>();
+        for (ServerMarket m : markets.values())
+            if (m.hasWrongItem())
+                wrong.put(m.getItemID(), m.getOriginalItemName());
+        return wrong;
     }
 
     /**
@@ -1524,7 +1557,8 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         {
             CompoundTag marketTag = NbtCompat.getCompound(marketListTag, i);
             ItemID id = ItemID.createFromTag(marketTag);
-            if(id.isValid())
+            // SM-256: a number without an item loads too (closed by ServerMarket.load); only a broken entry is an error
+            if(id.getShort() != ItemID.INVALID_ID.getShort())
             {
                 ServerMarket market = new ServerMarket(id);
                 if(market.load(marketTag))
