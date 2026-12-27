@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.index;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.Button;
@@ -144,7 +145,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         List<CompositionView.Part> parts = new ArrayList<>();
         for (IndexDefinition.Leg leg : info.def().legs()) {
             ClientMarket m = getMarket(leg.item());
-            ItemStack stack = leg.item().getStack();
+            ItemStack stack = ClientMarketManager.marketStack(leg.item());
             String name = stack.isEmpty() ? leg.item().getName() : stack.getHoverName().getString();
             parts.add(new CompositionView.Part(stack, name, leg.quantity(), m == null ? Double.NaN : m.getCurrentMarketRealPrice(), false));
         }

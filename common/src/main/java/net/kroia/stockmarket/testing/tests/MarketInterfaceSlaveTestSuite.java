@@ -36,6 +36,7 @@ public class MarketInterfaceSlaveTestSuite extends TestSuite {
     public void registerTests() {
         addTest("list_open_matches_master_trading_state", this::listOpen);
         addTest("list_open_false_when_trading_closed", this::listOpenClosed);
+        addTest("wrongItem_market_notOffered_namedAfterOriginal", this::wrongItem); // SM-256
     }
 
     @SuppressWarnings("unchecked")
@@ -130,6 +131,59 @@ public class MarketInterfaceSlaveTestSuite extends TestSuite {
             if (!r.passed()) return r;
             return waitForOpen(logic, item, true) ? pass("open=false while closed, open=true once reopened")
                     : fail("reopened market did not list open=true (last: " + openFlag(logic, item) + ")");
+        } finally {
+            backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(before);
+            if (created) {
+                try {
+                    await(backend.MARKET_MANAGER.getAsync().deleteMarketAsync(item), WAIT_MS);
+                } catch (RuntimeException ignored) {
+                    // best effort
+                }
+            }
+        }
+    }
+
+    /** SM-256 as a slave sees it: not in the async market list, price refused, getMarket names the original item. */
+    @SuppressWarnings("unchecked")
+    private TestResult wrongItem() {
+        StockMarketModBackend.ServerInstances backend = StockMarketModBackend.getServerInstances();
+        if (backend == null || getServer() == null) return skip("no server in this JVM");
+        if (!backend.MARKET_MANAGER.isSlave()) return skip("slave only");
+        if (!MultiServerUtils.canInteractWithStockMarket()) return skip("not connected to the master");
+        if (!Boolean.TRUE.equals(net.kroia.stockmarket.util.SlaveTrustCache.get()))
+            return skip("this slave is not trusted (slave-trusted cell only)");
+        boolean before = backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.get();
+        backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(true);
+        ItemID item = null;
+        boolean created = false;
+        try {
+            List<ItemID> markets = await(backend.MARKET_MANAGER.getAsync().getAvailableMarketIDsAsync(), WAIT_MS);
+            item = FixtureHooksTestSuite.itemWithoutMarket(markets, id -> Boolean.TRUE.equals(
+                    await(backend.BANK_SYSTEM_API.getServerBankManager().getAsync().isItemIDBlacklistedAsync(id), WAIT_MS)));
+            if (item == null) return skip("every registered vanilla item already has a market");
+            if (await(backend.MARKET_MANAGER.getAsync().createMarketAsync(item), WAIT_MS) == null) return fail("market not created");
+            created = true;
+            var originalStack = new net.minecraft.world.item.ItemStack("minecraft:stick".equals(item.getName())
+                    ? net.minecraft.world.item.Items.PAPER : net.minecraft.world.item.Items.STICK);
+            String originalId = originalStack.is(net.minecraft.world.item.Items.PAPER) ? "minecraft:paper" : "minecraft:stick";
+            if (!Boolean.TRUE.equals(await(net.kroia.stockmarket.testing.FixtureTestRequest.makeWrongItem(item, originalId), WAIT_MS)))
+                return fail("the master did not make it a wrong-item market");
+            String closed = net.minecraft.network.chat.Component.translatableWithFallback(
+                    "gui.stockmarket.market_closed_name", "%s (closed)", originalStack.getHoverName()).getString();
+
+            List<ItemID> offered = await(backend.MARKET_MANAGER.getAsync().getAvailableMarketIDsAsync(), WAIT_MS);
+            TestResult r = assertFalse("wrong-item market offered to the slave", offered.contains(item));
+            if (!r.passed()) return r;
+            MarketInterfaceLogic logic = new MarketInterfaceLogic(MarketInterfaceLogicTestSuite.hostOf(UUID.randomUUID(),
+                    new net.kroia.banksystem.integration.computercraft.settings.InterfaceSettings()));
+            Object[] price = await(logic.price((int) item.getShort()), WAIT_MS);
+            r = assertTrue("price: " + java.util.Arrays.toString(price), price.length == 2 && price[0] == null && closed.equals(price[1]));
+            if (!r.passed()) return r;
+            DisplayViewLogicTestSuite.StubHost host = new DisplayViewLogicTestSuite.StubHost();
+            host.market = item;
+            Object[] shown = await(new net.kroia.stockmarket.integration.computercraft.DisplayViewLogic(host).getMarket(), WAIT_MS);
+            Map<String, Object> row = (Map<String, Object>) shown[0];
+            return assertTrue("getMarket: " + row, closed.equals(row.get("item")) && Integer.valueOf(item.getShort()).equals(row.get("id")));
         } finally {
             backend.SERVER_SETTINGS.INTEGRATIONS.COMPUTERCRAFT_ENABLED.set(before);
             if (created) {

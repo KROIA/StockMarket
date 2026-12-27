@@ -192,7 +192,7 @@ public final class StockMarketPlaceholders {
                 continue;
             ServerMarket market = smm.getServerMarket(id);
             String[] naming = NAME_CACHE.computeIfAbsent(id, k -> naming(k.getStackTemplate(), server.registryAccess()));
-            if (market == null || naming == null)
+            if (market == null || market.hasWrongItem() || naming == null) // SM-256
                 continue;
             fullKeyToName.put(naming[0], naming[1]);
             fullKeyToMarket.put(naming[0], market);

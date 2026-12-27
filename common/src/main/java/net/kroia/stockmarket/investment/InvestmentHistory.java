@@ -5,6 +5,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.modutilities.networking.ExtraCodecUtils;
 import net.kroia.stockmarket.investment.InvestmentMath.ProfitPoint;
+import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongArrayTag;
@@ -16,6 +17,7 @@ import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Function;
 
 /**
  * SM-435: the history of one investment account (design sections 8, 10 and 12) and its row types. The rows (fills,
@@ -175,14 +177,27 @@ public final class InvestmentHistory
                     text == null ? "" : text);
         }
 
-        /** @return the event as one translated line (key {@code message.stockmarket.investment.event.<kind>}) */
+        /** @return the event as one translated line (key {@code message.stockmarket.investment.event.<kind>}), for the server */
         public Component describe()
+        {
+            return describe(id -> {
+                // SM-256: a wrong-item market is named after the item it was created for
+                Component original = ServerMarket.originalItemNameOf(id);
+                return original != null ? original : id.getStackTemplate().getHoverName();
+            });
+        }
+
+        /**
+         * @param itemName SM-256: names the event's item; client screens pass the market's icon name
+         * @return {@link #describe()} with that item name
+         */
+        public Component describe(Function<ItemID, Component> itemName)
         {
             // SM-467: an index position has a negative key and its name in the text ("name" or "name|admin")
             boolean index = IndexTrading.isIndexKey(item);
             String[] parts = index ? text.split("\\|", 2) : new String[]{text};
             String adminText = index && parts.length > 1 ? parts[1] : text;
-            Component name = index ? Component.literal(parts[0]) : item.isValid() ? item.getStackTemplate().getHoverName()
+            Component name = index ? Component.literal(parts[0]) : item.isValid() ? itemName.apply(item)
                     : Component.translatable("message.stockmarket.investment.cross_pool");
             Component side = Component.translatable(volume >= 0 ? "message.stockmarket.investment.side.long"
                     : "message.stockmarket.investment.side.short");

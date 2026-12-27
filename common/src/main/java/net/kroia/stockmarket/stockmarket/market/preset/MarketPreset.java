@@ -3,6 +3,7 @@ package net.kroia.stockmarket.stockmarket.market.preset;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.kroia.banksystem.util.VolatileItemComponents;
+import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.modutilities.networking.ExtraCodecUtils;
 import net.kroia.modutilities.setting.parser.ItemStackJsonParser;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
@@ -16,6 +17,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation; // mc<=1.21.10
+import net.minecraft.server.MinecraftServer;
 //import net.minecraft.resources.Identifier; // mc>=1.21.11
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -64,6 +66,38 @@ public class MarketPreset {
 
     public static void setRegistryAccess(@Nullable HolderLookup.Provider provider) {
         registryAccess = provider;
+    }
+
+    // In singleplayer the server and the client registry live side by side, and Fabric only accepts a holder
+    // (enchantment ...) in the registry it came from. The set one above is whichever side wrote it last.
+
+    /** The registry to build stacks with: the server's on its own thread (BankSystem saves them), else the set one. */
+    private static @Nullable HolderLookup.Provider buildRegistry() {
+        MinecraftServer server = UtilitiesPlatform.isPlatformSet() ? UtilitiesPlatform.getServer() : null;
+        return server != null && server.isSameThread() ? server.registryAccess() : registryAccess;
+    }
+
+    /** Encodes with the set registry, else the running server's, else the client's; null (logged) if none can. */
+    private static @Nullable Tag encodeComponents(DataComponentPatch patch, String itemId) {
+        String error = null;
+        for (int i = 0; i < 3; i++) {
+            HolderLookup.Provider provider = registryAccess;
+            if (i > 0) {
+                if (!UtilitiesPlatform.isPlatformSet()) break;
+                if (i == 1) provider = UtilitiesPlatform.getRegistryAccessServerSide();
+                else provider = UtilitiesPlatform.isClient() ? UtilitiesPlatform.getRegistryAccessClientSide() : null;
+                if (provider == null) continue;
+            }
+            try {
+                return DataComponentPatch.CODEC
+                        .encodeStart(provider != null ? provider.createSerializationContext(NbtOps.INSTANCE) : NbtOps.INSTANCE, patch)
+                        .getOrThrow();
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+        }
+        net.kroia.stockmarket.StockMarketMod.LOGGER.warn("[MarketPreset] Components of {} could not be saved: {}", itemId, error);
+        return null;
     }
 
     private String itemId;
@@ -249,24 +283,8 @@ public class MarketPreset {
         json.addProperty("count", stack.getCount());
 
         DataComponentPatch patch = stack.getComponentsPatch();
-        if (!patch.isEmpty()) {
-            try {
-                // Use RegistryOps for data-driven component types (enchantments, etc.)
-                Tag componentTag;
-                if (registryAccess != null) {
-                    componentTag = DataComponentPatch.CODEC
-                            .encodeStart(registryAccess.createSerializationContext(NbtOps.INSTANCE), patch)
-                            .getOrThrow();
-                } else {
-                    componentTag = DataComponentPatch.CODEC
-                            .encodeStart(NbtOps.INSTANCE, patch)
-                            .getOrThrow();
-                }
-                if (componentTag instanceof CompoundTag compoundTag) {
-                    json.add("components", ITEM_STACK_PARSER.nbtToJson(compoundTag));
-                }
-            } catch (Exception ignored) {
-            }
+        if (!patch.isEmpty() && encodeComponents(patch, itemId.toString()) instanceof CompoundTag compoundTag) {
+            json.add("components", ITEM_STACK_PARSER.nbtToJson(compoundTag));
         }
 
         return json;
@@ -325,9 +343,10 @@ public class MarketPreset {
             if (components != null && components.size() > 0) {
                 CompoundTag componentTag = ITEM_STACK_PARSER.jsonToNbt(components);
                 DataComponentPatch patch;
-                if (registryAccess != null) {
+                HolderLookup.Provider provider = buildRegistry();
+                if (provider != null) {
                     var result = DataComponentPatch.CODEC
-                            .parse(registryAccess.createSerializationContext(NbtOps.INSTANCE), componentTag);
+                            .parse(provider.createSerializationContext(NbtOps.INSTANCE), componentTag);
                     if (result.isError()) {
                         // WARN, not ERROR: a preset that references an enchantment/component
                         // from an absent optional mod (e.g. Create's `create:capacity` when the
