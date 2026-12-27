@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.InputConstants;
@@ -543,7 +544,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
 
             // Item icons for subscribed markets (each button has a built-in close area in the top-right corner)
             for (ItemID marketID : data.getSubscribedMarkets()) {
-                ItemStack stack = marketID.getStack();
+                ItemStack stack = ClientMarketManager.marketStack(marketID);
                 // T-237: no icon for a market a slave cannot resolve (an item only the master has)
                 if (stack != null && StockMarketGuiElement.isMarketVisible(marketID)) {
                     ItemID currentMarketID = marketID;
@@ -977,7 +978,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
             sortedMarkets.sort(StockMarketGuiElement.MARKET_TYPE_COMPARATOR);
 
             for (ItemID marketID : sortedMarkets) {
-                ItemStack stack = marketID.getStack();
+                ItemStack stack = ClientMarketManager.marketStack(marketID);
                 if (stack == null) continue;
                 boolean subscribed = this.subscribedMarkets.contains(marketID);
                 MarketToggleEntry entry = new MarketToggleEntry(stack, marketID, subscribed);

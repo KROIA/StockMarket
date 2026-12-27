@@ -529,6 +529,7 @@ public class ServerMarketTestSuite extends TestSuite {
             r = assertTrue("save succeeds", ((ServerMarket) serverMarket).save(tag));
             if (!r.passed()) return r;
             fresh = fixture.createMarket("closeReason");
+            tag.remove("item"); // another market's save: SM-256 would close it as a wrong item
             ((ServerMarket) fresh).load(tag);
             r = assertTrue("maintenance survives load", fresh.isUnderMaintenance());
             if (!r.passed()) return r;
@@ -995,6 +996,7 @@ public class ServerMarketTestSuite extends TestSuite {
             r = assertFalse("fresh market starts not under maintenance", fresh.isUnderMaintenance());
             if (!r.passed()) return r;
             ServerMarket loaded = (ServerMarket) fresh;
+            tag.remove("item"); // another market's save: SM-256 would close it as a wrong item
             loaded.load(tag);
             r = assertTrue("maintenance survives load into a fresh market", fresh.isUnderMaintenance());
             if (!r.passed()) return r;

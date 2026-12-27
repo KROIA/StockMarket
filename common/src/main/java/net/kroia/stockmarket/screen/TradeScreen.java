@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen;
 
+import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.banking.BankPermission;
 import net.kroia.banksystem.banking.clientdata.BankAccountData;
 import net.kroia.banksystem.banking.clientdata.BankData;
@@ -487,7 +488,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                 candlestickChart.setMarket(market);
                 orderMarkerOverlay.setCurrentMarket(currentMarketID);
                 // prefer company displayName if this ItemID is a stamped share (T-147)
-                tradingPanel.setItemName(ShareVisualHelpers.getDisplayName(currentMarketID, currentMarketID.getStack().getHoverName()).getString());
+                tradingPanel.setItemName(ShareVisualHelpers.getDisplayName(currentMarketID, ClientMarketManager.marketStack(currentMarketID).getHoverName()).getString());
                 tradingPanel.setLimitPrice(market.getCurrentMarketRealPrice());
                 // T-158: open/closed/maintenance state is applied per tick by updateTradingStatusUI().
             }
@@ -529,7 +530,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             if(currentMarketID == null)
                 tradingPanel.setCurrencyName("?");
             else
-                tradingPanel.setCurrencyName(currencyID.getStack().getHoverName().getString());
+                tradingPanel.setCurrencyName(ClientMarketManager.marketStack(currencyID).getHoverName().getString());
         });
 
         // Set initial market price on the trading panel
@@ -1179,7 +1180,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             candlestickChart.setMarket(market);
             orderMarkerOverlay.setCurrentMarket(newMarketID);
             // prefer company displayName if this ItemID is a stamped share (T-147)
-            tradingPanel.setItemName(ShareVisualHelpers.getDisplayName(newMarketID, newMarketID.getStack().getHoverName()).getString());
+            tradingPanel.setItemName(ShareVisualHelpers.getDisplayName(newMarketID, ClientMarketManager.marketStack(newMarketID).getHoverName()).getString());
             tradingPanel.setLimitPrice(market.getCurrentMarketRealPrice());
             tradingPanel.setCurrentMarketPrice(market.getCurrentMarketRealPrice());
             // T-158: open/closed/maintenance state follows on the next tick (updateTradingStatusUI()).
@@ -1637,10 +1638,10 @@ public class TradeScreen extends StockMarketGuiScreen {
     private void applyPairItemNames() {
         // prefer company displayName if this ItemID is a stamped share (T-147)
         if (pairHaveMarketID != null) {
-            interMarketTradingPanel.setHaveItemName(ShareVisualHelpers.getDisplayName(pairHaveMarketID, pairHaveMarketID.getStack().getHoverName()).getString());
+            interMarketTradingPanel.setHaveItemName(ShareVisualHelpers.getDisplayName(pairHaveMarketID, ClientMarketManager.marketStack(pairHaveMarketID).getHoverName()).getString());
         }
         if (pairWantMarketID != null) {
-            interMarketTradingPanel.setWantItemName(ShareVisualHelpers.getDisplayName(pairWantMarketID, pairWantMarketID.getStack().getHoverName()).getString());
+            interMarketTradingPanel.setWantItemName(ShareVisualHelpers.getDisplayName(pairWantMarketID, ClientMarketManager.marketStack(pairWantMarketID).getHoverName()).getString());
         }
     }
 
@@ -1661,7 +1662,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                 orderMarkerOverlay.setCurrentMarket(newMarketID);
             }
             // prefer company displayName if this ItemID is a stamped share (T-147)
-            tradingPanel.setItemName(ShareVisualHelpers.getDisplayName(newMarketID, newMarketID.getStack().getHoverName()).getString());
+            tradingPanel.setItemName(ShareVisualHelpers.getDisplayName(newMarketID, ClientMarketManager.marketStack(newMarketID).getHoverName()).getString());
             tradingPanel.setLimitPrice(market.getCurrentMarketRealPrice());
             tradingPanel.setCurrentMarketPrice(market.getCurrentMarketRealPrice());
             // T-158: open/closed/maintenance state follows on the next tick (updateTradingStatusUI()).

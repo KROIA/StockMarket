@@ -42,22 +42,22 @@ public final class DisplayViewLogic {
      * SM-500: while it shows an index, item and id are nil and {@code index} is the index number instead.
      */
     public CompletableFuture<Object[]> getMarket() {
-        return run(() -> {
+        return run(() -> MarketInterfaceLogic.wrongItemMarkets().thenApply(wrong -> {
             Map<String, Object> row = new LinkedHashMap<>();
             ItemID market = host.market(), pair = host.pair();
             if (market != null && IndexTrading.isIndexKey(market)) {
                 row.put("index", IndexTrading.indexIdOf(market));
             } else if (market != null) {
-                row.put("item", LuaItems.name(market));
+                row.put("item", MarketInterfaceLogic.itemName(market, wrong)); // SM-256
                 row.put("id", (int) market.getShort());
             }
             if (pair != null) {
-                row.put("pairItem", LuaItems.name(pair));
+                row.put("pairItem", MarketInterfaceLogic.itemName(pair, wrong));
                 row.put("pairId", (int) pair.getShort());
             }
             row.put("autoScale", host.autoScale());
-            return CompletableFuture.completedFuture(row);
-        });
+            return row;
+        }));
     }
 
     /** setMarket(item): shows the market of the item ("I want"); the pair item stays. Drops the stored view. */
