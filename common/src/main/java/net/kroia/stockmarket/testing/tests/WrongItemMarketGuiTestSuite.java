@@ -31,7 +31,9 @@ import java.util.UUID;
  */
 public class WrongItemMarketGuiTestSuite extends TestSuite {
 
-    private static final int OPEN_TICKS = 100, DATA_TICKS = 20;
+    private static final int OPEN_TICKS = 200; // upper limit: the server can stall for 5 s
+    /** Fixed wait before looking at the screen. */
+    private static final int SETTLE_TICKS = 20;
     private static final long WAIT_MS = 10_000;
 
     @Override
@@ -114,7 +116,7 @@ public class WrongItemMarketGuiTestSuite extends TestSuite {
 
             Gui.onClient(() -> TradeScreen.openScreen());
             Gui.waitForScreen(TradeScreen.class, OPEN_TICKS);
-            Gui.waitTicks(DATA_TICKS);
+            Gui.waitTicks(SETTLE_TICKS);
             r = assertEquals("trade screen does not offer the market", 0,
                     views(Items.SEA_PICKLE, "") + views(Items.BARRIER, original));
             if (!r.passed()) return r;
