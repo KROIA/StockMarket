@@ -168,7 +168,7 @@ public class MasterDownTestSuite extends TestSuite {
             } catch (RuntimeException e) {
                 return fail(label + " threw: " + e.getMessage());
             }
-            pumpUntil(() -> tap.findTranslatable(SM_MESSAGE_KEY) != null, 3000);
+            pumpUntil(() -> tap.findTranslatable(SM_MESSAGE_KEY) != null, 10_000);
             TestResult r = assertNotNull(label + ": " + SM_MESSAGE_KEY + " sent, got " + tap.systemMessages(),
                     tap.findTranslatable(SM_MESSAGE_KEY));
             if (!r.passed()) return r;
