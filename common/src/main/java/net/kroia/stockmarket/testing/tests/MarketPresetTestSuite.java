@@ -84,6 +84,7 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-526: only existing items in the vanilla defaults, and old files get the new id
         addTest("default_presets_vanilla_ids_exist", this::test_vanillaIdsExist);
         addTest("retired_item_id_migrated_on_load", this::test_retiredItemMigrated);
+        addTest("chain_preset_follows_the_minecraft_version", this::test_chainRenamed);
         // SM-527: enchanted books are told apart by their data
         addTest("preset_save_keeps_other_item_variants", this::test_replaceSameItem);
         addTest("deleted_enchanted_book_stays_deleted", this::test_deletedBookStaysDeleted);
@@ -128,6 +129,42 @@ public class MarketPresetTestSuite extends TestSuite {
         List<String> unknown = DefaultPresets.generate(getServer().registryAccess()).stream().flatMap(c -> c.getPresets().stream())
                 .map(MarketPreset::getItemId).filter(id -> id.startsWith("minecraft:") && !items.contains(id)).distinct().toList();
         return assertEquals("vanilla preset ids without an item", List.of(), unknown);
+    }
+
+    /** SM-534: a saved chain preset gets the id of the running Minecraft version (iron_chain since 1.21.9) with its values. */
+    private TestResult test_chainRenamed() {
+        String file = "{\"category\":\"Old\",\"presets\":[{\"itemId\":\"minecraft:chain\",\"defaultPrice\":77.0,\"naturalAbundance\":3.0}]}";
+        // the rename itself, on every version
+        var root = com.google.gson.JsonParser.parseString(file).getAsJsonObject();
+        TestResult r = assertTrue("renamed", MarketPresetManager.renameItem(root, "minecraft:chain", "minecraft:iron_chain")
+                && root.toString().contains("\"minecraft:iron_chain\"") && root.toString().contains("77.0"));
+        if (!r.passed()) return r;
+
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_preset_chain_test");
+            Files.writeString(dir.resolve("Old.json"), file);
+            ModPresence.isLoaded = mod -> false;
+            MarketPresetManager manager = new MarketPresetManager();
+            manager.loadOrGenerate(dir, null);
+            var presets = manager.getCategory("Old").getPresets();
+            r = assertEquals("one entry", 1, presets.size());
+            if (!r.passed()) return r;
+            r = assertEquals("id of this version", DefaultPresets.CHAIN, presets.get(0).getItemId());
+            if (!r.passed()) return r;
+            r = assertEquals("price kept", 77.0f, presets.get(0).getDefaultPrice());
+            if (!r.passed()) return r;
+            r = assertTrue("file has the id", Files.readString(dir.resolve("Old.json")).contains("\"" + DefaultPresets.CHAIN + "\""));
+            if (!r.passed()) return r;
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+        if (getServer() == null) return pass("migrated (item not checked without a game)");
+        return assertFalse("the item exists", new MarketPreset(DefaultPresets.CHAIN, 1, 1).toItemStack().isEmpty());
     }
 
     /** minecraft:scute becomes turtle_scute with the admin's values; next to an existing turtle_scute it is dropped. */
