@@ -11,6 +11,7 @@ import net.kroia.stockmarket.integration.computercraft.DisplayViewLogic;
 import net.kroia.stockmarket.integration.computercraft.MarketInterfaceLogic;
 import net.kroia.stockmarket.investment.InvestmentHistory;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.banksystem.util.ItemStackNbt;
 import net.kroia.banksystem.util.VolatileItemComponents;
 import net.kroia.modutilities.NbtCompat;
@@ -20,6 +21,8 @@ import net.kroia.stockmarket.networking.request.MarketsRequest;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
+import net.kroia.stockmarket.stockmarket.market.preset.DefaultPresets;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
@@ -268,6 +271,21 @@ public class WrongItemMarketTestSuite extends TestSuite {
         tag.put("item", oldItem);
         tag.putInt("itemDataVersion", 3463);
         TestResult r = assertFalse("renamed item", load(grass, tag).hasWrongItem());
+        if (!r.passed()) return r;
+
+        // SM-534: a 1.21.1 world on any version; minecraft:chain is iron_chain since 1.21.9
+        ItemID chain = fixture.scratchItemID("chain", new MarketPreset(DefaultPresets.CHAIN, 1, 1).toItemStack());
+        CompoundTag chainTag = save(new ServerMarket(chain));
+        CompoundTag chainItem = NbtCompat.getCompound(chainTag, "item");
+        r = assertEquals("chain id of this version", DefaultPresets.CHAIN, savedId(chainTag));
+        if (!r.passed()) return r;
+        chainItem.putString("id", "minecraft:chain");
+        chainTag.put("item", chainItem);
+        chainTag.putInt("itemDataVersion", ItemIDManager.LEGACY_SOURCE_DATA_VERSION);
+        ServerMarket upgraded = load(chain, chainTag);
+        r = assertFalse("chain of a 1.21.1 world", upgraded.hasWrongItem() || upgraded.isUnderMaintenance());
+        if (!r.passed()) return r;
+        r = assertEquals("current id saved again", DefaultPresets.CHAIN, savedId(save(upgraded)));
         if (!r.passed()) return r;
 
         ItemStack book = new ItemStack(Items.ENCHANTED_BOOK);
