@@ -43,6 +43,10 @@ public class DefaultPresets {
     // ── shorthand helpers ──────────────────────────────────────────────
 
     /** Shorthand for a simple MarketPreset (no components). */
+    /** The iron chain's item id; Minecraft 1.21.9 renamed it. */
+    //public static final String CHAIN = "minecraft:chain"; // mc<=1.21.8
+    public static final String CHAIN = "minecraft:iron_chain"; // mc>=1.21.9
+
     static MarketPreset p(String id, float price, float abundance) {
         return new MarketPreset(id, price, abundance * ABUNDANCE_SCALE);
     }
@@ -915,7 +919,7 @@ public class DefaultPresets {
             // Building utilities
             p("minecraft:ladder", 2, 50),
             p("minecraft:scaffolding", 3, 40),
-            p("minecraft:chain", 6, 20),
+            p(CHAIN, 6, 20),
             p("minecraft:iron_bars", 4, 30),
             p("minecraft:glass_pane", 1, 60),
             // Decorative
