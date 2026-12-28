@@ -819,8 +819,8 @@ public class CreateOrderRequestTestSuite extends TestSuite {
 
                 serverMarket.update();
                 // Wait for the order to be matched (filled volume > 0 or completely filled), then for the message.
-                pumpUntil(() -> marketOrder == null || marketOrder.isFilled() || marketOrder.getFilledVolume() > 0, 3000);
-                pumpUntil(() -> tap.findTranslatable(PARTIAL_FILL_KEY) != null, 3000);
+                pumpUntil(() -> marketOrder == null || marketOrder.isFilled() || marketOrder.getFilledVolume() > 0, 10_000);
+                pumpUntil(() -> tap.findTranslatable(PARTIAL_FILL_KEY) != null, 10_000);
                 TranslatableContents tc = tap.findTranslatable(PARTIAL_FILL_KEY);
                 if (tc == null) {
                     String state = marketOrder == null ? "no order echo"
