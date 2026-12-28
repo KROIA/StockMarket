@@ -59,6 +59,7 @@ public class VirtualOrderbookTestSuite extends TestSuite {
         addTest("array_borders_match_layout", this::test_arrayBorders);
         addTest("depth_memory_nbt_round_trip", this::test_depthMemory_nbt);
         addTest("depth_memory_reset_clears", this::test_depthMemory_resetClears);
+        addTest("depth_memory_moves_match_map_reference", this::test_depthMemory_movesMatchReference);
         // T-199: real volume
         addTest("depth_memory_materialises_default_plus_leaving", this::test_depthMemory_materialise);
         addTest("depth_memory_reentering_slot_sums_to_volume", this::test_depthMemory_reentering);
@@ -505,6 +506,121 @@ public class VirtualOrderbookTestSuite extends TestSuite {
             if (Math.abs(vob.getVolume(p)) > EPSILON)
                 return fail("Consumed tick " + p + " outside the window reads " + vob.getVolume(p));
         return pass("Eviction conserves " + before + " and keeps consumed slots at 0");
+    }
+
+    /**
+     * SM-518: the array based {@link DepthMemory.MoveLedger} gives bit for bit the results of the former HashMap
+     * version ({@link #referenceMove}) over random chains of moves: small steps and long jumps (gaps over many
+     * slots), up and down, tiny windows inside one slot and windows over many slots, pending and stored sides,
+     * sides that end up inside the window (S_new = 0).
+     */
+    private TestResult test_depthMemory_movesMatchReference() {
+        java.util.Random rnd = new java.util.Random(518);
+        int maxKey = DepthMemory.slotOf(3_000_000) + 2;
+        int gaps = 0, covered = 0, pendingMoves = 0;
+        for (int chain = 0; chain < 150; chain++) {
+            DepthMemory real = new DepthMemory(), ref = new DepthMemory();
+            int size = 4 + rnd.nextInt(chain % 3 == 0 ? 20 : 600);
+            long start = 1 + (long) Math.exp(rnd.nextDouble() * 13);
+            // A third each: everything stored, some sides stored, one side stored
+            int mode = chain % 3;
+            if (mode == 0) {
+                real.init(start, start + size - 1, maxKey, FLAT_DEPTH);
+                ref.init(start, start + size - 1, maxKey, FLAT_DEPTH);
+            }
+            for (int i = 0; i < (mode == 2 ? 1 : 200); i++) {
+                int k = DepthMemory.slotOf(1 + rnd.nextInt(5000));
+                boolean above = rnd.nextBoolean();
+                double v = rnd.nextInt(4) == 0 ? 0 : rnd.nextDouble() * 1000;
+                real.setVolume(k, above, v);
+                ref.setVolume(k, above, v);
+            }
+            for (int move = 0; move < 12; move++) {
+                long next = rnd.nextInt(3) == 0
+                        ? 1 + (long) Math.exp(rnd.nextDouble() * 14)                         // jump anywhere
+                        : Math.max(-size / 2, start + rnd.nextInt(2 * size + 1) - size);     // step, partly below 1
+                if (next == start) continue;
+                long oldEnd = start + size - 1, newEnd = next + size - 1;
+                boolean up = next > start;
+                DepthMemory.MoveLedger ledger = new DepthMemory.MoveLedger();
+                java.util.HashMap<Integer, double[]> map = new java.util.HashMap<>();
+                // Same order as VirtualOrderbook.shiftWithMemory: entering, leaving, gap
+                for (long p = Math.max(1, up ? Math.max(next, oldEnd + 1) : next); p <= (up ? newEnd : Math.min(newEnd, start - 1)); p++) {
+                    double v = rnd.nextDouble() * 20;
+                    ledger.enter(p, up, v);
+                    referenceEntry(map, DepthMemory.slotOf(p), up)[2] += v;
+                }
+                for (long p = Math.max(1, up ? start : Math.max(start, newEnd + 1)); p <= (up ? Math.min(oldEnd, next - 1) : oldEnd); p++) {
+                    double v = rnd.nextDouble() * 20;
+                    ledger.leave(p, !up, v);
+                    double[] d = referenceEntry(map, DepthMemory.slotOf(p), !up);
+                    d[0] += v;
+                    d[1] += 1;
+                }
+                long gapLo = up ? oldEnd + 1 : newEnd + 1, gapHi = up ? next - 1 : start - 1;
+                if (gapLo <= gapHi) {
+                    gaps++;
+                    ledger.gap(gapLo, gapHi, up);
+                    for (long p = Math.max(gapLo, 1); p <= gapHi; ) {
+                        int k = DepthMemory.slotOf(p);
+                        long end = Math.min(DepthMemory.slotEnd(k), gapHi);
+                        referenceEntry(map, k, up)[3] += end - p + 1;
+                        referenceEntry(map, k, !up)[4] = 1;
+                        p = end + 1;
+                    }
+                }
+                for (int key : map.keySet()) {
+                    if (DepthMemory.outside(key >> 1, (key & 1) != 0, next, newEnd) == 0) covered++;
+                    if (Double.isNaN(ref.getVolume(key >> 1, (key & 1) != 0))) pendingMoves++;
+                }
+                real.applyMove(start, oldEnd, next, newEnd, ledger, FLAT_DEPTH);
+                referenceMove(ref, map, start, oldEnd, next, newEnd, FLAT_DEPTH);
+                for (int k = 0; k <= maxKey; k++)
+                    for (boolean above : new boolean[]{ false, true })
+                        if (Double.compare(real.getVolume(k, above), ref.getVolume(k, above)) != 0)
+                            return fail("Chain " + chain + " move " + move + " [" + start + ".." + oldEnd + "] -> [" + next
+                                    + ".." + newEnd + "], slot " + k + (above ? " above: " : " below: ")
+                                    + real.getVolume(k, above) + " instead of " + ref.getVolume(k, above));
+                start = next;
+            }
+        }
+        if (gaps < 50 || covered < 50 || pendingMoves < 50)
+            return fail("Too few special cases: " + gaps + " gaps, " + covered + " covered sides, " + pendingMoves + " pending sides");
+        return pass("Same results as the map version (" + gaps + " gaps, " + covered + " covered sides, "
+                + pendingMoves + " pending sides)");
+    }
+
+    /** Ledger entry of the former HashMap version: { L, leaving ticks, E, gap ticks, 1 if gap target }. */
+    private static double[] referenceEntry(java.util.HashMap<Integer, double[]> map, int k, boolean above) {
+        int key = 2 * k + (above ? 1 : 0);
+        double[] d = map.get(key);
+        if (d == null) map.put(key, d = new double[5]);
+        return d;
+    }
+
+    /** {@link DepthMemory#applyMove} as it was with a HashMap ledger (needs a non-empty memory). */
+    private static void referenceMove(DepthMemory dm, java.util.HashMap<Integer, double[]> map, long oldStart, long oldEnd,
+                                      long newStart, long newEnd, DepthMemory.DefaultDepth def) {
+        for (java.util.Map.Entry<Integer, double[]> e : map.entrySet()) {
+            int k = e.getKey() >> 1;
+            boolean above = (e.getKey() & 1) != 0;
+            double[] d = e.getValue();
+            long sOld = DepthMemory.outside(k, above, oldStart, oldEnd);
+            double stored = dm.getVolume(k, above);
+            boolean pending = Double.isNaN(stored);
+            if (DepthMemory.outside(k, above, newStart, newEnd) <= 0) {
+                dm.setVolume(k, above, 0);
+                continue;
+            }
+            if (pending && d[1] == 0 && d[4] == 0) continue;
+            double base = stored;
+            if (pending) {
+                long[] g = DepthMemory.segmentRange(k, above, oldStart, oldEnd);
+                base = sOld > 0 ? def.sum(g[0], g[1]) : 0;
+            }
+            double kept = sOld > 0 ? base * (1 - d[3] / sOld) : 0;
+            dm.setVolume(k, above, Math.max(0, kept - d[2] + d[0]));
+        }
     }
 
     /** Shifting back fills the entering ticks with exactly what was read there before the shift. */
