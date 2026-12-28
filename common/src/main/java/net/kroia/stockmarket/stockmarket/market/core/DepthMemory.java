@@ -4,8 +4,6 @@ import net.kroia.modutilities.NbtCompat;
 import net.minecraft.nbt.CompoundTag;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.function.LongToDoubleFunction;
 
 /**
@@ -437,32 +435,48 @@ public final class DepthMemory
      */
     public static final class MoveLedger
     {
-        /** Per slot side ({@link DepthMemory#key}): { L = sum |array| of leaving ticks, leaving ticks,
-         *  E = sum of entering tick values, g = gap ticks taken from this side, 1 if gap target }. */
-        private final HashMap<Integer, double[]> slots = new HashMap<>();
+        // SM-518: plain arrays on purpose. With a HashMap here, the JIT compiler of Java 21 and 25 now and then
+        // crashed the whole JVM on this hot path. Don't bring a map (or boxed keys) back.
+        /** Doubles per entry of {@link #data}. */
+        private static final int FIELDS = 5;
+        /** Touched slot sides ({@link DepthMemory#key}), in the order of their first touch; {@link #count} used. */
+        private int[] keys = new int[8];
+        /** {@link #FIELDS} values per entry of {@link #keys}: L = sum |array| of leaving ticks, leaving ticks,
+         *  E = sum of entering tick values, g = gap ticks taken from this side, 1 if gap target. */
+        private double[] data = new double[8 * FIELDS];
+        private int count = 0;
         // #96: leave/enter are called once per tick of a window move, in price order, so consecutive ticks
-        // almost always hit the same slot side. Caching the last slot range and entry skips a Math.log and a
-        // boxed HashMap lookup per tick; the bot's sizing walk re-centres a copy of the window many times and
-        // spent most of its time here.
+        // almost always hit the same slot side. Caching the last slot range and entry skips a Math.log and the
+        // key search per tick; the bot's sizing walk re-centres a copy of the window many times and spent most
+        // of its time here.
         private long lastLo = 1, lastHi = 0;   // price range of lastSlot (empty = none yet)
-        private int lastSlot, lastKey = -1;
-        private double[] last;
+        private int lastSlot, lastKey = -1, lastPos;
 
-        private double[] of(int k, boolean above)
+        /**
+         * @return index in {@link #data} of the first value of that slot side; adds the side if it is new.
+         *         May replace {@link #data}, so read the field only after this call.
+         */
+        private int of(int k, boolean above)
         {
             int key = key(k, above);
-            if (key != lastKey)
+            if (key == lastKey) return lastPos;
+            // ponytail: linear search; a move touches a few sides, a gap over the whole price range ~2000.
+            // Index by key minus the smallest key if long jumps ever show up in a profile.
+            int i = count - 1;
+            while (i >= 0 && keys[i] != key) i--;
+            if (i < 0)
             {
-                // Not computeIfAbsent: on this hot path Java 21's JIT compiler can crash the whole JVM in it.
-                last = slots.get(key);
-                if (last == null)
+                if (count == keys.length)
                 {
-                    last = new double[5];
-                    slots.put(key, last);
+                    keys = Arrays.copyOf(keys, count * 2);
+                    data = Arrays.copyOf(data, count * 2 * FIELDS);
                 }
-                lastKey = key;
+                i = count++;
+                keys[i] = key;
             }
-            return last;
+            lastKey = key;
+            lastPos = i * FIELDS;
+            return lastPos;
         }
 
         /** {@link DepthMemory#slotOf}, cached for runs of ticks in the same slot. */
@@ -485,9 +499,9 @@ public final class DepthMemory
          */
         public void leave(long price, boolean above, double absArr)
         {
-            double[] d = of(slot(price), above);
-            d[0] += absArr;
-            d[1] += 1;
+            int d = of(slot(price), above);
+            data[d] += absArr;
+            data[d + 1] += 1;
         }
 
         /**
@@ -498,7 +512,8 @@ public final class DepthMemory
          */
         public void enter(long price, boolean above, double value)
         {
-            of(slot(price), above)[2] += value;
+            int d = of(slot(price), above);
+            data[d + 2] += value;
         }
 
         /**
@@ -517,8 +532,10 @@ public final class DepthMemory
             {
                 int k = slotOf(p);
                 long end = Math.min(slotEnd(k), to);
-                of(k, fromAbove)[3] += end - p + 1;
-                of(k, !fromAbove)[4] = 1;   // target side: materialise, its S grows by the gap at volume 0
+                int source = of(k, fromAbove);
+                data[source + 3] += end - p + 1;
+                int target = of(k, !fromAbove);
+                data[target + 4] = 1;   // target side: materialise, its S grows by the gap at volume 0
                 p = end + 1;
             }
         }
@@ -551,21 +568,25 @@ public final class DepthMemory
      */
     public void applyMove(long oldStart, long oldEnd, long newStart, long newEnd, MoveLedger ledger, DefaultDepth def)
     {
-        for (Map.Entry<Integer, double[]> e : ledger.slots.entrySet())
+        // Each entry only reads and writes its own slot side, so the order of the entries doesn't matter
+        // (in an empty memory it only decides whether a side without ticks left is pending or 0; both hold nothing).
+        double[] data = ledger.data;
+        for (int i = 0; i < ledger.count; i++)
         {
-            int k = e.getKey() >> 1;
-            boolean above = (e.getKey() & 1) != 0;
-            double[] d = e.getValue();
+            int key = ledger.keys[i];
+            int d = i * MoveLedger.FIELDS;
+            int k = key >> 1;
+            boolean above = (key & 1) != 0;
             long sOld = outside(k, above, oldStart, oldEnd);
             long sNew = outside(k, above, newStart, newEnd);
-            float stored = raw(e.getKey());
+            float stored = raw(key);
             boolean pending = Float.isNaN(stored);
             if (sNew <= 0)
             {
-                if (volumes != null) put(e.getKey(), 0);
+                if (volumes != null) put(key, 0);
                 continue;
             }
-            if (pending && d[1] == 0 && d[4] == 0)
+            if (pending && data[d + 1] == 0 && data[d + 4] == 0)
                 continue;   // only entering ticks / source gap: the remaining part still reads the default
             double base;
             if (!pending) base = stored;
@@ -575,9 +596,9 @@ public final class DepthMemory
                 base = def.sum(g[0], g[1]);
             }
             else base = 0;
-            double kept = sOld > 0 ? base * (1 - d[3] / sOld) : 0;
-            double v = Math.max(0, kept - d[2] + d[0]);
-            put(e.getKey(), v);
+            double kept = sOld > 0 ? base * (1 - data[d + 3] / sOld) : 0;
+            double v = Math.max(0, kept - data[d + 2] + data[d]);
+            put(key, v);
         }
     }
 
