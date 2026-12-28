@@ -80,7 +80,9 @@ import java.util.function.Function;
 public class TradeScreenGuiTestSuite extends TestSuite {
 
     /** Client ticks to wait for the screen to open and for its market data to arrive. */
-    private static final int OPEN_TICKS = 100, DATA_TICKS = 20;
+    private static final int OPEN_TICKS = 200, DATA_TICKS = 200; // upper limits: the server can stall for 5 s
+    /** Fixed wait before looking at the screen, and the first try before the market list is requested again. */
+    private static final int SETTLE_TICKS = 20;
     /** Wait for one server round trip (admin flag, ItemID, market create/delete). */
     private static final long WAIT_MS = 10_000;
     /** Item of the temporary market the +10 and management tests use (also used by CrossServerTradeScenarioSuite, never at the same time). */
@@ -567,7 +569,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     private static @Nullable String open() {
         Gui.onClient(() -> TradeScreen.openScreen());
         Gui.waitForScreen(TradeScreen.class, OPEN_TICKS);
-        Gui.waitTicks(DATA_TICKS);
+        Gui.waitTicks(SETTLE_TICKS);
         if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty())
             return "needs the ModUtilities GuiLocator (no GuiElement nodes on the trade screen)";
         return null;
@@ -1007,7 +1009,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 screen.onMarketsChanged(MarketChangedPacket.Kind.ADDED, null);
                 screen.onMarketsChanged(MarketChangedPacket.Kind.ADDED, null);
             });
-            Gui.waitTicks(DATA_TICKS); // both answers arrive
+            Gui.waitTicks(SETTLE_TICKS); // both answers arrive
             return assertEquals("grid icons of market " + id + " after two overlapping refreshes", 1, marketIcons());
         });
     }
@@ -1057,10 +1059,10 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 if (problem != null) return fail(problem);
                 if (!Gui.waitUntil(() -> picked.stream().allMatch(stack -> marketOf(client, stack) != null), OPEN_TICKS))
                     return fail("not all picked presets became markets: " + picked);
-                Gui.waitTicks(DATA_TICKS); // the market-list refreshes of the creation arrive
+                Gui.waitTicks(SETTLE_TICKS); // the market-list refreshes of the creation arrive
                 problem = clickShown(Label.class, Gui.onClient(() -> Component.translatable("gui.stockmarket.management_screen.tab_overview").getString()));
                 if (problem != null) return fail(problem);
-                Gui.waitTicks(DATA_TICKS);
+                Gui.waitTicks(SETTLE_TICKS);
                 for (ItemStack stack : picked) {
                     List<GuiNode> icons = Gui.findAll(n -> "MarketItemView".equals(n.type()));
                     int count = Gui.onClient(() -> (int) icons.stream()
@@ -1163,7 +1165,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             if (!Boolean.TRUE.equals(await(Gui.onClient(() -> client.MARKET_MANAGER.requestCreateMarket(id)), WAIT_MS)))
                 return fail("temporary market for " + id + " not created");
             // the create normally caches the market; if its factor read failed, the market list request loads it
-            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS)) {
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS)) {
                 Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("market " + id + " created but never reached the client's market list");

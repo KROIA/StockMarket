@@ -66,7 +66,9 @@ import java.util.UUID;
  */
 public class InvestmentScreenGuiTestSuite extends TestSuite {
 
-    private static final int OPEN_TICKS = 100, DATA_TICKS = 40, TAB_SHOWN_TICKS = 200; // the client probes the feature flag at most every 5 s
+    private static final int OPEN_TICKS = 200, DATA_TICKS = 200, TAB_SHOWN_TICKS = 300; // upper limits: the server can stall for 5 s; the client probes the feature flag at most every 5 s
+    /** Fixed wait before looking at the screen, and the first try before the market list is requested again. */
+    private static final int SETTLE_TICKS = 40;
     private static final long WAIT_MS = 10_000;
     /** Raw market price of the fixture market. */
     private static final long PRICE = 10_000;
@@ -152,7 +154,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         }
         try {
             ItemID id = setup.market;
-            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS)) {
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS)) {
                 Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("fixture market " + id + " never reached the client");
@@ -268,7 +270,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings().maxOrderVolume = maxOrder;
                 return null;
             }), WAIT_MS);
-            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS)) {
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS)) {
                 Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("fixture market " + id + " never reached the client");
@@ -445,7 +447,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 String problem = closedTrade(server, setup);
                 if (problem != null) return fail(problem);
             }
-            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS)) {
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS)) {
                 Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
                 if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, OPEN_TICKS))
                     return fail("fixture market " + id + " never reached the client");
@@ -776,7 +778,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
      */
     private TestResult test_modSettingsLayout(Ctx2 c) {
         Gui.onClient(() -> ModSettingsScreen.open(null));
-        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, 40);
+        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, OPEN_TICKS);
         if (screen == null) return skip("the mod settings screen needs operator level 2 on the master");
         if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
         if (!Gui.waitUntil(screen::isLoaded, OPEN_TICKS)) return fail("mod settings never loaded");
@@ -827,7 +829,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     private TestResult test_switchOff(Ctx2 c, boolean confirm) {
         Setup setup = c.setup();
         Gui.onClient(() -> ModSettingsScreen.open(null));
-        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, 40);
+        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, OPEN_TICKS);
         if (screen == null) return skip("the mod settings screen needs operator level 2 on the master");
         if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
         if (!Gui.waitUntil(screen::isLoaded, OPEN_TICKS)) return fail("mod settings never loaded");
@@ -842,7 +844,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (!confirm) {
             problem = click(dialog.getCancelButton());
             if (problem != null) return fail(problem);
-            if (Gui.waitForScreen(ModSettingsScreen.class, 40) == null) return fail("Cancel did not return to the mod settings");
+            if (Gui.waitForScreen(ModSettingsScreen.class, OPEN_TICKS) == null) return fail("Cancel did not return to the mod settings");
             Gui.waitTicks(20); // nothing may be sent after Cancel
             enabled = await(c.server().submit(() -> backend().SERVER_SETTINGS.INVESTMENT.ENABLED.get()), WAIT_MS);
             if (!enabled) return fail("Cancel switched the feature off");
@@ -1206,10 +1208,10 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         Gui.onClient(ManagementScreen::openScreen);
         if (!Gui.waitUntil(() -> ClientCompat.screen() instanceof ManagementScreen, OPEN_TICKS))
             return "the manage screen did not open";
-        Gui.waitTicks(DATA_TICKS);
+        Gui.waitTicks(SETTLE_TICKS);
         if (tabKey != null) {
             Gui.click(translate(tabKey));
-            Gui.waitTicks(DATA_TICKS);
+            Gui.waitTicks(SETTLE_TICKS);
         }
         return null;
     }
@@ -1237,7 +1239,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             Gui.waitTicks(10);
             Gui.click(Gui.find(n -> n.visible() && n.handle() instanceof ItemView v
                     && ItemStack.isSameItemSameComponents(v.getItemStack(), target), "the Bane of Arthropods IV book"));
-            Gui.waitTicks(DATA_TICKS);
+            Gui.waitTicks(SETTLE_TICKS);
             problem = clickText(translate("gui.stockmarket.index_admin.create.row.manual"));
             if (problem != null) return fail(problem);
             problem = clickText(translate("gui.stockmarket.index_admin.manual.create"));
@@ -1281,7 +1283,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         TextBox box = (TextBox) field(editor, "categoryNameInput");
         Gui.onClient(() -> box.setText(name));
         problem = clickText(translate("gui.stockmarket.preset_editor_tab.confirm"));
-        Gui.waitTicks(DATA_TICKS);
+        Gui.waitTicks(SETTLE_TICKS);
         return problem;
     }
 
@@ -1311,7 +1313,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             Gui.waitTicks(5);
             problem = clickText(translate("gui.stockmarket.preset_editor_tab.delete"));
             if (problem != null) return fail(problem);
-            Gui.waitTicks(DATA_TICKS);
+            Gui.waitTicks(SETTLE_TICKS);
             Gui.click(createTab);
             if (!waitCategories(n -> !n.contains(second))) return fail("deleted category still in Create Markets");
             return pass("Create Markets follows rename and delete");
@@ -1383,7 +1385,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         scrollIntoList(open);
         problem = click(open);
         if (problem != null) return fail(problem);
-        Gui.waitTicks(DATA_TICKS);
+        Gui.waitTicks(SETTLE_TICKS);
         problem = clickText(translate("gui.stockmarket.news_plugin.tab_all_events"));
         if (problem != null) Gui.click(translate("gui.stockmarket.news_plugin.tab_all_events")); // a tab title, not a Button
         List<?> loaded = (List<?>) field(news, "allEventDetails");
