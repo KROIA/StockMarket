@@ -87,8 +87,9 @@ public class MarketPresetManager {
                                 JsonObject root = rootEl.getAsJsonObject();
                                 List<String> filledFieldsPerPreset = new ArrayList<>();
                                 boolean changed = forwardMergeCategoryJson(root, filledFieldsPerPreset);
-                                if (renameRetiredItems(root)) {
-                                    filledFieldsPerPreset.add("minecraft:scute -> minecraft:turtle_scute");
+                                List<String> renamed = renameRetiredItems(root);
+                                if (!renamed.isEmpty()) {
+                                    filledFieldsPerPreset.addAll(renamed);
                                     changed = true;
                                 }
                                 if (fillDisplayName(root)) {
@@ -413,24 +414,39 @@ public class MarketPresetManager {
     }
 
     /**
-     * SM-526: preset files written before hold {@code minecraft:scute}, which does not exist (it is
-     * {@code minecraft:turtle_scute}). Renames that entry and keeps its values; drops it instead if the
-     * category already lists the turtle scute.
+     * SM-526: gives entries of older preset files the item id that exists now: {@code minecraft:scute} (never
+     * existed) and, from Minecraft 1.21.9 on, {@code minecraft:chain} (SM-534).
      *
      * @param categoryRoot the parsed {@code MarketPresetCategory} JSON object
-     * @return {@code true} if an entry was renamed or dropped (caller should rewrite the file)
+     * @return the applied renames as "old -> new" (empty: nothing changed; else the caller should rewrite the file)
      */
-    public static boolean renameRetiredItems(JsonObject categoryRoot) {
+    public static List<String> renameRetiredItems(JsonObject categoryRoot) {
+        List<String> renamed = new ArrayList<>();
+        for (String[] ids : new String[][]{{"minecraft:scute", "minecraft:turtle_scute"}, {"minecraft:chain", DefaultPresets.CHAIN}})
+            if (renameItem(categoryRoot, ids[0], ids[1])) renamed.add(ids[0] + " -> " + ids[1]);
+        return renamed;
+    }
+
+    /**
+     * Renames the item of an entry and keeps its values; drops the entry instead if the category already lists
+     * the new item.
+     *
+     * @param categoryRoot the parsed {@code MarketPresetCategory} JSON object
+     * @param oldId        item id to replace
+     * @param newId        its new id; the same as {@code oldId} changes nothing
+     * @return {@code true} if an entry was renamed or dropped
+     */
+    public static boolean renameItem(JsonObject categoryRoot, String oldId, String newId) {
         JsonElement presetsEl = categoryRoot.get("presets");
-        if (presetsEl == null || !presetsEl.isJsonArray()) return false;
+        if (oldId.equals(newId) || presetsEl == null || !presetsEl.isJsonArray()) return false;
         JsonArray presets = presetsEl.getAsJsonArray();
         boolean present = false;
-        for (JsonElement e : presets) present |= isItem(e, "minecraft:turtle_scute");
+        for (JsonElement e : presets) present |= isItem(e, newId);
         boolean changed = false;
         for (int i = presets.size() - 1; i >= 0; i--) {
-            if (!isItem(presets.get(i), "minecraft:scute")) continue;
+            if (!isItem(presets.get(i), oldId)) continue;
             if (present) presets.remove(i);
-            else presets.get(i).getAsJsonObject().addProperty("itemId", "minecraft:turtle_scute");
+            else presets.get(i).getAsJsonObject().addProperty("itemId", newId);
             present = true;
             changed = true;
         }
