@@ -23,6 +23,7 @@ public class DynamicIndexedArrayTestSuite extends TestSuite {
 
     @Override
     public void registerTests() {
+        addTest("move_offset_fill_matches_provider", this::test_moveOffset_fillMatchesProvider);
         addTest("get_within_range", this::test_get_withinRange);
         addTest("set_outside_range", this::test_set_outsideRange);
         addTest("move_offset_zero", this::test_moveOffset_zero);
@@ -512,5 +513,39 @@ public class DynamicIndexedArrayTestSuite extends TestSuite {
             return fail("arr.get(8) should be unchanged default 0.0 but was " + arr.get(8));
         }
         return pass("add(float[]) with negative start index correctly applies srcOffset");
+    }
+
+    /**
+     * SM-518: over random moves (small steps and jumps past the whole array, up and down) every element that stays
+     * keeps its value and every element that enters holds exactly the provider's float value, bit for bit; so does
+     * every read outside the array.
+     */
+    private TestResult test_moveOffset_fillMatchesProvider() {
+        java.util.Random rnd = new java.util.Random(518);
+        java.util.function.LongToDoubleFunction provider = idx -> (float) (Math.sin(idx * 0.37) * 1000 / 3);
+        for (int chain = 0; chain < 100; chain++) {
+            int size = 1 + rnd.nextInt(200);
+            DynamicIndexedArray arr = new DynamicIndexedArray(size, provider);
+            arr.resetToDefaultValues();
+            for (int move = 0; move < 30; move++) {
+                long old = arr.getIndexOffset();
+                float[] before = arr.getArray().clone();
+                for (int i = 0; i < size; i += 3) {   // changed values: a refill of a staying element would show
+                    before[i] = rnd.nextFloat() * 50 - 25;
+                    arr.set(old + i, before[i]);
+                }
+                long next = old + rnd.nextInt(6 * size + 1) - 3 * size;
+                arr.setOffset(next);
+                for (long idx = next - 3; idx < next + size + 3; idx++) {
+                    boolean inside = idx >= next && idx < next + size;
+                    boolean stayed = inside && idx >= old && idx < old + size;
+                    float want = stayed ? before[(int) (idx - old)] : (float) provider.applyAsDouble(idx);
+                    if (Float.compare(arr.get(idx), want) != 0)
+                        return fail("Move " + old + " -> " + next + " (size " + size + "), index " + idx + ": "
+                                + arr.get(idx) + " instead of " + want);
+                }
+            }
+        }
+        return pass("Kept, entering and outside elements hold exactly the expected floats");
     }
 }

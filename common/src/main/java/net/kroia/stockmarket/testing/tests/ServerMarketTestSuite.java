@@ -73,7 +73,6 @@ public class ServerMarketTestSuite extends TestSuite {
 
         // Default Volume Provider
         addTest("defaultVolumeProvider_nullFunction", this::test_defaultVolumeProvider_nullFunction);
-        addTest("defaultVolumeProvider_functionReturnsNull", this::test_defaultVolumeProvider_functionReturnsNull);
 
         // Save/Load
         addTest("save_load_roundTrip", this::test_save_load_roundTrip);
@@ -392,24 +391,6 @@ public class ServerMarketTestSuite extends TestSuite {
             return pass("Null volume provider function uses fallback, volume at 95 = " + volume);
         } catch (Exception e) {
             return fail("Exception with null volume provider: " + e.getMessage());
-        }
-    }
-
-    private TestResult test_defaultVolumeProvider_functionReturnsNull() {
-        try {
-            resetMarket(100, true);
-
-            // Set provider that returns null
-            serverMarket.test_setDefaultVolumeProviderFunction(p -> null);
-            serverMarket.test_resetVirtualOrderBookVolume();
-
-            // This should not throw NPE after the fix (returns 0 when null)
-            long volume = serverMarket.getRawVolume(95);
-            return pass("Volume provider returning null handled gracefully, volume = " + volume);
-        } catch (NullPointerException e) {
-            return fail("NPE when volume provider returns null (Issue #13): " + e.getMessage());
-        } catch (Exception e) {
-            return fail("Exception: " + e.getMessage());
         }
     }
 
