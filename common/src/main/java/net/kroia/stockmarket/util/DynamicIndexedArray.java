@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
-import java.util.function.Function;
+import java.util.function.LongToDoubleFunction;
 
 /**
  * @brief
@@ -26,18 +26,27 @@ public class DynamicIndexedArray implements ServerSaveable {
 
     private float[] array;
     private long indexOffset;
-    private final Function<Long, Float> defaultValueProvider;
+    private final LongToDoubleFunction defaultValueProvider;
 
     /**
      *
      * @param size of the used float array
      * @param defaultValueProvider function returning an default float value for a given index.
      *                             The given index can also be any number outside the real float array range.
+     *                             The result is used as float. Primitive on purpose (SM-518): with boxed
+     *                             values in this hot path Java 21 and 25 now and then mixed up objects or
+     *                             crashed (suspected: a fault in the JIT compiler).
      */
-    public DynamicIndexedArray(int size, @NotNull Function<Long, Float> defaultValueProvider) {
+    public DynamicIndexedArray(int size, @NotNull LongToDoubleFunction defaultValueProvider) {
         array = new float[size];
         this.defaultValueProvider = defaultValueProvider;
         indexOffset = 0;
+    }
+
+    /** @return the default value of {@code virtualIndex} */
+    private float defaultValue(long virtualIndex)
+    {
+        return (float) defaultValueProvider.applyAsDouble(virtualIndex);
     }
 
     /**
@@ -48,7 +57,7 @@ public class DynamicIndexedArray implements ServerSaveable {
     {
         for(int i = 0; i < array.length; i++)
         {
-            array[i] = defaultValueProvider.apply((long)i + indexOffset);
+            array[i] = defaultValue((long)i + indexOffset);
         }
     }
     public void clear()
@@ -90,7 +99,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         int arrayIndex = getArrayIndex(virtualIndex);
         if(!isInRange(virtualIndex))
         {
-            return defaultValueProvider.apply(virtualIndex);
+            return defaultValue(virtualIndex);
         }
         return array[arrayIndex];
     }
@@ -99,7 +108,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         int arrayIndex = getArrayIndex(virtualIndex);
         if(!isInRange(virtualIndex))
         {
-            return roundConservative(defaultValueProvider.apply(virtualIndex));
+            return roundConservative(defaultValue(virtualIndex));
         }
         return roundConservative(array[arrayIndex]);
     }
@@ -111,7 +120,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (below)
         for(long i=virtualStartIndex; i<Math.min(indexOffset, virtualEndIndex); ++i)
         {
-            sum += defaultValueProvider.apply(i);
+            sum += defaultValue(i);
         }
 
         // Inside the array range — clamp to [0, array.length] in long arithmetic before casting
@@ -125,7 +134,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (above)
         for(long i=Math.max(virtualStartIndex, (long)arrayLoopEndIndex + indexOffset); i<virtualEndIndex; i++)
         {
-            sum += defaultValueProvider.apply(i);
+            sum += defaultValue(i);
         }
         return sum;
     }
@@ -136,7 +145,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (below)
         for(long i=virtualStartIndex; i<Math.min(indexOffset, virtualEndIndex); ++i)
         {
-            sum += roundConservative(defaultValueProvider.apply(i));
+            sum += roundConservative(defaultValue(i));
         }
 
         // Inside the array range — clamp to [0, array.length] in long arithmetic before casting
@@ -150,7 +159,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (above)
         for(long i=Math.max(virtualStartIndex, (long)array.length + indexOffset); i<virtualEndIndex; i++)
         {
-            sum += roundConservative(defaultValueProvider.apply(i));
+            sum += roundConservative(defaultValue(i));
         }
         return sum;
     }
@@ -169,7 +178,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (below)
         for(long i=virtualStartIndex; i<Math.min(indexOffset, virtualEndIndex); ++i)
         {
-            sum += defaultValueProvider.apply(i) * i;
+            sum += defaultValue(i) * i;
         }
 
         // Inside the array range — clamp to [0, array.length] in long arithmetic before casting
@@ -183,7 +192,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (above)
         for(long i=Math.max(virtualStartIndex, (long)arrayLoopEndIndex + indexOffset); i<virtualEndIndex; i++)
         {
-            sum += defaultValueProvider.apply(i) * i;
+            sum += defaultValue(i) * i;
         }
         return sum;
     }
@@ -194,7 +203,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (below)
         for(long i=virtualStartIndex; i<Math.min(indexOffset, virtualEndIndex); ++i)
         {
-            sum += roundConservative(defaultValueProvider.apply(i)) * i;
+            sum += roundConservative(defaultValue(i)) * i;
         }
 
         // Inside the array range — clamp to [0, array.length] in long arithmetic before casting
@@ -208,7 +217,7 @@ public class DynamicIndexedArray implements ServerSaveable {
         // Outside the array (above)
         for(long i=Math.max(virtualStartIndex, (long)arrayLoopEndIndex + indexOffset); i<virtualEndIndex; i++)
         {
-            sum += roundConservative(defaultValueProvider.apply(i)) * i;
+            sum += roundConservative(defaultValue(i)) * i;
         }
         return sum;
     }
@@ -483,13 +492,13 @@ public class DynamicIndexedArray implements ServerSaveable {
 
                 // Fill the rest with default values
                 for (int i = upperBound; i < array.length; i++) {
-                    array[i] = defaultValueProvider.apply((long)i + indexOffset);
+                    array[i] = defaultValue((long)i + indexOffset);
                 }
             }
             else {
                 // Offset >= array.length: all old data is displaced, reset everything
                 for (int i = 0; i < array.length; i++) {
-                    array[i] = defaultValueProvider.apply((long)i + indexOffset);
+                    array[i] = defaultValue((long)i + indexOffset);
                 }
             }
         }
@@ -505,13 +514,13 @@ public class DynamicIndexedArray implements ServerSaveable {
                 }
                 // Fill the rest with default values
                 for (int i = 0; i < intNegOffset; i++) {
-                    array[i] = defaultValueProvider.apply((long)i + indexOffset);
+                    array[i] = defaultValue((long)i + indexOffset);
                 }
             }
             else {
                 // |offset| >= array.length: all old data is displaced, reset everything
                 for (int i = 0; i < array.length; i++) {
-                    array[i] = defaultValueProvider.apply((long)i + indexOffset);
+                    array[i] = defaultValue((long)i + indexOffset);
                 }
             }
         }
