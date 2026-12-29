@@ -44,7 +44,7 @@ import java.util.PriorityQueue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.Predicate;
 
 public class ServerMarket implements ServerSaveable, IServerMarket {
@@ -105,9 +105,10 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
 
     /**
      * Input: Real price
-     * Output Real volume at the price
+     * Output Real volume at the price, used as float.
+     * Primitive on purpose, see {@link net.kroia.stockmarket.util.DynamicIndexedArray}.
      */
-    private @Nullable Function<Double, Float> defaultVolumeProviderFunction;
+    private @Nullable DoubleUnaryOperator defaultVolumeProviderFunction;
 
     private long candleStartTime = System.currentTimeMillis();
     /** T-218: master overworld day time at candle start, stored with every candle in both timebases. */
@@ -132,7 +133,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
     private final List<Order> pumpCandidates = new ArrayList<>();
 
 
-    public ServerMarket(ItemID itemID, @Nullable Function<Double, Float> volumeProvider, long defaultPrice, float naturalAbundance)
+    public ServerMarket(ItemID itemID, @Nullable DoubleUnaryOperator volumeProvider, long defaultPrice, float naturalAbundance)
     {
         this.settings = new MarketSettings(false, defaultPrice, naturalAbundance);
         this.defaultVolumeProviderFunction =  volumeProvider;
@@ -224,7 +225,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
         sellLimitOrders_inputBuffer.clear();
     }
     @Override
-    public void test_setDefaultVolumeProviderFunction(Function<Double, Float> defaultVolumeProviderFunction)
+    public void test_setDefaultVolumeProviderFunction(@Nullable DoubleUnaryOperator defaultVolumeProviderFunction)
     {
         this.defaultVolumeProviderFunction = defaultVolumeProviderFunction;
         // T-211: a plugin provider initialises the pending depth memory once; the fallback forgets it
@@ -1351,16 +1352,15 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
 
 
     /**
-     * Input: Long: raw price level (backend price)
-     * @return Float: raw volume (backend volume)
+     * Input: long: raw price level (backend price)
+     * @return float: raw volume (backend volume)
      */
     private float defaultVolumeProvider(long price)
     {
         IServerBankManager bankManager = BACKEND_INSTANCES.BANK_SYSTEM_API.getServerBankManager().getSync();
         double realPrice = bankManager.convertToRealAmount(price);
         if(defaultVolumeProviderFunction != null) {
-            Float realVolume = defaultVolumeProviderFunction.apply(realPrice);
-            if (realVolume == null) return 0;
+            float realVolume = (float) defaultVolumeProviderFunction.applyAsDouble(realPrice);
             return bankManager.getItemFractionScaleFactor() * realVolume;
         }
         float volume = (float)Math.min(10, Math.max(-10, currentMarketPrice - realPrice));

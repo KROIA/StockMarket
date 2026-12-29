@@ -27,7 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
-import java.util.function.Function;
+import java.util.function.DoubleUnaryOperator;
 
 /**
  * Tests the full inter-market execution pipeline using ServerMarketManager.putInterMarketOrder()
@@ -273,7 +273,7 @@ public class InterMarketExecutorTestSuite extends TestSuite {
     }
 
     private void resetState(long priceA, long priceB,
-                            Function<Double, Float> depthA, Function<Double, Float> depthB) {
+                            DoubleUnaryOperator depthA, DoubleUnaryOperator depthB) {
         // Cancel any leftover inter-market orders from previous tests. itemA_ID/itemB_ID are
         // this suite's scratch markets (see setup), so this can never cancel a real order.
         marketManager.cancelInterMarketOrdersForMarket(itemA_ID);
