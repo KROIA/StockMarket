@@ -18,7 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.function.LongToDoubleFunction;
 
 public class Orderbook implements ServerSaveable
 {
@@ -51,7 +51,7 @@ public class Orderbook implements ServerSaveable
     public Orderbook(@NotNull ItemID id,
                      @NotNull Consumer<Order> consumedOrderCallback,
                      @NotNull Consumer<Order> cancelOrderCallback,
-                     @Nullable Function<Long, Float> volumeProvider)
+                     @Nullable LongToDoubleFunction volumeProvider)
     {
         this.itemID = id;
         this.consumedOrderCallback = consumedOrderCallback;
@@ -60,7 +60,7 @@ public class Orderbook implements ServerSaveable
         this.virtualOrderbook.setDefaultVolumeProvider(volumeProvider);
     }
 
-    //public void setDefaultVolumeProvider(@Nullable Function<Long, Float> volumeProvider)
+    //public void setDefaultVolumeProvider(@Nullable LongToDoubleFunction volumeProvider)
     //{
     //    virtualOrderbook.setDefaultVolumeProvider(volumeProvider);
     //}
