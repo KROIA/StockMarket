@@ -5,10 +5,11 @@ import net.kroia.stockmarket.data.table.record.MarketPriceStruct;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.core.Orderbook;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.DoubleUnaryOperator;
 
 public interface ISyncServerMarket {
 
@@ -32,10 +33,10 @@ public interface ISyncServerMarket {
      * <p>Despite the {@code test_} prefix this is also part of the production wiring
      * (registered by {@code PluginOrderBook} for the volume distribution plugins).
      *
-     * @param defaultVolumeProviderFunction real price to real volume function, or {@code null}
+     * @param defaultVolumeProviderFunction real price to real volume function (the result is used as float), or {@code null}
      *                                      to fall back to the built-in default distribution
      */
-    void test_setDefaultVolumeProviderFunction(Function<Double, Float> defaultVolumeProviderFunction);
+    void test_setDefaultVolumeProviderFunction(@Nullable DoubleUnaryOperator defaultVolumeProviderFunction);
     void test_resetVirtualOrderBookVolume();
 
     /**
