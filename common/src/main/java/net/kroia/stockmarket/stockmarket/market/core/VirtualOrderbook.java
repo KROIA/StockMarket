@@ -9,7 +9,7 @@ import net.kroia.stockmarket.util.DynamicIndexedArray;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.function.Function;
+import java.util.function.LongToDoubleFunction;
 
 public class VirtualOrderbook implements ServerSaveable
 {
@@ -21,7 +21,7 @@ public class VirtualOrderbook implements ServerSaveable
 
 
     private final DynamicIndexedArray dynamicArray;
-    private Function<Long, Float> defaultVolumeProvider = null;
+    private LongToDoubleFunction defaultVolumeProvider = null;
     /** T-211 test hook: false disables the skip of memory segments that read 0 in {@link #findVolume}. */
     private static boolean zeroSlotSkip = true;
     /**
@@ -81,6 +81,8 @@ public class VirtualOrderbook implements ServerSaveable
         @Override public double at(long price) { return absDefault(price); }
         @Override public double sum(long lo, long hi) { return defaultSum(lo, hi); }
     };
+    /** {@link #boundaryValue}, kept so that building a segment doesn't create it again each time. */
+    private final LongToDoubleFunction boundaryValues = this::boundaryValue;
 
     /** Fallback of {@code MARKET.VIRTUAL_DEPTH_MAX_PRICE_MULTIPLIER} when the settings are not available. */
     public static final float DEFAULT_MAX_PRICE_MULTIPLIER = 100f;
@@ -96,11 +98,11 @@ public class VirtualOrderbook implements ServerSaveable
     }
 
     /**
-     * Input: Long: raw price level (backend price)
-     * Output: Float: raw volume (backend volume)
-     * @param volumeProvider
+     * Input: long: raw price level (backend price)
+     * Output: raw volume (backend volume), used as float
+     * @param volumeProvider the provider, null = none. Primitive on purpose, see {@link DynamicIndexedArray}
      */
-    public void setDefaultVolumeProvider(@Nullable Function<Long, Float> volumeProvider)
+    public void setDefaultVolumeProvider(@Nullable LongToDoubleFunction volumeProvider)
     {
         defaultVolumeProvider = volumeProvider;
         depthMemory.clear();   // T-199: remembered volume belongs to the old provider's depth
@@ -268,7 +270,7 @@ public class VirtualOrderbook implements ServerSaveable
         {
             float value;
             if(!depthMemory.isEmpty() && (seg == null || p < seg.lo || p > seg.hi))
-                seg = depthMemory.segmentAt(p, oldOffset, oldEnd, this::boundaryValue, defaultDepth);
+                seg = depthMemory.segmentAt(p, oldOffset, oldEnd, boundaryValues, defaultDepth);
             if(seg != null && seg.stored && p >= seg.lo && p <= seg.hi)
             {
                 double cell = seg.cellValue(p);
@@ -432,8 +434,7 @@ public class VirtualOrderbook implements ServerSaveable
     {
         if(defaultVolumeProvider == null || price < 1) return 0;
         if(price > currentMarketPrice && price > getAskCeiling()) return 0;
-        Float v = defaultVolumeProvider.apply(price);
-        return v == null ? 0 : Math.abs(v);
+        return Math.abs((float) defaultVolumeProvider.applyAsDouble(price));
     }
 
     /**
@@ -497,7 +498,7 @@ public class VirtualOrderbook implements ServerSaveable
                 && currentMarketPrice == cachedCentre && depthMemory.modCount() == cachedMod
                 && boundLo == cachedBoundLo && boundHi == cachedBoundHi)
             return seg;
-        seg = depthMemory.segmentAt(price, winStart, winEnd, this::boundaryValue, defaultDepth);
+        seg = depthMemory.segmentAt(price, winStart, winEnd, boundaryValues, defaultDepth);
         cachedSeg = seg;
         cachedWinStart = winStart;
         cachedWinEnd = winEnd;
@@ -526,7 +527,7 @@ public class VirtualOrderbook implements ServerSaveable
     {
         if(cleared || disabled || defaultVolumeProvider == null) return 0f;
         if(price > currentMarketPrice && price > getAskCeiling()) return 0f;
-        return signed(price, defaultVolumeProvider.apply(price));
+        return signed(price, (float) defaultVolumeProvider.applyAsDouble(price));
     }
 
     /**
