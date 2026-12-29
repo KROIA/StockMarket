@@ -696,13 +696,13 @@ public class VirtualOrderbookTestSuite extends TestSuite {
     }
 
     /** Runs the step-move conservation scenario; returns {before, after} of the total |volume|. */
-    private double[] conservationRun(java.util.function.Function<Long, Float> provider) {
+    private double[] conservationRun(java.util.function.LongToDoubleFunction provider) {
         VirtualOrderbook vob = new VirtualOrderbook(ARRAY_SIZE);
         vob.test_setDepthMemoryHalfLifeSeconds(1800.0);
         vob.setDefaultVolumeProvider(provider);
         vob.setCurrentMarketPrice(1000);
         vob.resetVolumeDistribution();
-        for (long p = 1001; p <= 1040; p++) vob.setVolume(p, 0.3f * Math.abs(provider.apply(p)));
+        for (long p = 1001; p <= 1040; p++) vob.setVolume(p, 0.3f * Math.abs((float) provider.applyAsDouble(p)));
         for (long p = 960; p <= 990; p++) vob.setVolume(p, 0f);
         long lo = DepthMemory.slotStart(DepthMemory.slotOf(900));
         long hi = DepthMemory.slotEnd(DepthMemory.slotOf(1800));
@@ -954,18 +954,18 @@ public class VirtualOrderbookTestSuite extends TestSuite {
     private TestResult test_depthMemory_materialise() {
         DefaultOrderbookVolumeDistributionPlugin.DistributionCalculator calc =
                 new DefaultOrderbookVolumeDistributionPlugin.DistributionCalculator(10000, 50f);
-        java.util.function.Function<Long, Float> prov = p -> calc.getVolume(10000, p);
+        java.util.function.LongToDoubleFunction prov = p -> calc.getVolume(10000, p);
         VirtualOrderbook vob = new VirtualOrderbook(ARRAY_SIZE);
         vob.test_setDepthMemoryHalfLifeSeconds(1800.0);
         vob.setDefaultVolumeProvider(prov);
         vob.setCurrentMarketPrice(10000);                  // window [9950, 10049]
         vob.resetVolumeDistribution();
-        for (long p = 9950; p < 10000; p++) vob.setVolume(p, 0.25f * Math.abs(prov.apply(p)));
+        for (long p = 9950; p < 10000; p++) vob.setVolume(p, 0.25f * Math.abs((float) prov.applyAsDouble(p)));
         int k = DepthMemory.slotOf(9950);
         long s = DepthMemory.slotStart(k), e = Math.min(DepthMemory.slotEnd(k), 10019);
         if (s >= 9950) return fail("Slot " + k + " starts inside the window, pick another price");
         double want = 0;
-        for (long p = s; p < 9950; p++) want += Math.abs(prov.apply(p));                   // D(G_old), exact
+        for (long p = s; p < 9950; p++) want += Math.abs((float) prov.applyAsDouble(p));                   // D(G_old), exact
         for (long p = 9950; p <= e; p++) want += Math.abs(vob.getVolume(p));               // L, real leaving volume
         vob.setCurrentMarketPrice(10070);                  // window [10020, 10119], leaving [9950, 10019]
         double v = vob.getDepthMemory().getVolume(k, false);
