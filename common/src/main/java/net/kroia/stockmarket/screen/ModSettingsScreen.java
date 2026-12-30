@@ -286,6 +286,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 : Component.translatable("gui.stockmarket.mod_settings_screen.apply.unavailable").getString());
 
         buildRows();
+        showLoaded(); // nothing to edit until the master's values are here
 
         addElement(titleLabel);
         addElement(closeButton);
@@ -511,7 +512,8 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             String value = "";
             if (checkBox != null) value = onOff(checkBox.isChecked());
             else if (textBox != null) value = textBox.getText() + " " + grouped(textBox.getText());
-            else if (itemView != null) value = itemView.getItemStack().getHoverName().getString();
+            else if (itemView != null && itemView.getItemStack() != null) // none before the values are loaded
+                value = itemView.getItemStack().getHoverName().getString();
             return searchLabels + " " + value;
         }
 
@@ -927,7 +929,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      * @param successStatus status text shown when the response reports success
      */
     private void handleResponse(ModSettingsRequest.OutputData output, String successStatus) {
-        setApplyEnabled(true);
+        showLoaded();
         if (output.settingsJson() != null && !output.settingsJson().isEmpty()) {
             try {
                 new SettingsStore().fromJson(workingCopy.getEditableGroups(),
@@ -942,6 +944,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 savedEditorValues.clear();
                 for (Supplier<Object> value : editorValues)
                     savedEditorValues.add(value.get());
+                showLoaded();
             } catch (Exception e) {
                 error("Failed to parse mod settings response", e);
                 closeAfterSave = false;
@@ -1039,6 +1042,16 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         return loadedCurrency != null && applyButton.isClickable();
     }
 
+    /** @return the status line (GUI tests) */
+    public String getStatusText() {
+        return statusLabel.getText();
+    }
+
+    /** @return the "Defaults" button (GUI tests) */
+    public Button getDefaultsButton() {
+        return defaultsButton;
+    }
+
     /** @return the Investment section; its check box is Investment.ENABLED (GUI tests) */
     public FeatureToggleSection getInvestmentSection() {
         return investmentSection;
@@ -1078,6 +1091,19 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     /** @return the Apply button (GUI tests) */
     public ApplyButton getApplyButton() {
         return applyButton;
+    }
+
+    /**
+     * The settings can be edited and saved only once the master's values are shown. Before that (still loading, or
+     * the request refused or unanswered) the list is hidden: empty boxes must not look like settings, and saving
+     * them would overwrite the real ones. The status line says why.
+     */
+    private void showLoaded() {
+        boolean loaded = !savedEditorValues.isEmpty();
+        settingsList.setEnabled(loaded);
+        defaultsButton.setClickable(loaded);
+        defaultsButton.setInteractive(loaded);
+        setApplyEnabled(loaded);
     }
 
     private void setApplyEnabled(boolean enabled) {

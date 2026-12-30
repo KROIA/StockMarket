@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.testing.tests;
 
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.PermissionCompat;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.screens.QuestionScreen;
@@ -11,12 +12,14 @@ import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
 import net.kroia.stockmarket.screen.ModSettingsScreen;
 import net.kroia.stockmarket.screen.PluginManagementScreen;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.stockmarket.util.StockMarketPermissions;
 import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 import net.kroia.testkit.gui.Gui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 
 import java.util.List;
 import java.util.UUID;
@@ -45,14 +48,15 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
 
     @Override
     public void registerTests() {
-        addTest("mod_settings_search_keeps_hidden_values", this::test_search);
-        addTest("mod_settings_unsaved_question", this::test_unsaved);
-        addTest("plugin_delete_and_stop_all_ask_first", this::test_dangerous);
-        addTest("plugin_form_unsaved_question", this::test_pluginForm);
-        addTest("news_market_switch_keeps_scheduler_edits", this::test_marketSwitch);
-        addTest("plugin_list_answer_after_close", this::test_lateList);
-        addTest("news_scheduler_edits_survive_list_rebuild", this::test_rebuild);
-        addTest("apply_all_message_names_the_save_button", this::test_saveWord);
+        addTest("mod_settings_search_keeps_hidden_values", () -> asAdmin(this::test_search));
+        addTest("mod_settings_refused_load_shows_nothing_to_save", () -> asAdmin(this::test_refused));
+        addTest("mod_settings_unsaved_question", () -> asAdmin(this::test_unsaved));
+        addTest("plugin_delete_and_stop_all_ask_first", () -> asAdmin(this::test_dangerous));
+        addTest("plugin_form_unsaved_question", () -> asAdmin(this::test_pluginForm));
+        addTest("news_market_switch_keeps_scheduler_edits", () -> asAdmin(this::test_marketSwitch));
+        addTest("plugin_list_answer_after_close", () -> asAdmin(this::test_lateList));
+        addTest("news_scheduler_edits_survive_list_rebuild", () -> asAdmin(this::test_rebuild));
+        addTest("apply_all_message_names_the_save_button", () -> asAdmin(this::test_saveWord));
     }
 
     /** Waits for a condition that is checked on the client thread (so it must not call {@link Gui} itself). */
@@ -71,9 +75,33 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
         return element != null;
     }
 
-    private static boolean isSingleplayer() {
-        return Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer() != null)
-                && StockMarketModBackend.getServerInstances().MARKET_MANAGER.getServerMarketManager() != null;
+    /**
+     * The requests of these screens need operator level 2 and the StockMarket admin flag (an earlier suite may have
+     * taken the flag away), on the integrated master server. The flag is restored afterwards.
+     */
+    private TestResult asAdmin(java.util.function.Supplier<TestResult> test) {
+        MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+        if (server == null) return skip("needs the integrated server (singleplayer)");
+        var srv = StockMarketModBackend.getServerInstances();
+        if (srv == null || srv.MARKET_MANAGER.isSlave()) return skip("needs the integrated master server");
+        UUID self = Gui.onClient(() -> Minecraft.getInstance().player.getUUID());
+        boolean op = await(server.submit(() -> PermissionCompat.hasPermission(
+                server.getPlayerList().getPlayer(self), StockMarketPermissions.FALLBACK_LEVEL)), WAIT_MS);
+        if (!op) return skip("the player has no operator level 2 (cheats off)");
+        boolean wasAdmin = await(server.submit(() -> srv.MARKET_MANAGER.getSync().isStockmarketAdmin(self)), WAIT_MS);
+        setAdmin(true);
+        try {
+            return test.get();
+        } finally {
+            setAdmin(wasAdmin);
+        }
+    }
+
+    private void setAdmin(boolean admin) {
+        MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
+        UUID self = Gui.onClient(() -> Minecraft.getInstance().player.getUUID());
+        await(server.submit(() -> StockMarketModBackend.getServerInstances().MARKET_MANAGER.getSync()
+                .setStockmarketAdminMode(self, admin)), WAIT_MS);
     }
 
     private static int serverPort() {
@@ -83,7 +111,8 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     private static ModSettingsScreen openSettings() {
         Gui.onClient(() -> ModSettingsScreen.open(null));
         ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, OPEN_TICKS);
-        wait(screen::isLoaded);
+        if (!wait(screen::isLoaded))
+            throw new IllegalStateException("the settings did not load: " + Gui.onClient(screen::getStatusText));
         return screen;
     }
 
@@ -129,7 +158,6 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     }
 
     private TestResult test_search() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         int before = serverPort();
         int changed = before == 45123 ? 45124 : 45123;
         try {
@@ -152,8 +180,26 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
         }
     }
 
+    private TestResult test_refused() {
+        setAdmin(false); // asAdmin restores the flag
+        try {
+            Gui.onClient(() -> ModSettingsScreen.open(null));
+            ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, OPEN_TICKS);
+            String loading = Component.translatable("gui.stockmarket.mod_settings_screen.status.loading").getString();
+            if (!wait(() -> !screen.getStatusText().equals(loading))) return fail("the refusal never arrived");
+            TestResult r = assertTrue("no settings, Save or Defaults to use", Gui.onClient(() ->
+                    !screen.getSettings().isEnabled() && !screen.getApplyButton().isClickable()
+                            && !screen.getDefaultsButton().isClickable()));
+            if (!r.passed()) return r;
+            Gui.onClient(() -> screen.getSettings().setSearch("zzz")); // reads every row, the item ones have no value
+            Gui.close();
+            return assertTrue("closes without a question", Gui.screen() == null);
+        } finally {
+            discard();
+        }
+    }
+
     private TestResult test_unsaved() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         int before = serverPort();
         int changed = before == 45123 ? 45124 : 45123;
         try {
@@ -192,7 +238,6 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     }
 
     private TestResult test_dangerous() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         var client = StockMarketModBackend.getClientInstances();
         PluginManagementScreen screen = openPlugins();
         try {
@@ -233,7 +278,6 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     }
 
     private TestResult test_pluginForm() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         var client = StockMarketModBackend.getClientInstances();
         List<ItemID> markets = Gui.onClient(() -> client.MARKET_MANAGER.getAvailableMarkets());
         if (markets.isEmpty()) return skip("the world has no market");
@@ -279,7 +323,6 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     }
 
     private TestResult test_marketSwitch() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         var client = StockMarketModBackend.getClientInstances();
         List<ItemID> markets = Gui.onClient(() -> client.MARKET_MANAGER.getAvailableMarkets());
         if (markets.size() < 2) return skip("needs two markets");
@@ -300,7 +343,6 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     }
 
     private TestResult test_lateList() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         PluginManagementScreen screen = openPlugins();
         try {
             int count = Gui.onClient(() -> screen.entries().size());
@@ -314,7 +356,6 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     }
 
     private TestResult test_rebuild() {
-        if (!isSingleplayer()) return skip("needs the integrated master server");
         PluginManagementScreen screen = openPlugins();
         try {
             NewsPluginGuiElement news = newsForm(screen);
