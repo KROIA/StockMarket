@@ -1303,8 +1303,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             return fail("the client does not know the fixture market");
         String problem = openManagement(null);
         if (problem != null) return fail(problem);
-        Gui.onClient(() -> ClientCompat.setScreen(new MarketManagementScreen((ManagementScreen) ClientCompat.screen(), id)));
-        Gui.waitTicks(SETTLE_TICKS);
+        show(() -> new MarketManagementScreen((ManagementScreen) ClientCompat.screen(), id));
         if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
         Object widget = field(Gui.onClient(() -> ClientCompat.screen()), "marketSettingsWidget");
         if (!Gui.waitUntil(() -> field(widget, "savedFormState") != null, DATA_TICKS)) return fail("the settings never arrived");
@@ -1479,16 +1478,39 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
 
     // ── SM-550: questions and unsaved changes ────────────────────────────────
 
+    /** @return true once a question is open; false if none opened within {@link #SETTLE_TICKS} */
     private static boolean questionOpen() {
-        Gui.waitTicks(SETTLE_TICKS);
-        return Gui.onClient(() -> ClientCompat.screen() instanceof QuestionScreen);
+        return Gui.waitUntil(() -> ClientCompat.screen() instanceof QuestionScreen, SETTLE_TICKS);
     }
 
     /** Presses a button of the open question by its ModUtilities word ("cancel", "save", "discard"). */
     private static String answer(String word) {
+        Object question = currentScreen();
         String problem = clickText(translate("gui.modutilities." + word));
-        Gui.waitTicks(SETTLE_TICKS);
+        if (problem == null && !Gui.waitUntil(() -> ClientCompat.screen() != question, DATA_TICKS))
+            problem = "'" + word + "' did not close the question";
         return problem;
+    }
+
+    /** "Unsaved changes" has no Cancel button: Escape stays on the screen. */
+    private static String stay() {
+        Gui.key(Keys.ESCAPE);
+        return Gui.waitUntil(() -> !(ClientCompat.screen() instanceof QuestionScreen), DATA_TICKS) ? null : "Escape did not close the question";
+    }
+
+    /** Opens a screen built on the client thread and waits for its first layout, like {@link Gui#open}. */
+    private static void show(java.util.function.Supplier<net.minecraft.client.gui.screens.Screen> screen) {
+        Gui.onClient(() -> ClientCompat.setScreen(screen.get()));
+        Gui.waitTicks(1);
+    }
+
+    /** Like {@link Gui#waitUntil}, for a condition that runs on the test thread (it asks the server or uses Gui). */
+    private static boolean poll(java.util.function.BooleanSupplier condition) {
+        for (int i = 0; i < DATA_TICKS; i++) {
+            if (condition.getAsBoolean()) return true;
+            Gui.waitTicks(1);
+        }
+        return condition.getAsBoolean();
     }
 
     /** Teardown: drops the screen without the unsaved question a changed one would ask (SM-550). */
@@ -1520,8 +1542,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             if (problem != null) return fail(problem);
             Object management = currentScreen();
             for (String choice : new String[]{null, "discard", "save"}) {
-                Gui.onClient(() -> ClientCompat.setScreen(new MarketManagementScreen((ManagementScreen) management, id)));
-                Gui.waitTicks(SETTLE_TICKS);
+                show(() -> new MarketManagementScreen((ManagementScreen) management, id));
                 if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
                 Object screen = currentScreen();
                 Object widget = field(screen, "marketSettingsWidget");
@@ -1535,7 +1556,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 Gui.onClient(() -> maxOrder.setText("2468"));
                 closeScreen();
                 if (!questionOpen()) return fail("closed with unsaved changes without asking");
-                problem = answer("cancel");
+                problem = stay();
                 if (problem != null) return fail(problem);
                 if (currentScreen() != screen || !"2468".equals(Gui.onClient(maxOrder::getText))) return fail("Cancel lost the edit");
                 closeScreen();
@@ -1562,19 +1583,24 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS))
             return fail("the client does not know the fixture market");
         try {
+            await(c.server().submit(() -> {
+                backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).setNetPlayerItemFlow(5_000_000L);
+                return null;
+            }), WAIT_MS);
             String problem = openManagement(null);
             if (problem != null) return fail(problem);
             Object management = currentScreen();
-            Gui.onClient(() -> ClientCompat.setScreen(new MarketManagementScreen((ManagementScreen) management, id)));
-            Gui.waitTicks(SETTLE_TICKS);
+            show(() -> new MarketManagementScreen((ManagementScreen) management, id));
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
             Object widget = field(currentScreen(), "marketSettingsWidget");
             if (!Gui.waitUntil(() -> field(widget, "savedFormState") != null, DATA_TICKS)) return fail("the settings never arrived");
             TextBox maxOrder = (TextBox) field(widget, "maxOrderTextBox");
             Gui.onClient(() -> maxOrder.setText("2468"));
+            Label flow = (Label) field(widget, "netFlowValueLabel");
+            String shownFlow = Gui.onClient(flow::getText);
             problem = click((Button) field(widget, "resetNetFlowButton"));
             if (problem != null) return fail(problem);
-            Gui.waitTicks(DATA_TICKS);
+            if (!Gui.waitUntil(() -> !shownFlow.equals(flow.getText()), DATA_TICKS)) return fail("the net flow was not reset");
             return assertEquals("the typed max order volume", "2468", Gui.onClient(maxOrder::getText));
         } finally {
             discardScreen();
@@ -1588,8 +1614,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             String problem = openManagement(null);
             if (problem != null) return fail(problem);
             Object management = currentScreen();
-            Gui.onClient(() -> ClientCompat.setScreen(new IndexSettingsScreen((ManagementScreen) management, index)));
-            Gui.waitTicks(SETTLE_TICKS);
+            show(() -> new IndexSettingsScreen((ManagementScreen) management, index));
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
             Object screen = currentScreen();
             TextBox name = (TextBox) field(screen, "nameBox");
@@ -1602,7 +1627,6 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             // the reload after the server's answer replaces the shown info
             if (!Gui.waitUntil(() -> field(screen, "info") != null && field(screen, "info") != shown, DATA_TICKS))
                 return fail("no reload after the switch");
-            Gui.waitTicks(SETTLE_TICKS);
             return assertEquals("the typed name", "Typed name", Gui.onClient(name::getText));
         } finally {
             discardScreen();
@@ -1623,8 +1647,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 return fail("the client does not know the fixture market");
             Object market = Gui.onClient(() -> client.MARKET_MANAGER.getMarket(leg));
             int before = (Integer) Gui.onClient(() -> field(market, "streamSubscriberCount"));
-            Gui.onClient(() -> ClientCompat.setScreen(new IndexSettingsScreen((ManagementScreen) management, index)));
-            Gui.waitTicks(SETTLE_TICKS);
+            show(() -> new IndexSettingsScreen((ManagementScreen) management, index));
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
             Object screen = currentScreen();
             if (!Gui.waitUntil(() -> field(screen, "info") != null, DATA_TICKS)) return fail("the index never arrived");
@@ -1635,7 +1658,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             problem = answer("save");
             if (problem != null) return fail(problem);
             if (!Gui.waitUntil(() -> ClientCompat.screen() == management, DATA_TICKS)) return fail("Save did not close");
-            Gui.waitTicks(DATA_TICKS); // the late LIST answer
+            // answers come in order: once this one is here, the screen's late LIST answer was handled
+            await(Gui.onClient(() -> IndexClient.list(ItemID.INVALID_ID)), WAIT_MS);
             return assertEquals("subscribers of the leg market", before,
                     (Integer) Gui.onClient(() -> field(market, "streamSubscriberCount")));
         } finally {
@@ -1656,15 +1680,16 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             if (problem != null) return fail(problem);
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
             Object tab = field(currentScreen(), "createIndexTab");
-            java.util.function.Supplier<Button> button = () -> Gui.onClient(() -> ((java.util.Map<?, ?>) field(tab, "templateButtons"))
-                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null));
+            java.util.function.Supplier<Button> button = () -> ((java.util.Map<?, ?>) field(tab, "templateButtons")) // client thread only
+                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null);
             if (!Gui.waitUntil(() -> button.get() != null, DATA_TICKS)) return fail("the template is not listed");
-            scrollIntoList(button.get());
-            problem = click(button.get());
+            scrollIntoList(Gui.onClient(button::get));
+            problem = click(Gui.onClient(button::get));
             if (problem != null) return fail(problem);
             TextBox name = (TextBox) field(tab, "nameBox");
             Gui.onClient(() -> name.setText("Typed name"));
             problem = click((Button) field(tab, "deleteTemplate"));
+            if (problem == null && !questionOpen()) problem = "deleted without asking";
             if (problem == null) problem = clickText(translate("gui.stockmarket.index_admin.delete.action"));
             if (problem != null) return fail(problem);
             if (!Gui.waitUntil(() -> button.get() == null, DATA_TICKS)) return fail("the template was not deleted");
@@ -1681,23 +1706,21 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         ItemID id = c.setup().market;
         try {
             // no display block at this position, so the server drops the packet
-            Gui.onClient(() -> ClientCompat.setScreen(new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
-                    StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id)));
-            Gui.waitTicks(SETTLE_TICKS);
+            show(() -> new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                    StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id));
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
             Object screen = currentScreen();
             Button save = ((DisplayConfigScreen) screen).getSaveButton();
             String problem = click(save);
             if (problem != null) return fail(problem);
-            Gui.waitTicks(100); // longer than the save timeout
+            // Save is locked until the screen gives up on the block's update
+            if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked after the refusal");
             if (currentScreen() != screen) return fail("the screen closed although nothing was stored");
-            if (!save.isClickable()) return fail("Save stays locked after the refusal");
             if (Gui.onClient(save::getBackgroundColor) != net.kroia.modutilities.gui.GuiColors.POSITIVE)
                 return fail("Save is not the standing-out button without changes");
             problem = click((Button) field(screen, "clearSecondButton")); // a change
             if (problem != null) return fail(problem);
-            Gui.waitTicks(SETTLE_TICKS);
-            if (Gui.onClient(save::getBackgroundColor) != net.kroia.modutilities.gui.GuiColors.UNSAVED)
+            if (!Gui.waitUntil(() -> save.getBackgroundColor() == net.kroia.modutilities.gui.GuiColors.UNSAVED, SETTLE_TICKS))
                 return fail("Save does not mark unsaved changes");
             return pass("a refused save keeps the screen open; Save is marked while there are changes");
         } finally {
@@ -1719,13 +1742,13 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             if (info == null) return fail("the client does not get the new index");
             boolean[] deleted = {false};
             for (String key : new String[]{"cancel", "delete.action"}) {
-                Gui.onClient(() -> ClientCompat.setScreen(new IndexDeleteDialog((ManagementScreen) management, info, () -> deleted[0] = true)));
-                Gui.waitTicks(SETTLE_TICKS);
+                show(() -> new IndexDeleteDialog((ManagementScreen) management, info, () -> deleted[0] = true));
                 if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
                 if (!exists.getAsBoolean() || deleted[0]) return fail("deleted before any click");
                 problem = clickText(translate("gui.stockmarket.index_admin." + key));
                 if (problem != null) return fail(problem);
-                Gui.waitTicks(SETTLE_TICKS);
+                if (key.equals("cancel") && !Gui.waitUntil(() -> !(ClientCompat.screen() instanceof IndexDeleteDialog), DATA_TICKS))
+                    return fail("Cancel did not close the dialog");
                 if (key.equals("cancel") && (!exists.getAsBoolean() || deleted[0])) return fail("Cancel deleted the index");
             }
             if (!Gui.waitUntil(() -> deleted[0], DATA_TICKS) || exists.getAsBoolean()) return fail("Delete did not delete");
@@ -1751,30 +1774,30 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             if (problem != null) return fail(problem);
             if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
             Object tab = field(currentScreen(), "createIndexTab");
-            java.util.function.Supplier<Button> button = () -> Gui.onClient(() -> ((java.util.Map<?, ?>) field(tab, "templateButtons"))
-                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null));
+            java.util.function.Supplier<Button> button = () -> ((java.util.Map<?, ?>) field(tab, "templateButtons")) // client thread only
+                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null);
             if (!Gui.waitUntil(() -> button.get() != null, DATA_TICKS)) return fail("the template is not listed");
             TextBox name = (TextBox) field(tab, "nameBox");
             Gui.onClient(() -> name.setText("Typed name"));
-            scrollIntoList(button.get());
-            problem = click(button.get());
+            scrollIntoList(Gui.onClient(button::get));
+            problem = click(Gui.onClient(button::get));
             if (problem != null) return fail(problem);
             if (!questionOpen()) return fail("the template replaced typed values without asking");
             problem = answer("cancel");
             if (problem != null) return fail(problem);
             if (!"Typed name".equals(Gui.onClient(name::getText))) return fail("Cancel lost the typed name");
-            problem = click(button.get());
+            problem = click(Gui.onClient(button::get));
             if (problem == null) problem = clickText(translate("gui.stockmarket.index_admin.create.replace.action"));
             if (problem != null) return fail(problem);
-            Gui.waitTicks(SETTLE_TICKS);
+            if (!Gui.waitUntil(() -> !(ClientCompat.screen() instanceof QuestionScreen), DATA_TICKS)) return fail("Replace did not close the question");
             for (boolean confirm : new boolean[]{false, true}) {
                 problem = click((Button) field(tab, "deleteTemplate"));
                 if (problem != null) return fail(problem);
                 if (!questionOpen() || !stored.getAsBoolean()) return fail("deleted without asking");
                 problem = confirm ? clickText(translate("gui.stockmarket.index_admin.delete.action")) : answer("cancel");
                 if (problem != null) return fail(problem);
-                Gui.waitTicks(DATA_TICKS);
-                if (stored.getAsBoolean() == confirm) return fail(confirm ? "Delete did not delete" : "Cancel deleted the template");
+                if (confirm ? !poll(() -> !stored.getAsBoolean()) : !stored.getAsBoolean())
+                    return fail(confirm ? "Delete did not delete" : "Cancel deleted the template");
             }
             return pass("replacing and deleting ask first");
         } finally {
@@ -1799,16 +1822,20 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             problem = click(category);
             if (problem != null) return fail(problem);
             ListView rows = (ListView) field(editor, "itemGridView");
+            net.kroia.modutilities.gui.elements.TabElement tabs =
+                    (net.kroia.modutilities.gui.elements.TabElement) field(screen, "tabElement");
+            int presetIndex = Gui.onClient(tabs::getSelectedTab);
             Gui.click(createTab);
             if (questionOpen()) return fail("asked although nothing was changed");
             Gui.click(translate("gui.stockmarket.management_screen.tab_presets"));
             for (String choice : new String[]{"discard", "save"}) {
-                Gui.waitTicks(SETTLE_TICKS);
+                if (!Gui.waitUntil(() -> !rows.getChilds().isEmpty(), DATA_TICKS)) return fail("no preset rows");
+                Gui.waitTicks(1); // their first layout
                 problem = click((CheckBox) field(Gui.onClient(() -> rows.getChilds().get(0)), "autosubscribeCheckBox"));
                 if (problem != null) return fail(problem);
                 Gui.click(createTab);
                 if (!questionOpen()) return fail("left the tab with unsaved edits without asking");
-                problem = answer("cancel");
+                problem = stay();
                 if (problem != null) return fail(problem);
                 if (currentScreen() != screen || !Gui.onClient(() -> ((net.kroia.stockmarket.screen.PresetEditorTab) editor).isUnsaved()))
                     return fail("Cancel lost the edit");
@@ -1816,6 +1843,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 if (!questionOpen()) return fail("no question the second time");
                 problem = answer(choice);
                 if (problem != null) return fail(problem);
+                // the tab changes only after the discard or the confirmed save
+                if (!Gui.waitUntil(() -> tabs.getSelectedTab() != presetIndex, DATA_TICKS)) return fail(choice + " did not leave the tab");
                 if (storedIgnore() != choice.equals("save")) return fail(choice + " stored ignore=" + storedIgnore());
                 Gui.click(translate("gui.stockmarket.management_screen.tab_presets"));
                 if (questionOpen()) return fail("asked on entering the tab");
@@ -1879,8 +1908,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             if (problem == null && !questionOpen()) problem = "no question the second time";
             if (problem == null) problem = clickText(clear);
             if (problem != null) return fail(problem);
-            Gui.waitTicks(SETTLE_TICKS);
-            return assertTrue("confirming clears", cleared.getAsLong() > before);
+            return assertTrue("confirming clears", poll(() -> cleared.getAsLong() > before));
         } finally {
             discardScreen();
             Gui.onClient(() -> {
@@ -1896,9 +1924,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         ItemID id = c.setup().market;
         try {
             for (boolean change : new boolean[]{false, true}) {
-                Gui.onClient(() -> ClientCompat.setScreen(new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
-                        StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id)));
-                Gui.waitTicks(SETTLE_TICKS);
+                show(() -> new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                        StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id));
                 if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
                 if (change) {
                     String problem = click((Button) field(currentScreen(), "clearSecondButton"));
@@ -1909,7 +1936,8 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 if (change) {
                     String problem = answer("discard");
                     if (problem != null) return fail(problem);
-                    if (currentScreen() instanceof DisplayConfigScreen) return fail("Discard did not close");
+                    if (!Gui.waitUntil(() -> !(ClientCompat.screen() instanceof DisplayConfigScreen), DATA_TICKS))
+                        return fail("Discard did not close");
                 }
             }
             return pass("asks only after a change");

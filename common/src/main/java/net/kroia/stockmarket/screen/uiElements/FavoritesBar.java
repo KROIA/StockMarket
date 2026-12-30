@@ -308,6 +308,7 @@ public class FavoritesBar extends StockMarketGuiElement {
         boolean loading = allMarketButtons.isEmpty() && !marketsLoaded;
         emptyLabel.setText(Component.translatable(loading ? "gui.stockmarket.list.loading" : "gui.stockmarket.list.no_market").getString());
         emptyLabel.setEnabled(empty);
+        marketGrid.setEnabled(!empty); // SM-551: the line stands in the grid's place, not on top of it
     }
 
     /** SM-551: the server answered the market list request. */

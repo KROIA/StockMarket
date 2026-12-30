@@ -83,6 +83,8 @@ public final class IndexWalk
         double netMoney = 0, gross = 0; // netMoney: Σ sign(q) × leg money; double keeps the average exact enough
         long endPrice = 0;
         int limiting = -1;
+        MatchingEngine.Rounding[] rounding = new MatchingEngine.Rounding[n]; // SM-554: per leg order, like the execution
+        for (int i = 0; i < n; i++) rounding[i] = new MatchingEngine.Rounding(sideIsAsk(quantities[i], buy));
 
         while (steps < maxSteps)
         {
@@ -108,7 +110,7 @@ public final class IndexWalk
                 for (int i = 0; i < n; i++)
                 {
                     long v = chunk * Math.abs(quantities[i]) * step;
-                    long m = MatchingEngine.tradeCost(depths[i].prices()[level[i]], v, sideIsAsk(quantities[i], buy)); // SM-554
+                    long m = rounding[i].cost(depths[i].prices()[level[i]], v);
                     vol[i] += v;
                     money[i] += m;
                     left[i] -= v;
@@ -128,6 +130,8 @@ public final class IndexWalk
             long stepGross = 0;
             double stepPrice = 0;
             boolean enough = true;
+            MatchingEngine.Rounding[] tried = new MatchingEngine.Rounding[n];
+            for (int i = 0; i < n; i++) tried[i] = rounding[i].copy();
             for (int i = 0; i < n && enough; i++)
             {
                 long need = Math.abs(quantities[i]) * step;
@@ -135,7 +139,7 @@ public final class IndexWalk
                 {
                     if (lv[i] >= depths[i].volumes().length) { limiting = i; enough = false; break; }
                     long take = Math.min(need, lf[i]);
-                    stepMoney[i] += MatchingEngine.tradeCost(depths[i].prices()[lv[i]], take, sideIsAsk(quantities[i], buy)); // SM-554
+                    stepMoney[i] += tried[i].cost(depths[i].prices()[lv[i]], take);
                     lf[i] -= take;
                     need -= take;
                     if (lf[i] == 0)
@@ -159,6 +163,7 @@ public final class IndexWalk
             }
             gross += stepGross;
             level = lv;
+            rounding = tried;
             left = lf;
             steps++;
             endPrice = stepIndexPrice;

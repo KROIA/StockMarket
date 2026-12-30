@@ -55,8 +55,20 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
         addTest("apply_all_message_names_the_save_button", this::test_saveWord);
     }
 
+    /** Waits for a condition that is checked on the client thread (so it must not call {@link Gui} itself). */
     private static boolean wait(BooleanSupplier onClient) {
-        return Gui.waitUntil(() -> Gui.onClient(onClient::getAsBoolean), OPEN_TICKS);
+        return Gui.waitUntil(onClient, OPEN_TICKS);
+    }
+
+    /**
+     * Whether the settings list shows the row: the search removes hidden elements from their parents, which for a
+     * row inside a hidden section is the section itself, not the row. Client thread only.
+     */
+    private static boolean shown(ModSettingsScreen screen, String key) {
+        GuiElement element = screen.getRow(key);
+        while (element != null && element != screen.getSettingsList())
+            element = element.getParent();
+        return element != null;
     }
 
     private static boolean isSingleplayer() {
@@ -81,8 +93,8 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
 
     /** Presses the question's action ("Save", "Delete"), option ("Discard") or cancel button with the mouse. */
     private static boolean answer(java.util.function.Function<QuestionScreen, GuiElement> button) {
-        if (!wait(() -> ClientCompat.screen() instanceof QuestionScreen)) return false;
-        Gui.waitTicks(2);
+        if (!wait(() -> ClientCompat.screen() instanceof QuestionScreen q && button.apply(q).getWidth() > 0))
+            return false;
         QuestionScreen question = (QuestionScreen) Gui.screen();
         GuiElement element = Gui.onClient(() -> button.apply(question));
         Gui.click(Gui.find(n -> n.handle() == element, "question button"));
@@ -124,10 +136,10 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             ModSettingsScreen screen = openSettings();
             setPort(screen, String.valueOf(changed));
             Gui.onClient(() -> screen.getSettings().setSearch("debug logging"));
-            if (!wait(() -> screen.getRow(PORT).getParent() == null))
+            if (!wait(() -> !shown(screen, PORT)))
                 return fail("a row that does not match the search is still shown");
             TestResult r = assertTrue("the matching row is shown", Gui.onClient(() ->
-                    screen.getRow("Utilities.LOGGING_ENABLE_DEBUG").getParent() != null));
+                    shown(screen, "Utilities.LOGGING_ENABLE_DEBUG")));
             if (!r.passed()) return r;
             r = assertTrue("the hidden row's edit still counts", Gui.onClient(screen::isDirty));
             if (!r.passed()) return r;
@@ -153,7 +165,13 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             ModSettingsScreen screen = openSettings();
             setPort(screen, String.valueOf(changed));
             Gui.close();
-            if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question on close");
+            if (!wait(() -> ClientCompat.screen() instanceof QuestionScreen)) return fail("no unsaved question on close");
+            Gui.close(); // Escape on the question: stay, nothing saved or discarded
+            if (!wait(() -> ClientCompat.screen() == screen)) return fail("Escape did not return to the settings");
+            r = assertTrue("Escape keeps the edit", Gui.onClient(screen::isDirty));
+            if (!r.passed()) return r;
+            Gui.close();
+            if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question the second time");
             if (!wait(() -> ClientCompat.screen() == null)) return fail("Discard did not close the screen");
             return assertEquals("Discard saves nothing", before, serverPort());
         } finally {
@@ -164,9 +182,8 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
     private static PluginManagementScreen openPlugins() {
         Gui.onClient(() -> ClientCompat.setScreen(new PluginManagementScreen(null)));
         PluginManagementScreen screen = Gui.waitForScreen(PluginManagementScreen.class, OPEN_TICKS);
-        Gui.onClient(screen::refreshPluginList);
-        wait(() -> !screen.entries().isEmpty());
-        return screen;
+        wait(() -> !screen.entries().isEmpty()); // the screen requests the list itself; a second request would
+        return screen;                          // rebuild the forms again under the test's feet
     }
 
     private static NewsPluginGuiElement newsForm(PluginManagementScreen screen) {

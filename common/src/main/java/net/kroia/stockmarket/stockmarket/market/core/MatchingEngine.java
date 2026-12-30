@@ -71,7 +71,7 @@ public class MatchingEngine
      * @return consumed volume and dollar amount received from selling into buy-side
      */
     public static DepthConsumeResult consumeBuySideDepthAtPrice(
-            ServerMarket market, long price, long maxVolume)
+            ServerMarket market, long price, long maxVolume, Rounding rounding)
     {
         final Orderbook orderbook = market.getOrderbook();
         final ItemID itemID = market.getItemID();
@@ -89,7 +89,7 @@ public class MatchingEngine
             long filled = orderbook.fillVirtual(price, -toFill);
             // filled is negative (consumed from buy-side); take absolute value
             long absFilled = Math.abs(filled);
-            long cost = tradeCost(price, absFilled, false);
+            long cost = rounding.cost(price, absFilled);
             totalConsumed += absFilled;
             totalDollars  += cost;
             remaining     -= absFilled;
@@ -134,7 +134,7 @@ public class MatchingEngine
 
                 if (fillPotential <= 0) continue;
 
-                long cost = restingFillCost(buyOrder, fillPotential);
+                long cost = rounding.cost(buyOrder, fillPotential);
                 // Update counterparty order: receives items (+fillPotential), pays money (-cost)
                 buyOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::deposit, fillPotential);
@@ -152,7 +152,7 @@ public class MatchingEngine
             else
             {
                 // Bot order — no bank operations and no player flow
-                long cost = restingFillCost(buyOrder, fillPotential);
+                long cost = rounding.cost(buyOrder, fillPotential);
                 buyOrder.edit(fillPotential, -cost);
                 if (buyOrder.isInvestmentOrder()) market.reportInvestmentFill(buyOrder, fillPotential, -cost);
 
@@ -185,7 +185,7 @@ public class MatchingEngine
      * Handles counterparty bank operations for real orders.
      *
      * <p><b>Counterparty bookkeeping.</b> Mirror image of
-     * {@link #consumeBuySideDepthAtPrice(ServerMarket, long, long)}: every resting
+     * {@link #consumeBuySideDepthAtPrice}: every resting
      * <i>player</i> sell order touched here is flow-credited on {@code market} with
      * {@code fillPotential}, which is <b>negative</b> on this side (the resting seller
      * <b>gave</b> items away), so it registers as supply. Fully filled orders fire
@@ -201,7 +201,7 @@ public class MatchingEngine
      * @return consumed volume and dollar amount spent buying from sell-side
      */
     public static DepthConsumeResult consumeSellSideDepthAtPrice(
-            ServerMarket market, long price, long maxVolume, long availableFunds)
+            ServerMarket market, long price, long maxVolume, long availableFunds, Rounding rounding)
     {
         final Orderbook orderbook = market.getOrderbook();
         final ItemID itemID = market.getItemID();
@@ -218,7 +218,7 @@ public class MatchingEngine
             if (price <= 0 || availableFunds >= Long.MAX_VALUE / SF)
                 maxByFunds = remaining;
             else
-                maxByFunds = affordableVolume(availableFunds, price);
+                maxByFunds = rounding.affordable(availableFunds, price);
 
             long toFill = Math.min(remaining, Math.min(Math.abs(virtualVol), maxByFunds));
             if (toFill > 0)
@@ -227,7 +227,7 @@ public class MatchingEngine
                 long filled = orderbook.fillVirtual(price, toFill);
                 // filled is positive (bought from sell-side)
                 long absFilled = Math.abs(filled);
-                long cost = tradeCost(price, absFilled, true);
+                long cost = rounding.cost(price, absFilled);
                 totalConsumed  += absFilled;
                 totalDollars   += cost;
                 remaining      -= absFilled;
@@ -273,14 +273,15 @@ public class MatchingEngine
                 }
 
                 // Cap fill to what the buyer can still afford
-                if (availableFunds < tradeCost(price, -fillPotential, true))
+                if (availableFunds < rounding.copy().cost(sellOrder, -fillPotential))
                 {
-                    fillPotential = -affordableVolume(availableFunds, price);
+                    fillPotential = -Math.min(-fillPotential, sellOrder.isPlayerOrder() || sellOrder.isInvestmentOrder()
+                            ? affordableVolume(availableFunds, price) : rounding.affordable(availableFunds, price));
                 }
 
                 if (fillPotential >= 0) continue;
 
-                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
+                long cost = -rounding.cost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::withdrawLockedPrefered, -fillPotential);
                 settle(other.moneyBank::deposit, -cost);
@@ -301,12 +302,13 @@ public class MatchingEngine
             else
             {
                 // Bot order — no bank operations and no player flow
-                if (availableFunds < tradeCost(price, -fillPotential, true))
-                    fillPotential = -affordableVolume(availableFunds, price);
+                if (availableFunds < rounding.copy().cost(sellOrder, -fillPotential))
+                    fillPotential = -Math.min(-fillPotential, sellOrder.isPlayerOrder() || sellOrder.isInvestmentOrder()
+                            ? affordableVolume(availableFunds, price) : rounding.affordable(availableFunds, price));
 
                 if (fillPotential >= 0) continue;
 
-                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
+                long cost = -rounding.cost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 if (sellOrder.isInvestmentOrder()) market.reportInvestmentFill(sellOrder, fillPotential, -cost);
 
@@ -446,6 +448,7 @@ public class MatchingEngine
 
         // Main loop. Per-tick work guard only: empty levels are skipped in one step, so each
         // iteration consumes depth; an unfinished order keeps walking from there next tick.
+        Rounding sellMoney = new Rounding(false), buyMoney = new Rounding(true); // SM-554: once per tick and leg
         int timeout = 10000;
         while (timeout-- > 0)
         {
@@ -463,7 +466,7 @@ public class MatchingEngine
             // left to do. (haveToSell is capped at haveLockedVolume below, so without this
             // stop the loop would idle until the timeout instead of over-selling.)
             if (haveLockedVolume <= 0
-                    && (wantSamplePrice <= 0 || affordableVolume(transactionMoneyBalance, wantSamplePrice) <= 0))
+                    && (wantSamplePrice <= 0 || buyMoney.affordable(transactionMoneyBalance, wantSamplePrice) <= 0))
                 break;
 
             // 3. Read depth at current prices. #94: the virtual window follows the walk like in
@@ -496,7 +499,7 @@ public class MatchingEngine
             }
 
             // 4. Sell have-items if needed to fund want-item purchase
-            long canAffordWant = (wantSamplePrice > 0) ? affordableVolume(transactionMoneyBalance, wantSamplePrice) : 0;
+            long canAffordWant = (wantSamplePrice > 0) ? buyMoney.affordable(transactionMoneyBalance, wantSamplePrice) : 0;
 
             if (canAffordWant < wantVolume && canAffordWant < wantTargetVolume)
             {
@@ -531,7 +534,7 @@ public class MatchingEngine
                     }
 
                     DepthConsumeResult consumed = consumeBuySideDepthAtPrice(
-                            haveMarket, haveSamplePrice, haveToSell);
+                            haveMarket, haveSamplePrice, haveToSell, sellMoney);
                     withdrawSoldHaveItems(haveItemBank, consumed.volumeConsumed());
 
                     haveLockedVolume -= consumed.volumeConsumed();
@@ -561,14 +564,14 @@ public class MatchingEngine
             long wantToBuy = Math.min(wantVolume, wantTargetVolume);
             if (wantSamplePrice > 0)
             {
-                long canBuy = affordableVolume(transactionMoneyBalance, wantSamplePrice);
+                long canBuy = buyMoney.affordable(transactionMoneyBalance, wantSamplePrice);
                 wantToBuy = Math.min(wantToBuy, canBuy);
             }
 
             if (wantToBuy > 0)
             {
                 DepthConsumeResult consumed = consumeSellSideDepthAtPrice(
-                        wantMarket, wantSamplePrice, wantToBuy, transactionMoneyBalance);
+                        wantMarket, wantSamplePrice, wantToBuy, transactionMoneyBalance, buyMoney);
 
                 transactionMoneyBalance -= consumed.dollarAmount();
                 wantTargetVolume -= consumed.volumeConsumed();
@@ -622,7 +625,7 @@ public class MatchingEngine
                     && tradeCost(sellPrice, haveLockedVolume, false) > 0)
             {
                 DepthConsumeResult consumed = consumeBuySideDepthAtPrice(
-                        haveMarket, sellPrice, haveLockedVolume);
+                        haveMarket, sellPrice, haveLockedVolume, sellMoney);
                 withdrawSoldHaveItems(haveItemBank, consumed.volumeConsumed());
 
                 haveLockedVolume -= consumed.volumeConsumed();
@@ -656,7 +659,7 @@ public class MatchingEngine
         long remainingSell = Math.abs(order.getSellOrder().getRemainingVolume());
         // SM-554: a money rest that can't buy one raw unit ends the order too and is paid out
         boolean sellExhausted = remainingSell <= 0
-                && (wantSamplePrice <= 0 || affordableVolume(transactionMoneyBalance, wantSamplePrice) <= 0);
+                && (wantSamplePrice <= 0 || buyMoney.affordable(transactionMoneyBalance, wantSamplePrice) <= 0);
         if (wantTargetVolume <= 0 || order.isFilled() || sellExhausted)
             return InterMarketExecutor.ExecutionResult.FILLED;
         else if (madeProgress)
@@ -755,6 +758,7 @@ public class MatchingEngine
     private long walkNext;
     /** Set by the drains: the walk consumed every level up to and including its stop price. */
     private boolean walkReachedStop = false;
+    private Rounding walkRounding; // SM-554: money rounding of the running walk
     /**
      * Set by {@link #processBuy}/{@link #processSell}: the order still has volume and the walk
      * consumed everything (virtual and real) up to and including its limit price. Only then may
@@ -1065,7 +1069,7 @@ public class MatchingEngine
                     buyOrdersToRemove.add(buyOrder);
                 }
 
-                long cost = restingFillCost(buyOrder, fillPotential);
+                long cost = walkRounding.cost(buyOrder, fillPotential);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(buyOrder, fillPotential);
@@ -1087,7 +1091,7 @@ public class MatchingEngine
             else
             {
                 // Bot / virtual limit order — no counterparty account needed
-                long cost = restingFillCost(buyOrder, fillPotential);
+                long cost = walkRounding.cost(buyOrder, fillPotential);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 if (buyOrder.isInvestmentOrder()) reportInvestmentFill(buyOrder, fillPotential, -cost);
@@ -1227,9 +1231,11 @@ public class MatchingEngine
                 }
 
                 // Cap fill to what the buyer can still afford
-                if (availableFunds < tradeCost(sellOrder.getStartPrice(), -fillPotential, true))
+                if (availableFunds < walkRounding.copy().cost(sellOrder, -fillPotential))
                 {
-                    fillPotential = -affordableVolume(availableFunds, sellOrder.getStartPrice());
+                    fillPotential = -Math.min(-fillPotential, sellOrder.isPlayerOrder() || sellOrder.isInvestmentOrder()
+                            ? affordableVolume(availableFunds, sellOrder.getStartPrice())
+                            : walkRounding.affordable(availableFunds, sellOrder.getStartPrice()));
                 }
 
                 if (fillPotential >= 0)
@@ -1240,7 +1246,7 @@ public class MatchingEngine
                     break;
                 }
 
-                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
+                long cost = -walkRounding.cost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(sellOrder, fillPotential);
@@ -1263,12 +1269,14 @@ public class MatchingEngine
             else
             {
                 // Bot / virtual limit order — no counterparty account needed
-                if (availableFunds < tradeCost(sellOrder.getStartPrice(), -fillPotential, true))
-                    fillPotential = -affordableVolume(availableFunds, sellOrder.getStartPrice());
+                if (availableFunds < walkRounding.copy().cost(sellOrder, -fillPotential))
+                    fillPotential = -Math.min(-fillPotential, sellOrder.isPlayerOrder() || sellOrder.isInvestmentOrder()
+                            ? affordableVolume(availableFunds, sellOrder.getStartPrice())
+                            : walkRounding.affordable(availableFunds, sellOrder.getStartPrice()));
 
                 if (fillPotential >= 0) { buyEarlyReturn = true; break; }   // buyer is broke
 
-                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
+                long cost = -walkRounding.cost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 if (sellOrder.isInvestmentOrder()) reportInvestmentFill(sellOrder, fillPotential, -cost);
@@ -1333,6 +1341,7 @@ public class MatchingEngine
     {
         walkNext = currentMarketPrice;
         walkReachedStop = false;
+        walkRounding = new Rounding(up);
     }
 
     /**
@@ -1366,7 +1375,7 @@ public class MatchingEngine
             if (virtualVol > 0)
             {
                 long filled = orderbook.fillVirtual(next, orderVolume);
-                long virtualCost = -tradeCost(next, -filled, false); // negative like filled
+                long virtualCost = -walkRounding.cost(next, -filled); // negative like filled
                 itemDelta  += filled;
                 moneyDelta -= virtualCost;
                 orderVolume -= filled;
@@ -1429,7 +1438,7 @@ public class MatchingEngine
                 if (next <= 0 || availableFunds >= Long.MAX_VALUE / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR) {
                     maxByFunds = orderVolume;
                 } else {
-                    maxByFunds = affordableVolume(availableFunds, next);
+                    maxByFunds = walkRounding.affordable(availableFunds, next);
                 }
                 long wantToFill = Math.min(orderVolume, maxByFunds);
 
@@ -1437,7 +1446,7 @@ public class MatchingEngine
                     break;   // buyer is broke
 
                 long filled = orderbook.fillVirtual(next, wantToFill);
-                long cost = tradeCost(next, filled, true);
+                long cost = walkRounding.cost(next, filled);
                 itemDelta      += filled;
                 moneyDelta     -= cost;
                 availableFunds -= cost;
@@ -1669,10 +1678,10 @@ public class MatchingEngine
     }
 
     /**
-     * BUG-SM-6 (SM-554): the money of one fill against virtual volume or a resting bot order, rounded
-     * against the INCOMING order: up when it buys, down when it sells. Fills against resting player
-     * and investment orders use {@link #restingFillCost}. So an incoming order never gains from being
-     * split, except at most one raw unit per resting player order it hits, paid by that order.
+     * BUG-SM-6 (SM-554): money of a volume at one price, rounded against the INCOMING order: up when
+     * it buys, down when it sells. Walks round once over all their fills, see {@link Rounding}. So an
+     * incoming order never gains from being split, except at most one raw unit per resting player
+     * order it hits, paid by that order.
      *
      * @param price        raw price, not negative
      * @param volume       raw volume of the fill, not negative
@@ -1695,7 +1704,8 @@ public class MatchingEngine
      * sell: rounded down), so however the order is cut, a resting buy pays in total its open value
      * rounded up and a resting sell gets it rounded down. A resting player buy whose lock is short
      * (rounding while it was incoming, old save) pays no more than the lock, but at least the fill's
-     * value rounded down. A resting bot order is not tracked: the incoming order bears the rounding.
+     * value rounded down. A resting bot order is not tracked: the incoming order bears the rounding
+     * (walks book it on their {@link Rounding}).
      *
      * @param resting the resting order, before this fill is booked on it
      * @param fill    raw volume of the fill, not negative, at most the open volume
@@ -1719,6 +1729,55 @@ public class MatchingEngine
         if (!restingSells && resting.isPlayerOrder())
             cost = Math.max(floor, Math.min(cost, resting.getOpenMoneyReservation()));
         return cost;
+    }
+
+    /**
+     * SM-554: rounds the money of one incoming order's walk once, not per price level: the order pays
+     * the exact sum of its fills against virtual volume and bot orders rounded up (buy) or gets it
+     * rounded down (sell). Per level, thin depth would cost up to one raw unit on every level.
+     * Fills against resting player and investment orders are rounded by {@link #restingFillCost}.
+     * One instance per walk and side.
+     */
+    public static final class Rounding
+    {
+        private final boolean buys;
+        private long fraction; // 1/SF units: paid ahead (buy) or not yet paid out (sell), below SF
+
+        public Rounding(boolean incomingBuys) { buys = incomingBuys; }
+
+        /** @return a copy, to try fills without booking them */
+        public Rounding copy()
+        {
+            Rounding r = new Rounding(buys);
+            r.fraction = fraction;
+            return r;
+        }
+
+        /** Books one fill and returns its money. */
+        public long cost(long price, long volume)
+        {
+            long SF = BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
+            long whole = tradeCost(price, volume, false);
+            long rest = (price % SF) * (volume % SF) % SF;
+            boolean carry = buys ? rest > fraction : fraction + rest >= SF;
+            fraction = buys ? (carry ? SF : 0) + fraction - rest : (fraction + rest) % SF;
+            return carry && whole < Long.MAX_VALUE ? whole + 1 : whole;
+        }
+
+        /** Books a fill against a resting order (before it is edited) and returns its money. */
+        public long cost(Order resting, long volume)
+        {
+            return resting.isPlayerOrder() || resting.isInvestmentOrder()
+                    ? restingFillCost(resting, volume) : cost(resting.getStartPrice(), volume);
+        }
+
+        /** @return the largest volume a buy can take at {@code price} with {@code funds} */
+        public long affordable(long funds, long price)
+        {
+            long SF = BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
+            return price > 0 && funds < Long.MAX_VALUE / SF - 1
+                    ? (funds * SF + fraction) / price : affordableVolume(funds, price);
+        }
     }
 
     /**

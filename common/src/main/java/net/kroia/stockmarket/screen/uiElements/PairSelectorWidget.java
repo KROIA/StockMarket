@@ -705,7 +705,9 @@ public class PairSelectorWidget extends StockMarketGuiElement {
                 dropdownList.addChild(btn);
             }
         }
-        dropdownEmptyLabel.setEnabled(dropdownList.getChilds().isEmpty());
+        boolean empty = dropdownList.getChilds().isEmpty();
+        dropdownEmptyLabel.setEnabled(empty);
+        dropdownList.setEnabled(!empty); // SM-551: the line stands in the list's place, not on top of it
     }
 
     /**

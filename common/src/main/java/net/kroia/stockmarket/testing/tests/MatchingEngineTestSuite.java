@@ -16,6 +16,7 @@ import net.kroia.stockmarket.pluginsystem.plugins.DefaultOrderbookVolumeDistribu
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.DepthMemory;
 import net.kroia.stockmarket.stockmarket.market.core.IInvestmentFillListener;
+import net.kroia.stockmarket.stockmarket.market.core.DepthSimulation;
 import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
 import net.kroia.stockmarket.stockmarket.market.core.VirtualOrderbook;
 import net.kroia.stockmarket.stockmarket.market.core.order.InterMarketOrder;
@@ -152,6 +153,7 @@ public class MatchingEngineTestSuite extends TestSuite {
         addTest("split_waitingBuys_neverGain", this::test_split_waitingBuys); // SM-554
         addTest("split_limitBuyFilledBelowLimit_freesRestOfLock", this::test_split_buyBelowLimit); // SM-554
         addTest("split_partlyFilledBuyCancelled_releasesExactlyRest", this::test_split_buyCancelled); // SM-554
+        addTest("rounding_thinLevels_onceForTheWholeOrder", this::test_rounding_thinLevels); // SM-554
 
         // SM-432: investment orders (settle outside the bank, no player flow, fills reported to a listener)
         addTest("investment_virtualDepth_noBankNoFlow_reported", this::test_investment_virtualDepth);
@@ -1734,7 +1736,7 @@ public class MatchingEngineTestSuite extends TestSuite {
 
             // The orphan has no item bank for this market, so the consumer cannot resolve
             // its counterparty banks and drops the order unfilled.
-            MatchingEngine.consumeBuySideDepthAtPrice(market, price, volume);
+            MatchingEngine.consumeBuySideDepthAtPrice(market, price, volume, new MatchingEngine.Rounding(false));
 
             if (resting.getFilledVolume() != 0)
                 return fail("Expected the dropped order to stay unfilled, got filledVolume="
@@ -2052,6 +2054,26 @@ public class MatchingEngineTestSuite extends TestSuite {
         if (money.getLockedBalance() != 0 || money.getBalance() != free - 55)
             return fail("free=" + money.getBalance() + " locked=" + money.getLockedBalance());
         return pass("cancel releases exactly the rest of the lock");
+    }
+
+    /** SM-554: ten levels of 0.09 at 0.82..0.91 are worth 77.85 raw: rounded once, not on every level. */
+    private TestResult test_rounding_thinLevels() {
+        for (boolean buys : new boolean[]{true, false}) {
+            resetRich(buys ? 81 : 92);
+            for (long p = 82; p <= 91; p++)
+                serverMarket.putOrder(new Order(serverMarket.getItemID(), Order.Type.LIMIT, buys ? -9 : 9, p, 0));
+            serverMarket.update();
+            long expected = buys ? 78 : 77;
+            if (buys && DepthSimulation.simulateBuy(sm().getOrderbook(), 1000, 81).dollarAmount() != expected
+                    || !buys && DepthSimulation.simulateSell(sm().getOrderbook(), 90, 92).dollarAmount() != expected)
+                return fail("simulation differs, buys=" + buys);
+            long money = balance(bankAccount2, moneyID);
+            place(playerOrder(Order.Type.MARKET, buys ? 90 : -90, 100, bankAccountNr2));
+            long moved = Math.abs(balance(bankAccount2, moneyID) - money);
+            if (moved != expected)
+                return fail((buys ? "paid " : "got ") + moved + " expected " + expected);
+        }
+        return pass("thin levels are rounded once per order");
     }
 
     // ── SM-432: investment orders ─────────────────────────────────────────────
