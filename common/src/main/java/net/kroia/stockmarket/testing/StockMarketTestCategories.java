@@ -201,6 +201,10 @@ public class StockMarketTestCategories {
     public static final TestCategory SERVER_MARKET = new TestCategory(
             "stockmarket", "sm_server_market", "ServerMarket tests", MASTER_ONLY, true);
 
+    /** BS-378 / SM-541: unreadable save files are kept, preset category names. */
+    public static final TestCategory SAVE_SAFETY = new TestCategory(
+            "stockmarket", "sm_save_safety", "Save safety: unreadable save files are never overwritten; preset category names", MASTER_ONLY, true);
+
     public static final TestCategory PLUGIN_TEST = new TestCategory(
             "stockmarket", "sm_plugin", "Plugin system tests", MASTER_ONLY, true);
 

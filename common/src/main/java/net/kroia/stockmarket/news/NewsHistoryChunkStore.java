@@ -139,6 +139,13 @@ public final class NewsHistoryChunkStore {
                 }
             };
 
+    /** BS-378: a chunk could not be read: no chunk file is written or deleted, or a later append overwrites one. */
+    private boolean damaged;
+
+    boolean isDamaged() {
+        return damaged;
+    }
+
     /** Running total of records across every chunk (kept in sync with {@link #metadata}). */
     private int totalRecords = 0;
 
@@ -186,6 +193,7 @@ public final class NewsHistoryChunkStore {
      */
     public void loadFromDirectory(@Nullable Path oldSingleFile) {
         resetInMemory();
+        damaged = false;
         Path dir = directory;
         if (dir == null) return;
 
@@ -359,7 +367,10 @@ public final class NewsHistoryChunkStore {
                         "[NewsHistoryChunkStore] Sidecar missing/corrupt for chunk '{}' — rebuilding from chunk data",
                         file.getFileName());
                 List<NewsRecord> chunkData = readChunkFile(file);
-                if (chunkData == null) continue;
+                if (chunkData == null) {
+                    damaged = true;
+                    continue;
+                }
                 Path sidecarFile = dir.resolve(formatIndex(idx) + SIDECAR_SUFFIX);
                 writeSidecarFile(sidecarFile, chunkData);
                 ChunkMeta meta = summarize(chunkData);
@@ -388,6 +399,7 @@ public final class NewsHistoryChunkStore {
             StockMarketMod.LOGGER.error(
                     "[NewsHistoryChunkStore] Newest chunk '{}' unreadable — dropping its metadata and continuing with older chunks",
                     chunkFile.getFileName());
+            damaged = true;
             ChunkMeta stale = metadata.remove(newestIdx);
             if (stale != null) totalRecords -= stale.recordCount;
         }
@@ -453,7 +465,7 @@ public final class NewsHistoryChunkStore {
     /** Persists the newest chunk's data file and sidecar. */
     private void persistNewestChunk(int newestIdx) {
         Path dir = directory;
-        if (dir == null) return;
+        if (dir == null || damaged) return;
         Path chunkFile = dir.resolve(formatIndex(newestIdx) + CHUNK_SUFFIX);
         Path sidecarFile = dir.resolve(formatIndex(newestIdx) + SIDECAR_SUFFIX);
         writeChunkFile(chunkFile, newestChunk);
@@ -495,7 +507,7 @@ public final class NewsHistoryChunkStore {
     /** Deletes both the {@code NNN.nbt} and {@code NNN.hashes.nbt} files, best-effort. */
     private void deleteChunkFiles(int idx) {
         Path dir = directory;
-        if (dir == null) return;
+        if (dir == null || damaged) return;
         Path chunkFile = dir.resolve(formatIndex(idx) + CHUNK_SUFFIX);
         Path sidecarFile = dir.resolve(formatIndex(idx) + SIDECAR_SUFFIX);
         try {

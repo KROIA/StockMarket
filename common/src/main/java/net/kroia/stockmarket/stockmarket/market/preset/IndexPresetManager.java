@@ -94,12 +94,23 @@ public final class IndexPresetManager {
         try {
             Files.createDirectories(dir(presetDir));
             Path file = dir(presetDir).resolve(fileName(preset.name));
+            if (Files.exists(file) && !isReadable(file)) return false; // BS-378: never overwrite an unreadable file
             List<String> kept = requiredModsOf(file);
             if (!kept.isEmpty() && ModPresence.allLoaded(kept)) preset.requiredMods = kept;
             Files.writeString(file, GSON.toJson(preset));
             return true;
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to save index preset {}", preset.name, e);
+            return false;
+        }
+    }
+
+    private static boolean isReadable(Path file) {
+        try {
+            return GSON.fromJson(Files.readString(file), IndexPreset.class) != null;
+        } catch (IOException | RuntimeException e) {
+            StockMarketMod.LOGGER.error("Index preset file {} could not be read and is not overwritten; fix or restore it",
+                    file.toAbsolutePath(), e);
             return false;
         }
     }

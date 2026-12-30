@@ -126,7 +126,8 @@ public final class VillagerTradeRewriter {
             return EventResult.pass();
         }
         StockMarketModBackend.ServerInstances backend = BACKEND;
-        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null) {
+        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null
+                || backend.VILLAGER_TRADE_MANAGER.isLoadFailed()) { // BS-378: the originals could not be kept
             return EventResult.pass();
         }
         if (villager.getTradingPlayer() != null) {
@@ -653,7 +654,8 @@ public final class VillagerTradeRewriter {
     public static void capDiscounts(AbstractVillager villager) {
         StockMarketModBackend.ServerInstances backend = BACKEND;
         MinecraftServer server = UtilitiesPlatform.getServer();
-        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null || server == null) {
+        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null || server == null
+                || backend.VILLAGER_TRADE_MANAGER.isLoadFailed()) {
             return;
         }
         VillagerTradeData.VillagerEntry entry =

@@ -168,6 +168,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new OrderRecordManagerTestSuite());
         TestRegistry.register(new ServerMarketTestSuite());
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.WrongItemMarketTestSuite()); // SM-256
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.SaveSafetyTestSuite()); // BS-378, SM-541
         TestRegistry.register(new PluginTestSuite());
         TestRegistry.register(new InterMarketExecutorTestSuite());
         TestRegistry.register(new MarketMergeConsolidationTestSuite());

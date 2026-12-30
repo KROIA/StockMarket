@@ -22,6 +22,8 @@ import net.kroia.stockmarket.news.ValidationReport;
 import net.kroia.stockmarket.villagertrading.VillagerTradeManager;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -29,7 +31,11 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -99,6 +105,50 @@ public class DataManager extends DataPersistence {
      */
     private final NewsWorldRegistry newsWorldRegistry = new NewsWorldRegistry();
     private final AtomicBoolean candleDataSQL_saveLock = new AtomicBoolean(false);
+
+    /** BS-378: saved parts that could not be read. They are not saved, so the files stay as they are. */
+    private final Set<String> blocked = new LinkedHashSet<>();
+    private static final String INVESTMENTS_PART = "Investments";
+    private static final String NEWS_REGISTRY_PART = NEWS_FOLDER + "/" + NEWS_REGISTRY_FILE;
+
+    private void block(String part, String why)
+    {
+        blocked.add(part);
+        error("Could not read " + part + " (" + why + "). Saving it is switched off for this session, the files stay "
+                + "as they are. Restore a backup or fix the file, then restart the server. Folder: "
+                + getAbsoluteSavePath().toAbsolutePath().normalize());
+    }
+
+    /** @return true if this saved part ("MarketManager", "PluginManager", "settings.json", ...) is not saved */
+    public boolean isBlocked(String part) { return blocked.contains(part); }
+
+    /** @return true while no market may be loaded or created (markets or settings unreadable) */
+    public boolean isMarketsBlocked()
+    {
+        return blocked.contains(MARKET_MANAGER_FOLDER) || blocked.contains(SETTINGS_FILE);
+    }
+
+    /** @return true while the markets or the investments are not loaded */
+    public boolean isTradingDataBlocked()
+    {
+        return isMarketsBlocked() || blocked.contains(INVESTMENTS_PART);
+    }
+
+    /** @return the chat line for admins about unreadable save files, or null if all were read */
+    public @Nullable Component loadFailureNotice()
+    {
+        List<String> parts = new ArrayList<>(blocked);
+        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.VILLAGER_TRADE_MANAGER != null
+                && BACKEND_INSTANCES.VILLAGER_TRADE_MANAGER.isLoadFailed())
+            parts.add(VillagerTradeManager.DATA_FILE);
+        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.PRESET_MANAGER != null)
+            for(String file : BACKEND_INSTANCES.PRESET_MANAGER.getUnreadableFiles())
+                parts.add("market_presets/" + file);
+        if(newsHistory.isDamaged())
+            parts.add(NEWS_FOLDER + "/" + NEWS_HISTORY_FOLDER);
+        return parts.isEmpty() ? null
+                : Component.translatable("message.stockmarket.data_load_failed", String.join(", ", parts));
+    }
 
     public DataManager() {
         super(JsonFormat.PRETTY, NbtFormat.COMPRESSED, BASE_PATH);
@@ -177,11 +227,29 @@ public class DataManager extends DataPersistence {
      */
     public boolean loadTradingData()
     {
-        boolean success = loadMarketManager();
+        // BS-378: without readable settings the currency is unknown, so the orders' locked money must not be touched
+        boolean success = !isBlocked(SETTINGS_FILE) && loadMarketManager();
         if(BACKEND_INSTANCES == null || BACKEND_INSTANCES.MARKET_MANAGER == null)
             return success;
-        if(BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
-            success &= BACKEND_INSTANCES.INVESTMENT_MANAGER.load(); // SM-433
+        if(success)
+            blocked.remove(MARKET_MANAGER_FOLDER);
+        else {
+            block(MARKET_MANAGER_FOLDER, "no market is loaded, trading and investments are off");
+            var manager = BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager();
+            if(manager != null)
+                manager.unloadMarkets(); // a partly loaded book would change money without ever being saved
+        }
+        var investments = BACKEND_INSTANCES.INVESTMENT_MANAGER;
+        if(investments != null) {
+            if(success)
+                success = investments.load(); // SM-433
+            else
+                investments.block(); // without the markets the positions would be changed
+            if(investments.isLoadBlocked())
+                block(INVESTMENTS_PART, "investments are off");
+            else
+                blocked.remove(INVESTMENTS_PART);
+        }
         // without the markets every position on an alias would be closed at its entry price: leave the merges to the next start
         if(!success)
             return false;
@@ -200,6 +268,8 @@ public class DataManager extends DataPersistence {
             error("saveMarketManager(): Backend is not set up to call this method.");
             return false;
         }
+        if(isBlocked(MARKET_MANAGER_FOLDER))
+            return true;
         Map<String, ListTag> dataListMap = new HashMap<>();
         ServerSaveableChunked marketManager = BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManagerPersistenceInterface();
         if(marketManager == null) {
@@ -236,8 +306,19 @@ public class DataManager extends DataPersistence {
             info("No saved StockMarket data yet, starting fresh.");
             return true;
         }
-        Map<String, ListTag> dataListMap = readDataCompoundListMap(absPath);
-        return marketManager.load(dataListMap);
+        return Boolean.TRUE.equals(loadListMap(marketManager, absPath));
+    }
+
+    /** @return the manager's answer, or null if a file is unreadable or the load failed with an exception */
+    private @Nullable Boolean loadListMap(ServerSaveableChunked manager, Path folder)
+    {
+        try {
+            Map<String, ListTag> dataListMap = readDataCompoundListMap(folder);
+            return dataListMap == null ? null : (Boolean) manager.load(dataListMap);
+        } catch (RuntimeException e) {
+            error("Failed to load " + folder, e);
+            return null;
+        }
     }
 
     private boolean savePluginManager()
@@ -246,6 +327,8 @@ public class DataManager extends DataPersistence {
             error("savePluginManager(): Backend is not set up to call this method.");
             return false;
         }
+        if(isBlocked(PLUGIN_MANAGER_FOLDER))
+            return true;
         Map<String, ListTag> dataListMap = new HashMap<>();
         ServerSaveableChunked pluginManager = BACKEND_INSTANCES.PLUGIN_MANAGER.getServerPluginManagerPersistenceInterface();
         if(pluginManager == null) {
@@ -265,7 +348,8 @@ public class DataManager extends DataPersistence {
         }
         return true;
     }
-    private boolean loadPluginManager()
+    /** Loads the plugins. Public for the tests. */
+    public boolean loadPluginManager()
     {
         if(BACKEND_INSTANCES == null || BACKEND_INSTANCES.PLUGIN_MANAGER == null) {
             error("loadPluginManager(): Backend is not set up to call this method.");
@@ -277,12 +361,20 @@ public class DataManager extends DataPersistence {
             return false;
         }
         Path absPath = getAbsoluteSavePath(PLUGIN_MANAGER_FOLDER);
+        // BS-378: without the markets the plugins would lose their market subscriptions
+        if(isMarketsBlocked()) {
+            block(PLUGIN_MANAGER_FOLDER, "not loaded because the markets are not");
+            return false;
+        }
         // SM-332: no save folder yet -> skip the read (it would log a false ERROR), but still call
         // load with an empty map, because that is what creates the default plugins (loadDefaults)
-        if(!folderExists(absPath))
-            return pluginManager.load(new HashMap<>());
-        Map<String, ListTag> dataListMap = readDataCompoundListMap(absPath);
-        return pluginManager.load(dataListMap);
+        Boolean loaded = folderExists(absPath) ? loadListMap(pluginManager, absPath) : (Boolean) pluginManager.load(new HashMap<>());
+        // false = single plugins were skipped, e.g. a type whose mod was removed: no reason to stop saving the others
+        if(loaded != null)
+            blocked.remove(PLUGIN_MANAGER_FOLDER);
+        else
+            block(PLUGIN_MANAGER_FOLDER, "unreadable plugin data");
+        return Boolean.TRUE.equals(loaded);
     }
 
 
@@ -301,7 +393,7 @@ public class DataManager extends DataPersistence {
     {
         setLevelSavePath(server.getWorldPath(LevelResource.ROOT));
         createSaveFolder();
-        return saveSettings();
+        return !isBlocked(SETTINGS_FILE) && saveSettings();
     }
 
     private boolean saveSettings()
@@ -311,6 +403,8 @@ public class DataManager extends DataPersistence {
             return false;
         }
 
+        if(isBlocked(SETTINGS_FILE))
+            return true;
         Path path = getAbsoluteSavePath(SETTINGS_FILE);
         if(!BACKEND_INSTANCES.SERVER_SETTINGS.saveSettings(path.toAbsolutePath().toString()))
         {
@@ -319,7 +413,8 @@ public class DataManager extends DataPersistence {
         }
         return true;
     }
-    private boolean loadSettings()
+    /** Loads settings.json. Public for the tests. */
+    public boolean loadSettings()
     {
         if(BACKEND_INSTANCES == null || BACKEND_INSTANCES.SERVER_SETTINGS == null) {
             error("loadSettings(): Backend is not set up to call this method.");
@@ -329,9 +424,10 @@ public class DataManager extends DataPersistence {
         Path path = getAbsoluteSavePath(SETTINGS_FILE);
         if(!BACKEND_INSTANCES.SERVER_SETTINGS.loadSettings(path.toAbsolutePath().toString()))
         {
-            error("loadSettings(): Failed to load settings from Json file");
+            block(SETTINGS_FILE, "default settings are used");
             return false;
         }
+        blocked.remove(SETTINGS_FILE);
         return true;
     }
 
@@ -342,8 +438,7 @@ public class DataManager extends DataPersistence {
             error("savePresets(): Backend is not set up to call this method.");
             return false;
         }
-        BACKEND_INSTANCES.PRESET_MANAGER.saveAll(getPresetPath());
-        return true;
+        return BACKEND_INSTANCES.PRESET_MANAGER.saveAll(getPresetPath());
     }
     private boolean loadPresets()
     {
@@ -386,6 +481,8 @@ public class DataManager extends DataPersistence {
         // with the current world save in case the save path shifted.
         newsHistory.setDirectory(folderPath.resolve(NEWS_HISTORY_FOLDER), null);
         boolean success = true;
+        if(isBlocked(NEWS_REGISTRY_PART))
+            return success;
         CompoundTag registryTag = new CompoundTag();
         newsWorldRegistry.save(registryTag);
         if(!saveDataCompound(folderPath.resolve(NEWS_REGISTRY_FILE), registryTag))
@@ -407,7 +504,7 @@ public class DataManager extends DataPersistence {
      * @return true (loading is failure-tolerant by design — corrupt chunks are
      *         logged and skipped, the world load continues either way)
      */
-    private boolean loadNews()
+    public boolean loadNews()
     {
         // Wire the picture store to this world's save before anything can publish
         // (T-088): publishes snapshot picture bytes into this directory.
@@ -423,6 +520,7 @@ public class DataManager extends DataPersistence {
         // history/) and per-chunk sidecar rebuild on corruption. The pre-T-110
         // history.nbt was converted by save-data step 1 (SM-325), so no legacy file here.
         newsHistory.setDirectory(newsFolder.resolve(NEWS_HISTORY_FOLDER), null);
+        newsHistory.reloadIfDamaged(); // a repaired chunk lifts the read-only state
 
         // T-112 self-heal: before the load-time GC drops "orphan" store files,
         // rebuild any hash the history references but the store no longer holds
@@ -447,7 +545,8 @@ public class DataManager extends DataPersistence {
         // GC after the load: drop every stored picture no history record references
         // anymore (records pruned/removed while the store was offline). Sidecar-based
         // union — no chunk data loaded (T-110).
-        newsPictureStore.retainOnly(referencedHashes);
+        if(!newsHistory.isDamaged()) // BS-378: the pictures of unreadable records are still needed
+            newsPictureStore.retainOnly(referencedHashes);
         return true;
     }
 
@@ -468,15 +567,21 @@ public class DataManager extends DataPersistence {
         if(!Files.exists(path))
         {
             // First run — nothing recorded yet, keep the empty registry.
+            blocked.remove(NEWS_REGISTRY_PART);
             return;
         }
         CompoundTag tag = readDataCompound(path);
-        if(tag == null)
-        {
-            error("loadNewsRegistry(): Failed to read news world registry from NBT file — continuing with an empty registry");
-            return;
+        try {
+            if(tag != null) {
+                newsWorldRegistry.load(tag);
+                blocked.remove(NEWS_REGISTRY_PART);
+                return;
+            }
+        } catch (RuntimeException e) {
+            error("loadNewsRegistry(): bad news world registry", e);
+            newsWorldRegistry.clearAll();
         }
-        newsWorldRegistry.load(tag);
+        block(NEWS_REGISTRY_PART, "the registry starts empty");
     }
 
     public CompletableFuture<Boolean> savePriceCandlesToSQL()

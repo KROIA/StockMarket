@@ -448,7 +448,8 @@ public class StockMarketModBackend implements StockMarketAPI {
             loadDataFromFiles(UtilitiesPlatform.getServer());
             if (SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager() != null)
                 SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager().disableCurrencyMarket(); // SM-508
-            resumeHistoryCleanup(); // SM-415: markets are loaded, before ITEM_IDS_REMOVED can queue a new cleanup
+            if (!SERVER_INSTANCES.DATA_MANAGER.isMarketsBlocked())
+                resumeHistoryCleanup(); // SM-415: markets are loaded, before ITEM_IDS_REMOVED can queue a new cleanup
             preRegisterPresetItemStacks();
             // T-217: the LuckPerms listener only while Integrations.SYNC_ADMIN_FLAG_WITH_PERMISSION is on (restart-required).
             if (SERVER_INSTANCES.SERVER_SETTINGS.INTEGRATIONS.SYNC_ADMIN_FLAG_WITH_PERMISSION.get())
@@ -782,6 +783,8 @@ public class StockMarketModBackend implements StockMarketAPI {
             }
             investments.setRemovedPrices(byId);
         }
+        // BS-378: with unreadable markets the history of a removed item may still belong to a market in the file
+        boolean marketsBlocked = SERVER_INSTANCES.DATA_MANAGER != null && SERVER_INSTANCES.DATA_MANAGER.isMarketsBlocked();
         try {
         for (ItemID id : removed) {
             var market = smm.getServerMarket(id);
@@ -801,7 +804,7 @@ public class StockMarketModBackend implements StockMarketAPI {
         // (console, and chat to SM admins). Queued after the order records of the cancels above.
         // SM-415: the IDs are written to the pending list first, so a stop before the commit resumes on the next start.
         MinecraftServer server = UtilitiesPlatform.getServer();
-        CompletableFuture<Void> deletes = SERVER_INSTANCES.DATABASE_MANAGER == null
+        CompletableFuture<Void> deletes = SERVER_INSTANCES.DATABASE_MANAGER == null || marketsBlocked
                 ? CompletableFuture.completedFuture(null)
                 : MarketHistoryCleanupProgress.run(SERVER_INSTANCES.DATABASE_MANAGER, removedShorts,
                         server != null ? MarketHistoryCleanupProgress.pendingFile(server) : null);

@@ -177,6 +177,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket m = markets.get(marketID);
         if (m == null)
         {
+            if (marketsBlocked()) return null;
             // the number of an item the server refused to register (BS-370)
             if (!marketID.isValid()) {
                 warn("Cannot create market for an invalid item number");
@@ -250,7 +251,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     @Override
     public @Nullable IServerMarket createMarketWithConfig(@NotNull ItemID marketID, @NotNull MarketConfig cfg)
     {
-        if (markets.containsKey(marketID)) {
+        if (markets.containsKey(marketID) || marketsBlocked()) {
             return null;
         }
         if (!marketID.isValid()) { // see createMarket(ItemID)
@@ -471,6 +472,20 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         net.minecraft.network.chat.Component notice = wrongItemNotice(playerUUID);
         if (notice != null)
             net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(playerUUID), notice);
+        // BS-378: the user list may be the unreadable part, so server operators get the line too
+        net.minecraft.network.chat.Component failed = BACKEND_INSTANCES.DATA_MANAGER == null
+                ? null : BACKEND_INSTANCES.DATA_MANAGER.loadFailureNotice();
+        if (failed != null && (isStockmarketAdmin(playerUUID) || isOperator(playerUUID)))
+            net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(playerUUID), failed);
+    }
+
+    private static boolean isOperator(UUID playerUUID)
+    {
+        var server = net.kroia.modutilities.UtilitiesPlatform.getServer();
+        var player = server == null ? null : server.getPlayerList().getPlayer(playerUUID);
+        return player != null && net.kroia.modutilities.PermissionCompat.hasPermission(player,
+                net.kroia.stockmarket.util.StockMarketPermissions.NOTIFY,
+                net.kroia.stockmarket.util.StockMarketPermissions.FALLBACK_LEVEL);
     }
 
     /**
@@ -1537,6 +1552,22 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         metaListTag.add(metaTag);
         listTags.put("meta", metaListTag);
         return success;
+    }
+
+    /** BS-378: a new market would be lost, and money locked in it would never be released. */
+    private boolean marketsBlocked()
+    {
+        if (BACKEND_INSTANCES.DATA_MANAGER == null || !BACKEND_INSTANCES.DATA_MANAGER.isMarketsBlocked())
+            return false;
+        warn("Cannot create a market: the saved markets or settings could not be read (see the log above)");
+        return true;
+    }
+
+    /** BS-378: drops the loaded markets and inter-market orders without cancelling: their locks stay in the bank. */
+    public void unloadMarkets()
+    {
+        markets.clear();
+        pendingInterMarketOrders.clear();
     }
 
     /** Test helper: the live market instances, to put back after a reload with {@link #test_setMarkets}. */

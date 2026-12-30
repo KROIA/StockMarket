@@ -309,6 +309,15 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             }
         }
 
+        // BS-378: open orders and positions that are not loaded cannot be cancelled or closed: keep both settings
+        if (BACKEND_INSTANCES.DATA_MANAGER.isTradingDataBlocked()
+                && (!ItemStack.isSameItemSameComponents(currencyBefore, settings.MARKET.CURRENCY.get())
+                || investmentBefore != Boolean.TRUE.equals(settings.INVESTMENT.ENABLED.get()))) {
+            settings.MARKET.CURRENCY.set(currencyBefore);
+            settings.INVESTMENT.ENABLED.set(investmentBefore);
+            applyError = "Currency and investments cannot be changed: saved trading data could not be read";
+        }
+
         // SM-430: the currency is restart-required, but open orders locked their money in the OLD currency's
         // bank. Cancel and refund every open player order now (old currency still cached), not after the restart.
         // The settings are already applied and sanitized here, so a rejected/invalid currency is not a change.

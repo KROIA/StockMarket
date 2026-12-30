@@ -95,6 +95,14 @@ public class VillagerTradeManager {
         this.backend = backend;
     }
 
+    /** BS-378: the saved original trades could not be read. */
+    private boolean loadFailed;
+
+    /** @return true while the trade file is unreadable: nothing is saved and no villager offer may be changed */
+    public boolean isLoadFailed() {
+        return loadFailed;
+    }
+
     /**
      * Returns the current price table for the rewriter.
      *
@@ -267,8 +275,21 @@ public class VillagerTradeManager {
     public void load(MinecraftServer server) {
         Path file = dataFile(server);
         StockMarketMod.LOGGER.info("Villager trade data file: {}", file.toAbsolutePath().normalize());
-        CompoundTag tag = Files.exists(file) ? persistence.readDataCompound(file) : null;
-        savedData = tag != null ? VillagerTradeData.load(tag, server.registryAccess()) : new VillagerTradeData();
+        loadFailed = false;
+        savedData = null;
+        if (Files.exists(file)) {
+            try {
+                CompoundTag tag = persistence.readDataCompound(file);
+                if (tag != null) savedData = VillagerTradeData.load(tag, server.registryAccess());
+            } catch (RuntimeException e) {
+                StockMarketMod.LOGGER.error("Bad villager trade data", e);
+            }
+            loadFailed = savedData == null;
+            if (loadFailed)
+                StockMarketMod.LOGGER.error("Could not read {}. It is not saved and villager trades are not changed in this "
+                        + "session. Restore a backup or fix the file, then restart the server.", file.toAbsolutePath().normalize());
+        }
+        if (savedData == null) savedData = new VillagerTradeData();
         savedDataPruned = false;
     }
 
@@ -280,7 +301,7 @@ public class VillagerTradeManager {
      */
     public void save(MinecraftServer server) {
         VillagerTradeData data = savedData;
-        if (data == null || !data.isDirty()) {
+        if (data == null || !data.isDirty() || loadFailed) {
             return;
         }
         if (writeAtomic(persistence, dataFile(server), data.save(new CompoundTag(), server.registryAccess()))) {

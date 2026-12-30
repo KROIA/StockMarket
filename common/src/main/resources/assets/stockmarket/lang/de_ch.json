@@ -34,6 +34,7 @@
   "message.stockmarket.command_preset_add_duplicate": "Es git scho es Preset für '%s' i de Kategori '%s'",
   "message.stockmarket.command_preset_add_category_created": "Kategori '%s' hets nöd geh und isch erstellt worde",
   "message.stockmarket.command_preset_added": "Preset '%s' zur Kategori '%s' dezuegfüegt",
+  "message.stockmarket.data_load_failed": "StockMarket konnte nicht lesen: %s. Diese Daten werden nicht gespeichert, die Dateien bleiben unverändert. Sind Märkte oder Investments genannt, sind sie abgeschaltet. Backup einspielen oder Datei reparieren, dann den Server neu starten (Details im Server-Log).",
   "message.stockmarket.command_news_not_player": "Nur en Spieler cha dä Befehl bruuche",
   "message.stockmarket.command_news_request_failed": "News-Admin-Aafrag fehlgschlage - isch de Master-Server erreichbar?",
   "message.stockmarket.command_news_request_outcome_unknown": "Kei Antwort vom Master-Server - d News-Änderig isch villicht übernoh worde. Vor emne neue Versuech prüefe.",

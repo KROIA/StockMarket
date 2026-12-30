@@ -94,6 +94,7 @@ public final class DevBootstrap {
             OrderRecordManagerTestSuite.setBackend(instances);
             ServerMarketTestSuite.setBackend(instances);
             net.kroia.stockmarket.testing.tests.WrongItemMarketTestSuite.setBackend(instances); // SM-256
+            net.kroia.stockmarket.testing.tests.SaveSafetyTestSuite.setBackend(instances); // BS-378
             PluginTestSuite.setBackend(instances);
             MarketMergeConsolidationTestSuite.setBackend(instances);
             VillagerTradeRewriteTestSuite.setBackend(instances); // T-243 market-impact test
