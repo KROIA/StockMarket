@@ -178,6 +178,11 @@ public class VillagerTradeData {
             return originals.get(index);
         }
 
+        /** SM-554: replaces the snapshot at an index whose live offer the villager regenerated (job change). */
+        public void set(int index, OriginalOffer original) {
+            originals.set(index, original);
+        }
+
         /** Appends a snapshot for a newly discovered tail offer (villager level-up). */
         public void append(OriginalOffer original) {
             originals.add(original);
@@ -235,6 +240,21 @@ public class VillagerTradeData {
             setDirty();
             return entry;
         });
+    }
+
+    /**
+     * SM-554: hands the entry over to the entity a villager was converted into (zombified or cured), which has a new
+     * UUID and keeps the offers.
+     *
+     * @param from the old entity's UUID
+     * @param to   the new entity's UUID
+     */
+    public void moveEntry(UUID from, UUID to) {
+        VillagerEntry entry = villagers.remove(from);
+        if (entry != null) {
+            villagers.put(to, entry);
+            setDirty();
+        }
     }
 
     /**

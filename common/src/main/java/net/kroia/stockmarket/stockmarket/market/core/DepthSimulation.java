@@ -130,7 +130,7 @@ public class DepthSimulation
                 if (fillPotential > -remainingSellVolume)
                     fillPotential = -remainingSellVolume;
 
-                long cost = MatchingEngine.tradeCost(buyOrder.getStartPrice(), fillPotential, false);
+                long cost = MatchingEngine.restingFillCost(buyOrder, fillPotential);
                 dollarYield += cost;
                 volumeFilled += fillPotential;
                 remainingSellVolume += fillPotential;
@@ -294,7 +294,7 @@ public class DepthSimulation
                     break;  // buyer is completely broke, stop
 
                 // negative like fillPotential
-                long cost = -MatchingEngine.tradeCost(sellOrder.getStartPrice(), -fillPotential, true);
+                long cost = -MatchingEngine.restingFillCost(sellOrder, -fillPotential);
                 // cost is negative; actual dollars spent is -cost (positive)
                 dollarsSpent += (-cost);
                 itemsReceived += (-fillPotential);  // positive items gained
@@ -436,18 +436,18 @@ public class DepthSimulation
                 long fillPotential = buyOrder.getRemainingVolume();  // positive for buy orders
 
                 // Check if filling this entire order would exceed the target
-                long fullCost = MatchingEngine.tradeCost(buyOrder.getStartPrice(), fillPotential, false);
+                long fullCost = MatchingEngine.restingFillCost(buyOrder, fillPotential);
                 long remainingDollarsNeeded = targetDollars - dollarYield;
 
                 if (fullCost > remainingDollarsNeeded)
                 {
                     // Partial fill: only sell enough to reach the target
                     long partialVolume = MatchingEngine.mulDivSaturated(remainingDollarsNeeded, BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR, buyOrder.getStartPrice()); // T-176: overflow-safe
-                    // round up like the virtual levels: the proceeds are rounded down
-                    if (MatchingEngine.tradeCost(buyOrder.getStartPrice(), partialVolume, false) < remainingDollarsNeeded)
+                    // one more unit if the rounding leaves the target short
+                    if (MatchingEngine.restingFillCost(buyOrder, partialVolume) < remainingDollarsNeeded)
                         partialVolume++;
 
-                    long partialCost = MatchingEngine.tradeCost(buyOrder.getStartPrice(), partialVolume, false);
+                    long partialCost = MatchingEngine.restingFillCost(buyOrder, partialVolume);
                     dollarYield += partialCost;
                     volumeSold += partialVolume;
                     lastFilledPrice = buyOrder.getStartPrice();

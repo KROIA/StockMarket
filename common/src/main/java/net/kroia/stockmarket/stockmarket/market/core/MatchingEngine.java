@@ -126,8 +126,7 @@ public class MatchingEngine
 
                 long reserved = buyOrder.getOpenMoneyReservation(); // before edit()
                 long funds = spendableFunds(other.moneyBank, reserved);
-                // SM-554: a resting buy pays the rounded-down cost, so test that one
-                if (tradeCost(price, fillPotential, false) > funds)
+                if (restingFillCost(buyOrder, fillPotential) > funds)
                 {
                     fillPotential = affordableVolume(funds, price);
                     toRemove.put(buyOrder, true);  // buyer is broke, cancel remainder
@@ -135,7 +134,7 @@ public class MatchingEngine
 
                 if (fillPotential <= 0) continue;
 
-                long cost = tradeCost(price, fillPotential, false);
+                long cost = restingFillCost(buyOrder, fillPotential);
                 // Update counterparty order: receives items (+fillPotential), pays money (-cost)
                 buyOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::deposit, fillPotential);
@@ -153,7 +152,7 @@ public class MatchingEngine
             else
             {
                 // Bot order — no bank operations and no player flow
-                long cost = tradeCost(price, fillPotential, false);
+                long cost = restingFillCost(buyOrder, fillPotential);
                 buyOrder.edit(fillPotential, -cost);
                 if (buyOrder.isInvestmentOrder()) market.reportInvestmentFill(buyOrder, fillPotential, -cost);
 
@@ -281,7 +280,7 @@ public class MatchingEngine
 
                 if (fillPotential >= 0) continue;
 
-                long cost = -tradeCost(price, -fillPotential, true); // negative like fillPotential
+                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::withdrawLockedPrefered, -fillPotential);
                 settle(other.moneyBank::deposit, -cost);
@@ -307,7 +306,7 @@ public class MatchingEngine
 
                 if (fillPotential >= 0) continue;
 
-                long cost = -tradeCost(price, -fillPotential, true); // negative like fillPotential
+                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 if (sellOrder.isInvestmentOrder()) market.reportInvestmentFill(sellOrder, fillPotential, -cost);
 
@@ -1059,15 +1058,14 @@ public class MatchingEngine
                 long reserved = buyOrder.getOpenMoneyReservation(); // before edit()
                 long funds = spendableFunds(other.moneyBank, reserved);
                 // SM-537: cancel only after the fill is settled, the cancel releases the rest of the lock
-                // SM-554: a resting buy pays the rounded-down cost, so test that one
-                boolean buyerShort = tradeCost(buyOrder.getStartPrice(), fillPotential, false) > funds;
+                boolean buyerShort = restingFillCost(buyOrder, fillPotential) > funds;
                 if (buyerShort)
                 {
                     fillPotential = affordableVolume(funds, buyOrder.getStartPrice()); // partial – buyer is broke
                     buyOrdersToRemove.add(buyOrder);
                 }
 
-                long cost = tradeCost(buyOrder.getStartPrice(), fillPotential, false);
+                long cost = restingFillCost(buyOrder, fillPotential);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(buyOrder, fillPotential);
@@ -1089,7 +1087,7 @@ public class MatchingEngine
             else
             {
                 // Bot / virtual limit order — no counterparty account needed
-                long cost = tradeCost(buyOrder.getStartPrice(), fillPotential, false);
+                long cost = restingFillCost(buyOrder, fillPotential);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 if (buyOrder.isInvestmentOrder()) reportInvestmentFill(buyOrder, fillPotential, -cost);
@@ -1242,7 +1240,7 @@ public class MatchingEngine
                     break;
                 }
 
-                long cost = -tradeCost(sellOrder.getStartPrice(), -fillPotential, true); // negative like fillPotential
+                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(sellOrder, fillPotential);
@@ -1270,7 +1268,7 @@ public class MatchingEngine
 
                 if (fillPotential >= 0) { buyEarlyReturn = true; break; }   // buyer is broke
 
-                long cost = -tradeCost(sellOrder.getStartPrice(), -fillPotential, true); // negative like fillPotential
+                long cost = -restingFillCost(sellOrder, -fillPotential); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 if (sellOrder.isInvestmentOrder()) reportInvestmentFill(sellOrder, fillPotential, -cost);
@@ -1671,9 +1669,10 @@ public class MatchingEngine
     }
 
     /**
-     * BUG-SM-6 (SM-554): the money of one fill, the only place a fill is rounded. Rounded against
-     * the INCOMING order: up when it buys, down when it sells. So the resting side never pays more
-     * or receives less than its price, and splitting an order gains nothing.
+     * BUG-SM-6 (SM-554): the money of one fill against virtual volume or a resting bot order, rounded
+     * against the INCOMING order: up when it buys, down when it sells. Fills against resting player
+     * and investment orders use {@link #restingFillCost}. So an incoming order never gains from being
+     * split, except at most one raw unit per resting player order it hits, paid by that order.
      *
      * @param price        raw price, not negative
      * @param volume       raw volume of the fill, not negative
@@ -1687,6 +1686,38 @@ public class MatchingEngine
         // remainder of price * volume / SF, computed without the (possibly overflowing) product
         if (incomingBuys && cost < Long.MAX_VALUE && (price % SF) * (volume % SF) % SF != 0)
             cost++;
+        return cost;
+    }
+
+    /**
+     * SM-554: the money of one fill against a resting order at its price. For player and investment
+     * orders it is the difference of what is still open before and after the fill (buy: rounded up,
+     * sell: rounded down), so however the order is cut, a resting buy pays in total its open value
+     * rounded up and a resting sell gets it rounded down. A resting player buy whose lock is short
+     * (rounding while it was incoming, old save) pays no more than the lock, but at least the fill's
+     * value rounded down. A resting bot order is not tracked: the incoming order bears the rounding.
+     *
+     * @param resting the resting order, before this fill is booked on it
+     * @param fill    raw volume of the fill, not negative, at most the open volume
+     * @return the raw money, never more than {@code tradeCost(price, fill, true)}
+     */
+    public static long restingFillCost(Order resting, long fill)
+    {
+        long price = resting.getStartPrice();
+        boolean restingSells = resting.isSellOrder();
+        if (!resting.isPlayerOrder() && !resting.isInvestmentOrder())
+            return tradeCost(price, fill, restingSells);
+
+        long SF = BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
+        // difference of the open values without computing them (they can saturate): the value of
+        // the fill, plus the carry of the two fractions
+        long filled = (price % SF) * (fill % SF) % SF;
+        long rest = (price % SF) * ((Math.abs(resting.getRemainingVolume()) - fill) % SF) % SF;
+        boolean carry = restingSells ? filled + rest >= SF : (rest == 0 ? filled > 0 : filled + rest > SF);
+        long floor = tradeCost(price, fill, false);
+        long cost = carry && floor < Long.MAX_VALUE ? floor + 1 : floor;
+        if (!restingSells && resting.isPlayerOrder())
+            cost = Math.max(floor, Math.min(cost, resting.getOpenMoneyReservation()));
         return cost;
     }
 

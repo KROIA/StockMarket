@@ -1385,15 +1385,21 @@ public class CreateOrderRequestTestSuite extends TestSuite {
                 serverMarket.update();
                 UUID player = UUID.randomUUID();
                 IServerBankAccount acc = freshAccount("TinyBuyer", 1_000, 0, player);
-                place(acc, player, Order.Type.MARKET, 0.01, 0.0);
+                TestResult refused = assertEquals("buy worth 0.0049", CreateOrderRequest.Status.ORDER_TOO_SMALL,
+                        place(acc, player, Order.Type.MARKET, 0.01, 0.0).status);
+                if (!refused.passed()) return refused;
+                refused = assertEquals("limit buy worth 0.0099", CreateOrderRequest.Status.ORDER_TOO_SMALL,
+                        place(acc, player, Order.Type.LIMIT, 0.01, 0.99).status);
+                if (!refused.passed()) return refused;
+                place(acc, player, Order.Type.MARKET, 0.03, 0.0);
                 serverMarket.update();
-                TestResult r = assertEquals("bought 0.01", 1L, acc.getBank(itemID).getBalance());
+                TestResult r = assertEquals("bought 0.03", 3L, acc.getBank(itemID).getBalance());
                 if (!r.passed()) return r;
-                r = assertEquals("0.49 cent is rounded up", 999L, acc.getBank(moneyID).getTotalBalance());
+                r = assertEquals("the waiting sell's difference", 998L, acc.getBank(moneyID).getTotalBalance());
                 if (!r.passed()) return r;
-                r = assertEquals("the resting seller got it", 1L, sellerAcc.getBank(moneyID).getBalance());
+                r = assertEquals("the resting seller got it", 2L, sellerAcc.getBank(moneyID).getBalance());
                 if (!r.passed()) return r;
-                return pass("A tiny market buy costs money");
+                return pass("A tiny market buy costs money, one worth nothing is refused");
             } finally {
                 restoreVirtualOrderbookEnabled();
             }
@@ -1417,13 +1423,13 @@ public class CreateOrderRequestTestSuite extends TestSuite {
                 }
                 TestResult r = assertEquals("filled", 100L, acc.getBank(itemID).getBalance());
                 if (!r.passed()) return r;
-                r = assertEquals("each 1.5 is rounded down, never above the limit of 150", 900L, acc.getBank(moneyID).getBalance());
+                r = assertEquals("100 cuts pay exactly the reservation", 850L, acc.getBank(moneyID).getBalance());
                 if (!r.passed()) return r;
                 r = assertEquals("rest of the lock released", 0L, acc.getBank(moneyID).getLockedBalance());
                 if (!r.passed()) return r;
-                r = assertEquals("money conserved", 100L, sellerAcc.getBank(moneyID).getBalance());
+                r = assertEquals("money conserved", 150L, sellerAcc.getBank(moneyID).getBalance());
                 if (!r.passed()) return r;
-                return pass("A resting buy never pays above its limit");
+                return pass("A resting buy pays exactly its limit, however it is cut");
             } finally {
                 restoreVirtualOrderbookEnabled();
             }

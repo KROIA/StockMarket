@@ -75,7 +75,7 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         ACCOUNT_FROZEN,
         // Appended (SM-430): the trading currency was changed; player trading resumes after the restart.
         CURRENCY_CHANGE_PENDING,
-        // Appended (SM-554): a sell worth 0 money.
+        // Appended (SM-554): an order worth less than 0.01.
         ORDER_TOO_SMALL
     }
     public static class OutputData
@@ -338,6 +338,13 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         long rawPrice = toRawAmount(input.price);
         if(input.volume > 0)
         {
+            // SM-554: no buys worth less than 0.01, they would gain from the rounding
+            long valuePrice = input.type == Order.Type.LIMIT ? rawPrice : currentMarketPrice;
+            if(input.type != Order.Type.INTER_MARKET && MatchingEngine.tradeCost(valuePrice, rawVolume, false) == 0) {
+                response.status = Status.ORDER_TOO_SMALL;
+                future.complete(response);
+                return future;
+            }
             // Buy, check money balance
             switch(input.type)
             {
