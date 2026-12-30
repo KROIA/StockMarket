@@ -81,11 +81,13 @@ public class InvestmentTestSuite extends TestSuite
         // SM-434: resting orders
         addTest("limitEntry_reservesMargin_fills", () -> scratch(this::test_limitEntry));
         addTest("takeProfit_fills_trimmedAfterPartialClose", () -> scratch(this::test_takeProfit));
+        addTest("takeProfit_refusedWhileCloseIsPending", () -> scratch(this::test_takeProfitWhilePending)); // SM-554
         addTest("stopLoss_rangeChecked_triggersClose", () -> scratch(this::test_stopLoss));
         addTest("pendingEntry_slAndTp_survivesSaveLoad_placedOnFill", () -> scratch(this::test_pendingAttachments)); // SM-498
         addTest("marketOrder_withSlAndTp_bothPlacedDespiteCooldown", () -> scratch(this::test_marketOrderSlTp)); // SM-513
         addTest("stopLoss_pastThePrice_closesAtOnce", () -> scratch(this::test_stopLossPastPrice)); // SM-498
         addTest("maintenance_stopLossAndLiquidationStillClose_tpAndEntryWait", () -> scratch(this::test_closedTriggers)); // SM-499
+        addTest("closedMarket_reachedStopLossRefused", () -> scratch(this::test_closedReachedStop)); // SM-538
         addTest("closeOnly_onlyReducingOrders", () -> scratch(this::test_closeOnly));
         addTest("maintenance_restingOrdersPlacedAgain", () -> scratch(this::test_maintenance));
         addTest("restart_restingOrdersPlacedAgain_crashBeforeSave", () -> scratch(this::test_restart));
@@ -515,6 +517,24 @@ public class InvestmentTestSuite extends TestSuite
         return pass("take profits fill, never exceed the position, shrink with a partial close and vanish when flat");
     }
 
+    /** SM-554: the close and a marketable take profit would both fill and open a position the other way. */
+    private TestResult test_takeProfitWhilePending(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long size = state(nr).size;
+        if (size <= 0) return fail("no long opened");
+        if (manager.placeMarketOrder(nr, item, -size, false, 1, null) != Result.SUCCESS) return fail("close refused");
+        Result tp = manager.placeTakeProfit(nr, item, size, PRICE - 500, null);
+        if (tp != Result.ORDER_PENDING) return fail("take profit while the close is pending: " + tp);
+        step(2);
+        if (state(nr).size != 0) return fail("expected flat, size=" + state(nr).size);
+        return pass("no take profit while a market order is pending");
+    }
+
     private TestResult test_stopLoss(List<Integer> accounts)
     {
         resetMarket(true, PRICE);
@@ -659,6 +679,34 @@ public class InvestmentTestSuite extends TestSuite
             sm.setMaintenance(false);
         }
         return pass("maintenance keeps pending orders; a stop loss closes at the current price, take profit and entries wait");
+    }
+
+    /** SM-538: on a closed market a reached stop loss is refused (it would close at the frozen price). */
+    private TestResult test_closedReachedStop(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 4L * scale, false, 1, null);
+        step(2);
+        InvestmentAccount.ItemState s = state(nr);
+        if (s.size <= 0) return fail("no position opened");
+        resetMarket(true, PRICE);
+        ServerMarket sm = (ServerMarket) market;
+        sm.setMaintenance(true);
+        try {
+            if (manager.setStopLoss(nr, item, PRICE) != Result.MARKET_CLOSED) return fail("stop at the price accepted while closed");
+            if (manager.setStopLoss(nr, item, PRICE + 100) != Result.MARKET_CLOSED) return fail("stop above the price accepted while closed");
+            step(2);
+            if (s.size != 4L * scale || s.stopLoss != 0) return fail("position changed: size=" + s.size + " stop=" + s.stopLoss);
+            if (manager.setStopLoss(nr, item, PRICE - 500) != Result.SUCCESS) return fail("stop not yet reached refused while closed");
+            if (manager.setStopLoss(nr, item, PRICE) != Result.MARKET_CLOSED || s.stopLoss != PRICE - 500) return fail("refusal changed the stop: " + s.stopLoss);
+            if (manager.setStopLoss(nr, item, 0) != Result.SUCCESS || s.stopLoss != 0) return fail("stop not removed while closed");
+        } finally {
+            sm.setMaintenance(false);
+        }
+        if (manager.setStopLoss(nr, item, market.getCurrentMarketPrice() + 100) != Result.SUCCESS) return fail("reached stop refused on the open market");
+        return pass("a reached stop loss is refused on a closed market and accepted on an open one");
     }
 
     private TestResult test_closeOnly(List<Integer> accounts)

@@ -223,6 +223,13 @@ public class AsyncMarket implements IAsyncMarket{
             return AsyncMarket.SERVER_BACKEND_INSTANCES.MARKET_MANAGER.getSync().isStockmarketAdmin(playerID);
         }
 
+        /** BS-378: sends the reason if unreadable investments refused a reopen. */
+        private static void tellRefused(@Nullable UUID player) {
+            var manager = AsyncMarket.SERVER_BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager();
+            if(manager != null)
+                manager.tellRefused(player);
+        }
+
         /**
          * Gets called by the Request handler on the master side
          * @param input the input data provided by the function call
@@ -288,7 +295,10 @@ public class AsyncMarket implements IAsyncMarket{
                         if(!isPlayerAdmin(playerSender))
                             yield OutputData.of(input.function, false);
                     }
-                    yield OutputData.of(input.function, market.setMaintenance((Boolean)inputData.extra));
+                    boolean changed = market.setMaintenance((Boolean)inputData.extra);
+                    if(!changed)
+                        tellRefused(playerSender);
+                    yield OutputData.of(input.function, changed);
                 }
                 case FunctionType.GetCurrentMarketPriceStruct ->          OutputData.of(input.function, market.getCurrentMarketPriceStruct());
                 case FunctionType.GetCurrentMarketPriceStructAndReset ->  OutputData.of(input.function, market.getCurrentMarketPriceStructAndReset());
@@ -307,6 +317,8 @@ public class AsyncMarket implements IAsyncMarket{
                             yield OutputData.of(input.function, false);
                     }
                     market.setSettings((MarketSettings)inputData.extra);
+                    if(!((MarketSettings)inputData.extra).maintenance && market.isUnderMaintenance())
+                        tellRefused(playerSender);
                     yield OutputData.of(input.function, true);
                 }
                 case FunctionType.ResetNetPlayerItemFlow -> {

@@ -3,7 +3,13 @@ package net.kroia.stockmarket.screen.investment;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.elements.QuestionWindow;
+import net.kroia.modutilities.gui.screens.InfoScreen;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.SortableListHeader;
 import net.kroia.modutilities.gui.elements.SortableListHeader.Column;
@@ -80,18 +86,15 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private int pollTicks;
     private final List<Pending> queue = new ArrayList<>();
 
-    private final Button backBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.back"), this::goBack), "admin_back");
+    private final CloseButton closeButton = new CloseButton(this::onClose);
     private final Label titleLabel = InvestmentUi.label("");
-    private final Button saveBtn = InvestmentUi.tip(InvestmentUi.button("", this::save), "admin_save");
+    private final Button saveBtn = InvestmentUi.tip(InvestmentUi.button("", () -> save(false)), "admin_save");
     private final Label bankLockLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_bank_lock");
     private final Label invLockLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_inv_lock");
     private final Label revisionLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_revision");
     private final Label hintLabel = InvestmentUi.label("");
     /** SM-503: shown next to the "account changed" notice: drops the queued actions and loads the account again. */
-    private final Button reloadBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.reload"), () -> {
-        queue.clear();
-        poll(true);
-    }), "admin_reload");
+    private final Button reloadBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.reload"), this::reload), "admin_reload");
 
     private final Label moneyTitle = InvestmentUi.label(InvestmentUi.tr("admin.money"));
     private final SortableListHeader<MoneyRow> moneyHeader = new SortableListHeader<>();
@@ -141,7 +144,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     {
         super(Component.translatable(InvestmentUi.KEY + "admin.screen_title"), parent);
         this.accountNr = accountNr;
-        hintLabel.setTextColor(InvestmentUi.HIGHLIGHT);
+        hintLabel.setTextColor(GuiColors.WARNING_TEXT);
         for (Label l : new Label[]{bankLockLabel, invLockLabel, revisionLabel}) l.setTextColor(InvestmentUi.TEXT_DIM);
 
         moneyHeader.setColumns(List.of(
@@ -149,16 +152,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                 col("admin.col_balance", 1.5f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(MoneyRow::balance), null),
                 Column.<MoneyRow>fixed("", 36, GuiElement.Alignment.CENTER, null)));
         moneyHeader.setOnSortChanged(this::refillMoney);
-        positionsHeader.setColumns(List.of(
-                col("col.item", 1.6f, GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
-                col("margin", 0.9f, GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
-                col("col.lev", 0.5f, GuiElement.Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
-                col("size", 0.8f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
-                col("col.entry", 0.9f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
-                col("price", 0.9f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
-                col("pl", 1.6f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
-                col("col.liq_price", 1f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
-                Column.<PositionRow>fixed("", 84, GuiElement.Alignment.CENTER, null)));
+        positionColumns();
         positionsHeader.setSort(6, false);
         positionsHeader.setOnSortChanged(this::refillPositions);
         ordersHeader.setColumns(List.of(
@@ -204,7 +198,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         tabs.addTab(InvestmentUi.tr("tab.history"), new ListTab(historyHeader, historyList));
         tabs.addTab(InvestmentUi.tr("tab.events"), new ListTab(eventsHeader, eventsList));
 
-        for (GuiElement e : new GuiElement[]{backBtn, titleLabel, saveBtn, bankLockLabel, invLockLabel, revisionLabel, hintLabel, reloadBtn,
+        for (GuiElement e : new GuiElement[]{closeButton, titleLabel, saveBtn, bankLockLabel, invLockLabel, revisionLabel, hintLabel, reloadBtn,
                 moneyTitle, moneyHeader, moneyList, unrealLabel, unrealValue, equityLabel, equityValue,
                 lockBtn, payOutBtn, clearBtn, pendingTitle, pendingList, tabs, bankTitle, statsBtn, bankHeader, bankList})
             addElement(e);
@@ -220,8 +214,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     private static <T> Column<T> col(String key, float weight, GuiElement.Alignment alignment, Comparator<T> comparator, @Nullable String tip)
     {
-        Column<T> c = Column.flexible(InvestmentUi.tr(key), weight, alignment, comparator);
-        return tip == null ? c : c.tooltip(InvestmentUi.tr(tip));
+        return InvestmentTable.col(key, weight, alignment, comparator, tip);
     }
 
     /**
@@ -235,9 +228,43 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         net.kroia.modutilities.gui.client.ClientCompat.setScreen(new InvestmentAdminScreen(accountNr, parent));
     }
 
-    private void goBack()
+    /** SM-550: X, Esc and the close key ask while changes are queued. */
+    @Override
+    public void onClose()
     {
-        Minecraft.getInstance().execute(this::onClose);
+        if (queue.isEmpty()) leave();
+        else askUnsaved(() -> {
+            queue.clear();
+            leave();
+        }, true);
+    }
+
+    private void leave()
+    {
+        super.onClose();
+    }
+
+    /** SM-550: "Reload" asks before it drops the queued changes. */
+    private void reload()
+    {
+        if (queue.isEmpty()) poll(true);
+        else askUnsaved(() -> {
+            queue.clear();
+            poll(true);
+        }, false);
+    }
+
+    /**
+     * SM-550: the unsaved-changes question. "Save" is greyed out once the account changed: the master would refuse it
+     * and the queued actions would be lost.
+     *
+     * @param closeAfter leave the screen once the master confirmed the save
+     */
+    private void askUnsaved(Runnable onDiscard, boolean closeAfter)
+    {
+        QuestionScreen question = QuestionScreen.unsavedChanges(this, onDiscard, () -> save(closeAfter));
+        if (changedSinceLoad) question.disableAction(InvestmentUi.tr("admin.changed_hint"));
+        ClientCompat.setScreen(question);
     }
 
     // ── loading ──────────────────────────────────────────────────────────────
@@ -417,28 +444,34 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     // ── save ─────────────────────────────────────────────────────────────────
 
-    private void save()
+    /** @param closeAfter leave the screen once the master confirmed the save */
+    private void save(boolean closeAfter)
     {
         if (queue.isEmpty()) return;
         List<String> lines = new ArrayList<>();
         for (int k = 0; k < queue.size(); k++) lines.add((k + 1) + " - " + queue.get(k).effect());
-        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.confirm(this,
-                InvestmentUi.tr("admin.confirm_title", queue.size(), accountNr), lines, InvestmentUi.tr("admin.confirm_warn"), this::send));
+        QuestionScreen question = new QuestionScreen(this, InvestmentUi.tr("admin.confirm_title", queue.size(), accountNr),
+                String.join("\n", lines) + "\n\n" + InvestmentUi.tr("admin.confirm_warn"), QuestionWindow.word("save"), () -> send(closeAfter))
+                .width(440);
+        // R2: red for actions that pay out or clear an account
+        if (queue.stream().anyMatch(p -> p.action().kind() == Kind.PAY_OUT || p.action().kind() == Kind.CLEAR_ACCOUNT))
+            question.danger();
+        ClientCompat.setScreen(question);
     }
 
-    private void send()
+    private void send(boolean closeAfter)
     {
         List<InvestmentAdminAction> actions = queue.stream().map(Pending::action).toList();
         requestRunning = true;
         BACKEND_INSTANCES.NETWORKING.INVESTMENT_ADMIN_REQUEST
                 .sendRequestToServer(new InvestmentAdminRequest.InputData(accountNr, true, baseRevision, actions))
-                .thenAccept(out -> Minecraft.getInstance().execute(() -> {
+                .whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
                     requestRunning = false;
-                    onSaved(out);
+                    onSaved(err == null ? out : null, closeAfter);
                 }));
     }
 
-    private void onSaved(@Nullable InvestmentAdminRequest.OutputData out)
+    private void onSaved(@Nullable InvestmentAdminRequest.OutputData out, boolean closeAfter)
     {
         Status status = out == null ? Status.FAILED : out.status();
         if (status == Status.OK || status == Status.REVISION_CHANGED || status == Status.INVALID)
@@ -446,9 +479,15 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
             queue.clear();
             onData(out, true);
         }
-        if (status == Status.OK) return;
+        if (status == Status.OK)
+        {
+            if (closeAfter && ClientCompat.screen() == this) leave();
+            return;
+        }
+        // a late answer must not reopen a screen the player has left (a question over this screen still counts as open)
+        if (ClientCompat.screen() != this && !(ClientCompat.screen() instanceof QuestionScreen)) return;
         String key = status == Status.REVISION_CHANGED ? "changed" : "status_" + status.name().toLowerCase(Locale.ROOT);
-        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.notice(this, InvestmentUi.tr("admin." + key + "_title"),
+        ClientCompat.setScreen(new InfoScreen(this, InvestmentUi.tr("admin." + key + "_title"),
                 InvestmentUi.tr("admin." + key + "_text")));
     }
 
@@ -474,10 +513,10 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private void refreshHeader()
     {
         InvestmentSnapshot s = snapshot();
-        titleLabel.setText(InvestmentUi.tr("admin.title", accountNr, accountName));
+        titleLabel.setText(InvestmentUi.tr("admin.title", accountName, accountNr));
         saveBtn.setText(queue.isEmpty() ? InvestmentUi.tr("admin.save") : InvestmentUi.tr("admin.save_n", queue.size()));
         saveBtn.setInteractive(!queue.isEmpty());
-        saveBtn.setBackgroundColor(queue.isEmpty() ? InvestmentUi.UNSELECTED : InvestmentUi.HIGHLIGHT);
+        GuiColors.setButtonColor(saveBtn, queue.isEmpty() ? 0 : GuiColors.UNSAVED);
         hintLabel.setText(changedSinceLoad ? InvestmentUi.tr("admin.changed_hint") : "");
         reloadBtn.setEnabled(changedSinceLoad);
         if (s == null)
@@ -651,12 +690,29 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         return i != null && i.locked();
     }
 
+    /** The positions table; built again with the rows, the item column follows their names. */
+    private void positionColumns()
+    {
+        InvestmentTable.columns(positionsHeader, List.of(
+                col("col.item", InvestmentTable.needNames(positionRows.stream().map(PositionRow::name)), GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
+                col("margin", InvestmentTable.need("margin", InvestmentUi.tr("isolated")), GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
+                col("col.lev", InvestmentTable.need("col.lev", "10x"), GuiElement.Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
+                col("size", InvestmentTable.need("size", "+20000"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
+                col("col.entry", InvestmentTable.need("col.entry", "1'000.00"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
+                col("price", InvestmentTable.need("price", "1'000.00"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
+                col("pl", InvestmentTable.need("pl", "+113.95 (+1.4 %)"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
+                col("col.liq_price", InvestmentTable.need("col.liq_price", "-1'349.26 *"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
+                Column.<PositionRow>fixed("", (int) ((Math.max(positionsHeader.getTextWidth(InvestmentUi.tr("admin.lock_item")), positionsHeader.getTextWidth(InvestmentUi.tr("admin.unlock_item")))
+                        + positionsHeader.getTextWidth(InvestmentUi.tr("admin.close_position"))) * InvestmentUi.FONT) + 14, GuiElement.Alignment.CENTER, null)));
+    }
+
     private void refillPositions()
     {
+        positionColumns();
         InvestmentTable.refill(positionsHeader, positionsList, positionRows, r -> {
             Button lock = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr(r.locked() ? "admin.unlock_item" : "admin.lock_item"),
                     () -> toggleLock(Kind.LOCK_ITEM, r.item(), isItemLocked(r.item()))), "admin_lock_item");
-            Button close = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("close"),
+            Button close = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.close_position"),
                     () -> queue(InvestmentAdminAction.of(Kind.CLOSE_POSITION, r.item(), 0, 0, false))), "admin_close");
             close.setInteractive(!r.closeQueued());
             return List.of(
@@ -670,7 +726,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                     InvestmentTable.num(InvestmentUi.money(r.price()), 0, false),
                     InvestmentTable.num(InvestmentUi.profit(r.pl(), r.base()), r.pl(), true),
                     InvestmentTable.num(r.liquidation() == 0 || (r.liquidation() < 0 && !InvestmentIndices.isIndex(r.item())) ? "--" : InvestmentUi.money(r.liquidation()) + (r.isolated() ? "" : " *"), 0, false),
-                    new Pair(lock, close));
+                    new Pair(lock, close, InvestmentUi.tr("admin.lock_item"), InvestmentUi.tr("admin.unlock_item")));
         });
     }
 
@@ -754,13 +810,13 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     {
         int w = getWidth(), h = getHeight();
         int y = P;
-        backBtn.setBounds(P, y, 70, BTN_H + 1);
+        closeButton.setBounds(w - P - 20, y, 20, 20);
         int saveW = 90;
-        saveBtn.setBounds(w - P - saveW, y, saveW, BTN_H + 1);
+        saveBtn.setBounds(closeButton.getLeft() - P - saveW, y, saveW, BTN_H + 1);
         // SM-503: the market statistics button sits in the top button row, left of Save
         statsBtn.setBounds(saveBtn.getX() - P - 110, y, 110, BTN_H + 1);
-        titleLabel.setBounds(backBtn.getRight() + P, y, statsBtn.getX() - backBtn.getRight() - 2 * P, BTN_H + 1);
-        y += BTN_H + 1 + 2;
+        titleLabel.setBounds(P, y, statsBtn.getX() - 2 * P, BTN_H + 1);
+        y += 20 + 2;
         int third = (w - 2 * P) / 3;
         bankLockLabel.setBounds(P, y, third, ROW);
         invLockLabel.setBounds(P + third, y, third, ROW);
@@ -773,7 +829,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
         int bankH = Math.max(70, h / 5);
         int midBottom = h - P - bankH - ROW;
-        int leftW = Math.max(150, (w - 3 * P) * 2 / 5);
+        int leftW = Math.max(150, w < 800 ? w * 3 / 10 : (w - 3 * P) * 2 / 5); // small window: the tables need the room
         int x2 = P + leftW + P, rightW = w - x2 - P;
 
         // left: money, locks, pending changes
@@ -860,8 +916,12 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     {
         private final Button a, b;
 
-        Pair(Button a, Button b)
+        private final String[] aTexts;
+
+        /** @param aTexts every text {@code a} can show; it is sized for the longest, so rows stay aligned */
+        Pair(Button a, Button b, String... aTexts)
         {
+            this.aTexts = aTexts;
             this.a = a;
             this.b = b;
             addChild(a);
@@ -874,9 +934,11 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         @Override
         protected void layoutChanged()
         {
-            int half = (getWidth() - 2) / 2;
-            a.setBounds(0, 0, half, getHeight());
-            b.setBounds(half + 2, 0, getWidth() - half - 2, getHeight());
+            int ta = a.getTextWidth(a.getText()), tb = b.getTextWidth(b.getText());
+            for (String t : aTexts) ta = Math.max(ta, a.getTextWidth(t));
+            int wa = (getWidth() - 2) * ta / Math.max(1, ta + tb); // SM-550: by text width
+            a.setBounds(0, 0, wa, getHeight());
+            b.setBounds(wa + 2, 0, getWidth() - wa - 2, getHeight());
         }
     }
 }

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 public class MarketPresetManager {
 
@@ -39,12 +40,44 @@ public class MarketPresetManager {
 
     private final List<MarketPresetCategory> categories = new ArrayList<>();
 
+    /** BS-378: lower-case names of category files that could not be read; they are never written or deleted. */
+    private final Set<String> unreadableFiles = new LinkedHashSet<>();
+
+    public Set<String> getUnreadableFiles() {
+        return unreadableFiles;
+    }
+
+    private static final Pattern FORBIDDEN_CHARS = Pattern.compile("[/\\\\:*?\"<>|\\p{Cntrl}]");
+    private static final Pattern DEVICE_NAME = Pattern.compile("(?i)(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])( *\\..*)?");
+
+    /** SM-541: the category name is the file name, so a new name must be a plain file name on every system. */
+    public static boolean isValidName(@Nullable String name) {
+        return name != null && !name.isBlank() && name.length() <= 64 && !FORBIDDEN_CHARS.matcher(name).find()
+                && !name.startsWith(".") && !name.startsWith(" ") && !name.endsWith(".") && !name.endsWith(" ")
+                && !DEVICE_NAME.matcher(name).matches();
+    }
+
+    /** @return the category's file, or null if the name is no file name or leads out of the preset folder */
+    private static @Nullable Path fileOf(Path presetDir, String name) {
+        try {
+            Path file = presetDir.resolve(name + ".json");
+            return presetDir.normalize().equals(file.normalize().getParent()) ? file : null;
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    private boolean isUnreadable(Path file) {
+        return unreadableFiles.contains(file.getFileName().toString().toLowerCase(Locale.ROOT));
+    }
+
     /** The mod's own lang files (language code to texts), read on first use after each load. */
     private @Nullable Map<String, JsonObject> bundledLang;
 
     // Call on server startup
     public void loadOrGenerate(Path presetDir, @Nullable RegistryAccess registries) {
         categories.clear();
+        unreadableFiles.clear();
         bundledLang = null;
 
         try {
@@ -116,9 +149,14 @@ public class MarketPresetManager {
                             MarketPresetCategory cat = GSON.fromJson(json, MarketPresetCategory.class);
                             if (cat != null && cat.getCategory() != null) {
                                 categories.add(cat);
+                            } else {
+                                unreadableFiles.add(file.getFileName().toString().toLowerCase(Locale.ROOT));
+                                StockMarketMod.LOGGER.error("Market preset file {} has no category; it is left as it is", file.getFileName());
                             }
                         } catch (Exception e) {
-                            StockMarketMod.LOGGER.error("Failed to load market preset file: {}", file.getFileName(), e);
+                            unreadableFiles.add(file.getFileName().toString().toLowerCase(Locale.ROOT));
+                            StockMarketMod.LOGGER.error("Failed to load market preset file: {}. It is not changed; fix it or restore "
+                                    + "a backup, then restart", file.toAbsolutePath(), e);
                         }
                     }
                 }
@@ -249,19 +287,28 @@ public class MarketPresetManager {
     }
 
     public void saveCategory(Path presetDir, MarketPresetCategory category) throws IOException {
-        String filename = category.getCategory() + ".json";
-        Path file = presetDir.resolve(filename);
+        Path file = fileOf(presetDir, category.getCategory());
+        if (file == null) throw new IOException("Category name is no file name: " + category.getCategory());
+        if (isUnreadable(file)) throw new IOException("The file could not be read and is not overwritten: " + file);
         Files.writeString(file, GSON.toJson(category));
     }
 
-    // Save all categories back to JSON (for when values are edited)
-    public void saveAll(Path presetDir) {
+    // Save all categories back to JSON (for when values are edited); one bad category never stops the others
+    public boolean saveAll(Path presetDir) {
+        boolean success = true;
+        for (MarketPresetCategory cat : categories) {
+            success &= trySave(presetDir, cat);
+        }
+        return success;
+    }
+
+    private boolean trySave(Path presetDir, MarketPresetCategory category) {
         try {
-            for (MarketPresetCategory cat : categories) {
-                saveCategory(presetDir, cat);
-            }
-        } catch (IOException e) {
-            StockMarketMod.LOGGER.error("Failed to save market presets", e);
+            saveCategory(presetDir, category);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            StockMarketMod.LOGGER.error("Failed to save market preset category: {}", category.getCategory(), e);
+            return false;
         }
     }
 
@@ -318,35 +365,37 @@ public class MarketPresetManager {
 
     // Adds a new category or replaces existing with the same name, then saves.
     // A replacement without translated names keeps the old ones.
-    public void addOrReplaceCategory(MarketPresetCategory category, Path presetDir) {
+    // False: the name is refused for a new category, or the file could not be written (then nothing changed).
+    public boolean addOrReplaceCategory(MarketPresetCategory category, Path presetDir) {
         for (int i = 0; i < categories.size(); i++) {
             if (categories.get(i).getCategory().equals(category.getCategory())) {
                 if (category.getDisplayName().isEmpty()) category.setDisplayName(categories.get(i).getDisplayName());
+                if (!trySave(presetDir, category)) return false;
                 categories.set(i, category);
-                try { saveCategory(presetDir, category); } catch (IOException e) {
-                    StockMarketMod.LOGGER.error("Failed to save category: {}", category.getCategory(), e);
-                }
-                return;
+                return true;
             }
         }
+        Path file = isValidName(category.getCategory()) ? fileOf(presetDir, category.getCategory()) : null;
+        if (file == null || Files.exists(file) || !trySave(presetDir, category)) return false; // never overwrite a foreign file
         categories.add(category);
-        try { saveCategory(presetDir, category); } catch (IOException e) {
-            StockMarketMod.LOGGER.error("Failed to save category: {}", category.getCategory(), e);
-        }
+        return true;
     }
 
     // Removes a category by name and deletes its JSON file
     public boolean removeCategory(String name, Path presetDir) {
         boolean removed = categories.removeIf(c -> c.getCategory().equals(name));
-        if (removed) {
-            try {
-                Path file = presetDir.resolve(name + ".json");
-                Files.deleteIfExists(file);
-            } catch (IOException e) {
-                StockMarketMod.LOGGER.error("Failed to delete category file: {}", name, e);
-            }
-        }
+        if (removed) deleteFile(presetDir, name);
         return removed;
+    }
+
+    private void deleteFile(Path presetDir, String name) {
+        Path file = fileOf(presetDir, name);
+        if (file == null || isUnreadable(file)) return;
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            StockMarketMod.LOGGER.error("Failed to delete category file: {}", name, e);
+        }
     }
 
     /**
@@ -461,23 +510,27 @@ public class MarketPresetManager {
 
     // Renames a category and its JSON file
     public boolean renameCategory(String oldName, String newName, Path presetDir) {
-        for (MarketPresetCategory cat : categories) {
-            if (cat.getCategory().equals(oldName)) {
-                // Delete old file
-                try {
-                    Path oldFile = presetDir.resolve(oldName + ".json");
-                    Files.deleteIfExists(oldFile);
-                } catch (IOException e) {
-                    StockMarketMod.LOGGER.error("Failed to delete old category file: {}", oldName, e);
-                }
-                // Rename in memory and save new file
-                cat.setCategory(newName);
-                try { saveCategory(presetDir, cat); } catch (IOException e) {
-                    StockMarketMod.LOGGER.error("Failed to save renamed category: {}", newName, e);
-                }
-                return true;
-            }
+        MarketPresetCategory cat = getCategory(oldName);
+        if (cat == null) return false;
+        if (oldName.equals(newName)) return true;
+        Path target = isValidName(newName) && getCategory(newName) == null ? fileOf(presetDir, newName) : null;
+        if (target == null) return false;
+        Path oldFile = fileOf(presetDir, oldName);
+        boolean sameFile; // a change of upper/lower case only, on Windows
+        try {
+            sameFile = Files.exists(target) && oldFile != null && Files.exists(oldFile) && Files.isSameFile(oldFile, target);
+        } catch (IOException e) {
+            return false;
         }
-        return false;
+        if (Files.exists(target) && !sameFile) return false;
+        if (sameFile) deleteFile(presetDir, oldName);
+        cat.setCategory(newName);
+        if (!trySave(presetDir, cat)) {
+            cat.setCategory(oldName);
+            if (sameFile) trySave(presetDir, cat);
+            return false;
+        }
+        if (!sameFile) deleteFile(presetDir, oldName);
+        return true;
     }
 }

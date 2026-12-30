@@ -51,6 +51,7 @@ public class DynamicIndexedArrayTestSuite extends TestSuite {
         addTest("multiply_within_range", this::test_multiply_withinRange);
         addTest("set_float_array_negative_start_index", this::test_set_floatArray_negativeStartIndex);
         addTest("add_float_array_negative_start_index", this::test_add_floatArray_negativeStartIndex);
+        addTest("add_float_array_start_inside_window", this::test_add_floatArray_startInsideWindow); // SM-554
     }
 
     private TestResult test_get_withinRange() {
@@ -475,6 +476,17 @@ public class DynamicIndexedArrayTestSuite extends TestSuite {
             return fail("arr.get(8) should be unchanged default 0.0 but was " + arr.get(8));
         }
         return pass("set(float[]) with negative start index correctly applies srcOffset");
+    }
+
+    private TestResult test_add_floatArray_startInsideWindow() {
+        DynamicIndexedArray arr = new DynamicIndexedArray(10, idx -> 0.0f);
+        arr.add(7, new float[]{1.0f, 2.0f, 3.0f}, 100);
+        for (int i = 0; i < 10; i++) {
+            float expected = i < 7 ? 0.0f : i - 6;
+            if (Math.abs(arr.get(i) - expected) > DELTA)
+                return fail("arr.get(" + i + ") should be " + expected + " but was " + arr.get(i));
+        }
+        return pass("add(float[]) above the window start reads the values from their beginning");
     }
 
     private TestResult test_add_floatArray_negativeStartIndex() {
