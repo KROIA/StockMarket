@@ -16,6 +16,7 @@ import net.kroia.stockmarket.pluginsystem.plugins.DefaultOrderbookVolumeDistribu
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.DepthMemory;
 import net.kroia.stockmarket.stockmarket.market.core.IInvestmentFillListener;
+import net.kroia.stockmarket.stockmarket.market.core.DepthSimulation;
 import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
 import net.kroia.stockmarket.stockmarket.market.core.VirtualOrderbook;
 import net.kroia.stockmarket.stockmarket.market.core.order.InterMarketOrder;
@@ -143,6 +144,17 @@ public class MatchingEngineTestSuite extends TestSuite {
         addTest("marketSell_thinBook_countsOnlyFilled", this::test_marketSell_thinBook_countsOnlyFilled);
         addTest("candleTradedVolume_keepsSmallFillsAfterHugeFill", this::test_candleTradedVolume_keepsSmallFillsAfterHugeFill);
         addTest("affordableVolume_hugeFunds_saturates", this::test_affordableVolume_hugeFunds_saturates);
+        addTest("tradeCost_roundsAgainstIncomingOrder", this::test_tradeCost_roundsAgainstIncomingOrder); // SM-554
+        addTest("dust_restingBuyWorthNothing_fills", this::test_dust_restingBuy); // SM-554
+        addTest("dust_restingBuyPartialByRounding_fillsCompletely", this::test_dust_restingBuyShortByRounding); // SM-554
+        addTest("dust_restingSell_fillsAndDoesNotBlock", this::test_dust_restingSell); // SM-554
+        addTest("dust_botAndClosingOrders_fillForNoMoney", this::test_dust_botAndClosingOrders); // SM-554
+        addTest("split_waitingSells_neverGain", this::test_split_waitingSells); // SM-554
+        addTest("split_waitingBuys_neverGain", this::test_split_waitingBuys); // SM-554
+        addTest("split_limitBuyFilledBelowLimit_freesRestOfLock", this::test_split_buyBelowLimit); // SM-554
+        addTest("split_partlyFilledBuyCancelled_releasesExactlyRest", this::test_split_buyCancelled); // SM-554
+        addTest("rounding_thinLevels_onceForTheWholeOrder", this::test_rounding_thinLevels); // SM-554
+        addTest("rounding_playerBotAndVirtual_bothSides", this::test_rounding_mixedWalk); // SM-554
 
         // SM-432: investment orders (settle outside the bank, no player flow, fills reported to a listener)
         addTest("investment_virtualDepth_noBankNoFlow_reported", this::test_investment_virtualDepth);
@@ -1725,7 +1737,7 @@ public class MatchingEngineTestSuite extends TestSuite {
 
             // The orphan has no item bank for this market, so the consumer cannot resolve
             // its counterparty banks and drops the order unfilled.
-            MatchingEngine.consumeBuySideDepthAtPrice(market, price, volume);
+            MatchingEngine.consumeBuySideDepthAtPrice(market, price, volume, new MatchingEngine.Rounding(false));
 
             if (resting.getFilledVolume() != 0)
                 return fail("Expected the dropped order to stay unfilled, got filledVolume="
@@ -1830,6 +1842,22 @@ public class MatchingEngineTestSuite extends TestSuite {
         }
     }
 
+    /** SM-554: buys round up, sells down, and affordableVolume is exactly what a rounded-up cost allows. */
+    private TestResult test_tradeCost_roundsAgainstIncomingOrder() {
+        long sf = scaleFactor;
+        TestResult r = assertEquals("buy rounds up", 1L, MatchingEngine.tradeCost(sf / 2 - 1, 1, true));
+        if (!r.passed()) return r;
+        r = assertEquals("sell rounds down", 0L, MatchingEngine.tradeCost(sf - 1, 1, false));
+        if (!r.passed()) return r;
+        for (long price = 1; price <= 3 * sf; price += 7)
+            for (long funds = 0; funds <= 50; funds++) {
+                long v = MatchingEngine.affordableVolume(funds, price);
+                if (MatchingEngine.tradeCost(price, v, true) > funds || MatchingEngine.tradeCost(price, v + 1, true) <= funds)
+                    return fail("affordableVolume(" + funds + ", " + price + ") = " + v);
+            }
+        return pass("Rounding and affordable volume agree");
+    }
+
     /** T-176: affordable volume and the shared mul/div helper saturate instead of wrapping negative. */
     private TestResult test_affordableVolume_hugeFunds_saturates() {
         try {
@@ -1853,6 +1881,234 @@ public class MatchingEngineTestSuite extends TestSuite {
             StockMarketMod.LOGGER.error("test_affordableVolume_hugeFunds_saturates failed", e);
             return fail("Exception: " + e.getMessage());
         }
+    }
+
+    // ── SM-554: rests worth less than one raw money unit ──────────────────────
+
+    private Order playerOrder(Order.Type type, long volume, long price, int accountNr) {
+        return new Order(serverMarket.getItemID(), type, volume, price, 0, UUID.randomUUID(), accountNr);
+    }
+
+    private void place(Order order) {
+        serverMarket.putOrder(order);
+        serverMarket.update();
+    }
+
+    private TestResult test_dust_restingBuy() {
+        resetMarketState(false, 50);
+        ItemID item = serverMarket.getItemID();
+        Order buy = playerOrder(Order.Type.LIMIT, 1, 49, bankAccountNr1);
+        place(buy);
+        buy.setOriginalLockedMoney(1);
+        bankAccount1.getBank(moneyID).setBalance(1);
+        bankAccount1.getBank(moneyID).lockAmount(1);
+        long items = balance(bankAccount1, item), money1 = balance(bankAccount1, moneyID), money2 = balance(bankAccount2, moneyID);
+        Order sell = playerOrder(Order.Type.MARKET, -1, 50, bankAccountNr2);
+        place(sell);
+        if (!buy.isFilled() || !sell.isFilled())
+            return fail("a rest worth 0 must fill, buy=" + buy.getFilledVolume() + " sell=" + sell.getFilledVolume());
+        if (balance(bankAccount1, item) != items + 1 || balance(bankAccount2, moneyID) != money2 + 1 || balance(bankAccount1, moneyID) != money1 - 1)
+            return fail("wrong amounts");
+        return pass("a resting buy rest worth less than 0.01 fills and pays its lock");
+    }
+
+    private TestResult test_dust_restingBuyShortByRounding() {
+        resetMarketState(false, 160);
+        ItemID item = serverMarket.getItemID();
+        // 10 items at 1.50; 37 raw already bought as incoming order for ceil(55.5) = 56
+        Order buy = playerOrder(Order.Type.LIMIT, 1000, 150, bankAccountNr1);
+        buy.setOriginalLockedMoney(1500);
+        buy.edit(37, -56);
+        bankAccount1.getBank(moneyID).setBalance(1444);
+        bankAccount1.getBank(moneyID).lockAmount(1444);
+        bankAccount2.getBank(item).setBalance(1000);
+        place(buy);
+        long items = balance(bankAccount1, item), money1 = balance(bankAccount1, moneyID), money2 = balance(bankAccount2, moneyID);
+        Order sell = playerOrder(Order.Type.MARKET, -963, 160, bankAccountNr2);
+        place(sell);
+        if (!buy.isFilled())
+            return fail("the resting buy must fill completely, filled=" + buy.getFilledVolume());
+        if (balance(bankAccount1, moneyID) != money1 - 1444 || balance(bankAccount2, moneyID) != money2 + 1444
+                || balance(bankAccount1, item) != items + 963)
+            return fail("wrong amounts, buyer money=" + balance(bankAccount1, moneyID));
+        return pass("a resting buy pays no more than its lock and fills completely");
+    }
+
+    private TestResult test_dust_restingSell() {
+        resetMarketState(false, 10);
+        ItemID item = serverMarket.getItemID();
+        Order dust = playerOrder(Order.Type.LIMIT, -1, 49, bankAccountNr1);
+        Order behind = playerOrder(Order.Type.LIMIT, -1, 51, bankAccountNr1);
+        place(dust);
+        place(behind);
+        bankAccount2.getBank(moneyID).setBalance(2);
+        long items = balance(bankAccount2, item), money = balance(bankAccount1, moneyID);
+        Order buy = playerOrder(Order.Type.MARKET, 2, 10, bankAccountNr2);
+        place(buy);
+        if (!dust.isFilled() || !behind.isFilled() || !buy.isFilled())
+            return fail("dust sell must not block, filled=" + buy.getFilledVolume());
+        if (balance(bankAccount1, moneyID) != money || balance(bankAccount2, item) != items + 2)
+            return fail("wrong amounts");
+        return pass("a resting sell rest gets its value rounded down and does not block the book");
+    }
+
+    private TestResult test_dust_botAndClosingOrders() {
+        return withInvestment(true, 40, fills -> {
+            Order bot = new Order(serverMarket.getItemID(), Order.Type.MARKET, -1, 40, 0);
+            place(bot);
+            Order close = investmentOrder(Order.Type.MARKET, -1, 40);
+            place(close);
+            if (!bot.isFilled() || !close.isFilled())
+                return fail("tiny sells must fill, bot=" + bot.getFilledVolume() + " close=" + close.getFilledVolume());
+            if (fills.size() != 1 || fills.get(0).volume() != -1 || fills.get(0).money() != 0)
+                return fail("the close must be reported once with 0 money: " + fills);
+            return pass("bot and closing orders worth 0 are neither refused nor stuck");
+        });
+    }
+
+    // ── SM-554: splitting an order never pays ─────────────────────────────────
+
+    private static final long[] SPLIT_PRICES = {99, 101, 150, 199};
+
+    /** Empty book at {@code market}, both accounts rich and without leftover locks. */
+    private void resetRich(long market) {
+        resetMarketState(false, market);
+        for (IServerBankAccount account : new IServerBankAccount[]{bankAccount1, bankAccount2}) {
+            for (ItemID id : new ItemID[]{serverMarket.getItemID(), moneyID}) {
+                IServerBank bank = account.getBank(id);
+                if (bank.getLockedBalance() > 0) bank.unlockAmount(bank.getLockedBalance());
+                bank.setBalance(100_000);
+            }
+        }
+    }
+
+    /** A waiting player buy with its money locked like CreateOrderRequest does it. */
+    private Order lockedBuy(long volume, long price) {
+        Order buy = playerOrder(Order.Type.LIMIT, volume, price, bankAccountNr1);
+        long lock = MatchingEngine.tradeCost(price, volume, true);
+        bankAccount1.getBank(moneyID).lockAmount(lock);
+        buy.setOriginalLockedMoney(lock);
+        return buy;
+    }
+
+    /** Money moved by {@code count} waiting orders of {@code each} (signed), taken by incoming orders of {@code cut}. */
+    private long waitingMoney(long price, int count, long each, long cut) {
+        boolean sells = each < 0;
+        resetRich(sells ? 10 : 1000);
+        long before = balance(bankAccount1, moneyID), other = balance(bankAccount2, moneyID);
+        for (int i = 0; i < count; i++)
+            place(sells ? playerOrder(Order.Type.LIMIT, each, price, bankAccountNr1) : lockedBuy(each, price));
+        for (long left = count * Math.abs(each); left > 0; left -= cut)
+            place(playerOrder(Order.Type.MARKET, sells ? cut : -cut, sells ? 10 : 1000, bankAccountNr2));
+        long moved = balance(bankAccount1, moneyID) - before;
+        if (balance(bankAccount2, moneyID) - other != -moved) return Long.MIN_VALUE; // money lost or created
+        return Math.abs(moved);
+    }
+
+    private TestResult test_split_waitingSells() {
+        for (long price : SPLIT_PRICES) {
+            long one = waitingMoney(price, 1, -100, 100);
+            long pieces = waitingMoney(price, 1, -100, 1);
+            // a single 0.01 at 0.99 can't be placed by a player, the others get at most their value
+            long many = waitingMoney(price, 100, -1, 100);
+            if (one != price || pieces != price || many < 0 || many > one)
+                return fail("price " + price + ": one=" + one + " pieces=" + pieces + " many=" + many);
+        }
+        return pass("waiting sells earn no more when cut, in many orders or by many takers");
+    }
+
+    private TestResult test_split_waitingBuys() {
+        for (long price : SPLIT_PRICES) {
+            long one = waitingMoney(price, 1, 100, 100);
+            long pieces = waitingMoney(price, 1, 100, 1);
+            long many = waitingMoney(price, 100, 1, 100);
+            if (one != price || pieces != price || many < one)
+                return fail("price " + price + ": one=" + one + " pieces=" + pieces + " many=" + many);
+            if (bankAccount1.getBank(moneyID).getLockedBalance() != 0)
+                return fail("price " + price + ": lock left");
+        }
+        return pass("waiting buys pay no less when cut, 100 cuts pay exactly the reservation");
+    }
+
+    private TestResult test_split_buyBelowLimit() {
+        resetRich(10);
+        place(playerOrder(Order.Type.LIMIT, -100, 101, bankAccountNr2)); // rests above the market
+        serverMarket.test_setCurrentMarketPrice(101);
+        long money = bankAccount1.getBank(moneyID).getBalance();
+        Order buy = lockedBuy(100, 199);
+        place(buy);
+        if (!buy.isFilled()) return fail("not filled: " + buy.getFilledVolume());
+        if (bankAccount1.getBank(moneyID).getBalance() != money - 101 || bankAccount1.getBank(moneyID).getLockedBalance() != 0)
+            return fail("free=" + bankAccount1.getBank(moneyID).getBalance() + " locked=" + bankAccount1.getBank(moneyID).getLockedBalance());
+        return pass("the unused part of the lock is free again");
+    }
+
+    private TestResult test_split_buyCancelled() {
+        resetRich(1000);
+        IServerBank money = bankAccount1.getBank(moneyID);
+        long free = money.getBalance();
+        Order buy = lockedBuy(100, 150);
+        place(buy);
+        place(playerOrder(Order.Type.MARKET, -37, 1000, bankAccountNr2));
+        sm().cancelOrdersOfBankAccount(bankAccountNr1);
+        // 37 cost ceil(150) - ceil(94.5) = 55
+        if (money.getLockedBalance() != 0 || money.getBalance() != free - 55)
+            return fail("free=" + money.getBalance() + " locked=" + money.getLockedBalance());
+        return pass("cancel releases exactly the rest of the lock");
+    }
+
+    /** SM-554: ten levels of 0.09 at 0.82..0.91 are worth 77.85 raw: rounded once, not on every level. */
+    private TestResult test_rounding_thinLevels() {
+        for (boolean buys : new boolean[]{true, false}) {
+            resetRich(buys ? 81 : 92);
+            for (long p = 82; p <= 91; p++)
+                serverMarket.putOrder(new Order(serverMarket.getItemID(), Order.Type.LIMIT, buys ? -9 : 9, p, 0));
+            serverMarket.update();
+            long expected = buys ? 78 : 77;
+            if (buys && DepthSimulation.simulateBuy(sm().getOrderbook(), 1000, 81).dollarAmount() != expected
+                    || !buys && DepthSimulation.simulateSell(sm().getOrderbook(), 90, 92).dollarAmount() != expected)
+                return fail("simulation differs, buys=" + buys);
+            long money = balance(bankAccount2, moneyID);
+            place(playerOrder(Order.Type.MARKET, buys ? 90 : -90, 100, bankAccountNr2));
+            long moved = Math.abs(balance(bankAccount2, moneyID) - money);
+            if (moved != expected)
+                return fail((buys ? "paid " : "got ") + moved + " expected " + expected);
+        }
+        return pass("thin levels are rounded once per order");
+    }
+
+    /**
+     * SM-554: one walk over bot orders, waiting player orders and virtual volume. Each player order is rounded for
+     * itself, bots and virtual volume once together: both players get exactly these sums.
+     */
+    private TestResult test_rounding_mixedWalk() {
+        ItemID item = serverMarket.getItemID();
+        for (boolean buys : new boolean[]{true, false}) {
+            resetRich(buys ? 81 : 92);
+            serverMarket.test_setDefaultVolumeProviderFunction(p -> Math.abs(p - 0.85) < 0.001 ? 0.095f : 0f); // 9 raw at 0.85
+            serverMarket.test_resetVirtualOrderBookVolume();
+            long sign = buys ? -9 : 9;
+            for (long price : new long[]{82, buys ? 88 : 91}) // bot orders
+                place(new Order(item, Order.Type.LIMIT, sign, price, 0));
+            for (long price : new long[]{buys ? 83 : 84, buys ? 86 : 89}) // the other player
+                place(buys ? playerOrder(Order.Type.LIMIT, -9, price, bankAccountNr1) : lockedBuy(9, price));
+            // buy: ceil(22.95) = 23 + floor(7.47) + floor(7.74) = 37; sell: floor(23.22) = 23 + ceil(7.56) + ceil(8.01) = 40
+            long taker = buys ? 37 : 40, waiting = buys ? 14 : 17;
+            long simulated = buys ? DepthSimulation.simulateBuy(sm().getOrderbook(), 1000, 81).dollarAmount()
+                    : DepthSimulation.simulateSell(sm().getOrderbook(), 45, 92).dollarAmount();
+            long money1 = balance(bankAccount1, moneyID), money2 = balance(bankAccount2, moneyID);
+            long items1 = balance(bankAccount1, item), items2 = balance(bankAccount2, item);
+            place(playerOrder(Order.Type.MARKET, buys ? 45 : -45, buys ? 81 : 92, bankAccountNr2));
+            serverMarket.test_setDefaultVolumeProviderFunction(this::emptyVolumeDistribution);
+            serverMarket.test_resetVirtualOrderBookVolume();
+            long paid1 = balance(bankAccount1, moneyID) - money1, paid2 = balance(bankAccount2, moneyID) - money2;
+            long got1 = balance(bankAccount1, item) - items1, got2 = balance(bankAccount2, item) - items2;
+            if (simulated != taker || paid2 != (buys ? -taker : taker) || paid1 != (buys ? waiting : -waiting)
+                    || got2 != (buys ? 45 : -45) || got1 != (buys ? -18 : 18))
+                return fail("buys=" + buys + " simulated=" + simulated + " taker=" + paid2 + " waiting=" + paid1
+                        + " items=" + got2 + "/" + got1);
+        }
+        return pass("mixed walk: both sides get exactly their sums");
     }
 
     // ── SM-432: investment orders ─────────────────────────────────────────────

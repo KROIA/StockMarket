@@ -9,6 +9,7 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
@@ -178,6 +179,8 @@ public final class DisplayViewLogic {
         tag.putDouble("zoom", candles);
         if (timeframeMs != null)
             tag.putLong("candleDeltaMs", timeframeMs);
+        if (CandlestickChart.checkedViewport(tag) == null) // SM-539
+            throw new LuaFailure("view out of range");
         return tag;
     }
 

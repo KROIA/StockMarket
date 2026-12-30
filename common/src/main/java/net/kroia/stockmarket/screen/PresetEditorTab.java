@@ -7,18 +7,27 @@ import net.kroia.modutilities.gui.elements.ItemSelectionView;
 import net.kroia.modutilities.gui.elements.base.ListView;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetManager;
 import net.kroia.stockmarket.api.preset.IAsyncPresetManager;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
+import net.kroia.stockmarket.screen.uiElements.UiTexts;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Tab content element for editing market preset prices and abundance values.
@@ -32,7 +41,7 @@ import java.util.*;
  * | Ore        | ...                          |
  * | Food       |                              |
  * | ...        |                              |
- * |            | [Save Changes]               |
+ * |            | [status]              [Save] |
  * +------------+------------------------------+
  * </pre>
  */
@@ -40,7 +49,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
 
     private static class Texts {
         private static final String PREFIX = "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.";
-        public static final Component SEARCH = Component.translatable(PREFIX + "search");
+        public static final Component SEARCH_ITEM = Component.translatable(PREFIX + "search_item");
+        public static final Component SEARCH_CATEGORY = Component.translatable(PREFIX + "search_category");
         public static final Component CATEGORY_SEARCH_TOOLTIP = Component.translatable(PREFIX + "category_search.tooltip");
         public static final Component SAVE = Component.translatable(PREFIX + "save");
         public static final Component PRICE = Component.translatable(PREFIX + "price");
@@ -49,12 +59,16 @@ public class PresetEditorTab extends StockMarketGuiElement {
         public static final Component MAX_ORDER = Component.translatable(PREFIX + "max_order");
         public static final Component MAX_ORDER_TOOLTIP = Component.translatable(PREFIX + "max_order_tooltip");
         public static final Component SAVED_OK = Component.translatable(PREFIX + "saved_ok");
-        public static final Component SAVE_FAILED = Component.translatable(PREFIX + "save_failed");
+        public static final String SAVE_FAILED = PREFIX + "save_failed";
+        public static final String DELETE_FAILED = PREFIX + "delete_failed";
+        public static final Component SAVE_PICKER_OPEN = Component.translatable(PREFIX + "save.picker_open");
 
         // Category/item management labels
         public static final Component NEW_CATEGORY = Component.translatable(PREFIX + "new_category");
         public static final Component RENAME = Component.translatable(PREFIX + "rename");
         public static final Component DELETE = Component.translatable(PREFIX + "delete");
+        public static final Component DELETE_TITLE = Component.translatable(PREFIX + "delete_question.title");
+        public static final String DELETE_QUESTION = PREFIX + "delete_question";
         public static final Component ADD_ITEM = Component.translatable(PREFIX + "add_item");
         public static final Component CONFIRM = Component.translatable(PREFIX + "confirm");
 
@@ -81,15 +95,17 @@ public class PresetEditorTab extends StockMarketGuiElement {
     // Scrollable list of preset entry widgets
     private final ListView itemGridView;
     // Save button at the bottom
-    private final Button saveButton;
+    private final ApplyButton saveButton; // amber while something is unsaved
 
     // Currently selected category name (null = none)
     private @Nullable String selectedCategory;
     // Dirty flag for deferred grid rebuild
     private boolean itemGridDirty = false;
 
-    // Tracks edited presets: uniqueKey -> edited MarketPreset with updated price/abundance
-    private final Map<String, MarketPreset> editedPresets = new HashMap<>();
+    // SM-552: unsaved edits and item changes, kept with the category they belong to
+    private PresetEdits edits = new PresetEdits();
+    // SM-550: result of the last Save / Delete
+    private final Label statusLabel = new Label("");
     // Cached categories fetched asynchronously from the server
     private final List<MarketPresetCategory> cachedCategories = new ArrayList<>();
 
@@ -100,6 +116,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
 
     // Inline text input for new/rename category (shown/hidden dynamically)
     private final TextBox categoryNameInput;
+    private final Label nameRefusedLabel = new Label("");
     private final Button categoryNameConfirmButton;
     private boolean showCategoryNameInput = false;
     private boolean isCategoryRename = false; // true = rename mode, false = new category mode
@@ -118,9 +135,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
     private final Button cancelAddFromInventoryButton;
     private boolean addFromInventoryMode = false;
 
-    // Track whether the current category has been modified (items added/removed)
-    private boolean categoryModified = false;
-
     // SM-504: told after every successful preset save so the other tabs reload their preset lists
     private @Nullable Runnable onPresetsChanged;
     public void setOnPresetsChanged(@Nullable Runnable callback) { this.onPresetsChanged = callback; }
@@ -137,16 +151,18 @@ public class PresetEditorTab extends StockMarketGuiElement {
         catLayout.stretchY = false;
         categoryListView.setLayout(catLayout);
 
-        categorySearchLabel = new Label(Texts.SEARCH.getString());
+        categorySearchLabel = new Label(Texts.SEARCH_CATEGORY.getString());
         categorySearchLabel.setAlignment(Label.Alignment.LEFT);
         categorySearchField = new TextBox();
+        categorySearchField.setMaxChars(50);
         categorySearchField.setHoverTooltipSupplier(() -> Texts.CATEGORY_SEARCH_TOOLTIP.getString());
         categorySearchField.setOnTextChanged(s -> buildCategoryButtons());
 
         // Search bar
-        searchLabel = new Label(Texts.SEARCH.getString());
+        searchLabel = new Label(Texts.SEARCH_ITEM.getString());
         searchLabel.setAlignment(Label.Alignment.RIGHT);
         searchField = new TextBox();
+        searchField.setMaxChars(50);
         searchField.setOnTextChanged(s -> itemGridDirty = true);
 
         // Scrollable item list
@@ -157,17 +173,14 @@ public class PresetEditorTab extends StockMarketGuiElement {
         itemGridView.setLayout(layout);
 
         // Save button
-        saveButton = new Button(Texts.SAVE.getString(), this::onSaveClicked);
-        saveButton.setBackgroundColor(0xFF2d8a4e);
-        saveButton.setHoverColor(0xFF238b40);
-        saveButton.setPressedColor(0xFF1a6b30);
+        saveButton = new ApplyButton(Texts.SAVE.getString(), this::onSaveClicked);
+        saveButton.setHoverTooltipSupplier(() -> addItemMode || addFromInventoryMode ? Texts.SAVE_PICKER_OPEN.getString() : "");
 
         // Category management buttons
         newCategoryButton = new Button(Texts.NEW_CATEGORY.getString(), this::onNewCategoryClicked);
         renameCategoryButton = new Button(Texts.RENAME.getString(), this::onRenameCategoryClicked);
         deleteCategoryButton = new Button(Texts.DELETE.getString(), this::onDeleteCategoryClicked);
-        deleteCategoryButton.setBackgroundColor(0xFFc0392b);
-        deleteCategoryButton.setHoverColor(0xFFe74c3c);
+        GuiColors.setButtonColor(deleteCategoryButton, GuiColors.DANGER);
 
         // Inline category name input (hidden by default)
         categoryNameInput = new TextBox();
@@ -181,10 +194,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
 
         // Add/Cancel item buttons
         addItemButton = new Button(Texts.ADD_ITEM.getString(), this::onAddItemClicked);
-        addItemButton.setBackgroundColor(0xFF2980b9);
-        addItemButton.setHoverColor(0xFF3498db);
         // T-154: Cancel became a small square "X" button in the picker header row.
-        cancelAddItemButton = new Button("X", this::onCancelAddItemClicked);
+        cancelAddItemButton = new CloseButton(this::onCancelAddItemClicked);
         cancelAddItemButton.setHoverTooltipSupplier(Texts.CLOSE_PICKER::getString);
         cancelAddItemButton.setEnabled(false);
 
@@ -198,19 +209,10 @@ public class PresetEditorTab extends StockMarketGuiElement {
         inventoryPickerView.setEnabled(false);
 
         addFromInventoryButton = new Button(Texts.ADD_FROM_INVENTORY.getString(), this::onAddFromInventoryClicked);
-        addFromInventoryButton.setBackgroundColor(0xFF2980b9);
-        addFromInventoryButton.setHoverColor(0xFF3498db);
         // T-154: Cancel became a small square "X" button in the picker header row.
-        cancelAddFromInventoryButton = new Button("X", this::onCancelAddFromInventoryClicked);
+        cancelAddFromInventoryButton = new CloseButton(this::onCancelAddFromInventoryClicked);
         cancelAddFromInventoryButton.setHoverTooltipSupplier(Texts.CLOSE_PICKER::getString);
         cancelAddFromInventoryButton.setEnabled(false);
-
-        // T-155 fix B: red background on the close "X" buttons so the destructive
-        // close action stands out. Matches deleteCategoryButton's red palette.
-        cancelAddItemButton.setBackgroundColor(0xFFc0392b);
-        cancelAddItemButton.setHoverColor(0xFFe74c3c);
-        cancelAddFromInventoryButton.setBackgroundColor(0xFFc0392b);
-        cancelAddFromInventoryButton.setHoverColor(0xFFe74c3c);
 
         // Add children
         addChild(categorySearchLabel);
@@ -220,10 +222,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         addChild(searchField);
         addChild(itemGridView);
         addChild(saveButton);
+        addChild(statusLabel);
         addChild(newCategoryButton);
         addChild(renameCategoryButton);
         addChild(deleteCategoryButton);
         addChild(categoryNameInput);
+        nameRefusedLabel.setEnabled(false);
+        addChild(nameRefusedLabel);
         addChild(categoryNameConfirmButton);
         addChild(itemSelectionView);
         addChild(addItemButton);
@@ -303,6 +308,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
     private void onCategorySelected(String category) {
         selectedCategory = category;
         searchField.setText("");
+        statusLabel.setText("");
         rebuildItemGrid();
     }
 
@@ -333,18 +339,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
             }
 
             // Use edited values if available, otherwise use original preset values
-            String key = preset.getUniqueKey();
-            float price = preset.getDefaultPrice();
-            float abundance = preset.getNaturalAbundance();
-            long maxOrder = preset.getMaxOrderVolume();
-            MarketPreset edited = editedPresets.get(key);
-            if (edited != null) {
-                price = edited.getDefaultPrice();
-                abundance = edited.getNaturalAbundance();
-                maxOrder = edited.getMaxOrderVolume();
-            }
-
-            PresetEntryWidget entry = new PresetEntryWidget(stack, preset, price, abundance, maxOrder);
+            PresetEntryWidget entry = new PresetEntryWidget(stack, preset, edits.shown(selectedCategory, preset));
             itemGridView.addChild(entry);
         }
     }
@@ -370,6 +365,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         if (pm == null) return;
 
         String toDelete = selectedCategory;
+        // SM-550: ask first
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(), Texts.DELETE_TITLE.getString(),
+                Component.translatable(Texts.DELETE_QUESTION, toDelete).getString(), Texts.DELETE.getString(),
+                () -> deleteCategory(pm, toDelete)).danger());
+    }
+
+    private void deleteCategory(IAsyncPresetManager pm, String toDelete) {
         pm.deleteCategoryAsync(toDelete).thenAccept(success -> {
             runNextTick(() -> {
                 if (success) {
@@ -377,13 +379,12 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     if (selectedCategory != null && selectedCategory.equals(toDelete)) {
                         selectedCategory = cachedCategories.isEmpty() ? null : cachedCategories.get(0).getCategory();
                     }
-                    editedPresets.clear();
-                    categoryModified = false;
+                    edits.drop(toDelete);
                     presetsChanged();
                     buildCategoryButtons();
                     rebuildItemGrid();
                 } else {
-                    warn("Failed to delete category: " + toDelete);
+                    showStatus(Component.translatable(Texts.DELETE_FAILED, toDelete).getString(), false);
                 }
             });
         });
@@ -396,6 +397,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         IAsyncPresetManager pm = getPresetManager();
         if (pm == null) return;
 
+        // SM-541: a taken name too, because saving a "new" category would replace the existing one with an empty one
+        boolean unchanged = isCategoryRename && name.equals(selectedCategory);
+        if (!unchanged && (!MarketPresetManager.isValidName(name) || findCategory(name) != null)) {
+            showNameRefused(name);
+            return;
+        }
+
         if (isCategoryRename) {
             if (selectedCategory == null) return;
             String oldName = selectedCategory;
@@ -404,11 +412,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     if (success) {
                         MarketPresetCategory cat = findCategory(oldName);
                         if (cat != null) cat.setCategory(name);
+                        edits.rename(oldName, name);
                         selectedCategory = name;
                         presetsChanged();
                         buildCategoryButtons();
                     } else {
-                        warn("Failed to rename category");
+                        showNameRefused(name);
+                        return;
                     }
                     showCategoryNameInput(false);
                 });
@@ -421,12 +431,11 @@ public class PresetEditorTab extends StockMarketGuiElement {
                         cachedCategories.add(newCat);
                         presetsChanged();
                         selectedCategory = name;
-                        editedPresets.clear();
-                        categoryModified = false;
                         buildCategoryButtons();
                         rebuildItemGrid();
                     } else {
-                        warn("Failed to create category");
+                        showNameRefused(name);
+                        return;
                     }
                     showCategoryNameInput(false);
                 });
@@ -434,7 +443,15 @@ public class PresetEditorTab extends StockMarketGuiElement {
         }
     }
 
+    /** The name input stays open, with the reason above the item grid. */
+    private void showNameRefused(String name) {
+        nameRefusedLabel.setText(Component.translatable("message.stockmarket.preset_category_refused", name).getString());
+        nameRefusedLabel.setEnabled(true);
+        layoutChanged();
+    }
+
     private void showCategoryNameInput(boolean show) {
+        nameRefusedLabel.setEnabled(false);
         showCategoryNameInput = show;
         categoryNameInput.setEnabled(show);
         categoryNameConfirmButton.setEnabled(show);
@@ -457,7 +474,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
         addFromInventoryButton.setEnabled(false);
         searchLabel.setEnabled(false);
         searchField.setEnabled(false);
-        saveButton.setEnabled(false);
+        saveButton.setInteractive(false);
         layoutChanged();
     }
 
@@ -479,7 +496,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
         addFromInventoryButton.setEnabled(true);
         searchLabel.setEnabled(true);
         searchField.setEnabled(true);
-        saveButton.setEnabled(true);
+        saveButton.setInteractive(true);
         layoutChanged();
     }
 
@@ -506,7 +523,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
         MarketPreset newPreset = new MarketPreset(itemId, components, 10.0f, 100.0f); // price 10, abundance 100
 
         category.getPresets().add(newPreset);
-        categoryModified = true;
+        edits.changed(selectedCategory);
     }
 
     private void onItemSelectedFromPicker(ItemStack stack) {
@@ -539,7 +556,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
         addFromInventoryButton.setEnabled(false);
         searchLabel.setEnabled(false);
         searchField.setEnabled(false);
-        saveButton.setEnabled(false);
+        saveButton.setInteractive(false);
         // layoutChanged() will size the picker view; rebuildInventoryPicker()
         // needs those bounds to compute cell sizes so we call it after.
         layoutChanged();
@@ -569,7 +586,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
         addFromInventoryButton.setEnabled(true);
         searchLabel.setEnabled(true);
         searchField.setEnabled(true);
-        saveButton.setEnabled(true);
+        saveButton.setInteractive(true);
         inventoryPickerView.removeChilds();
         layoutChanged();
     }
@@ -719,51 +736,79 @@ public class PresetEditorTab extends StockMarketGuiElement {
         if (category == null) return;
 
         category.getPresets().removeIf(p -> p.getUniqueKey().equals(preset.getUniqueKey()));
-        editedPresets.remove(preset.getUniqueKey());
-        categoryModified = true;
+        edits.remove(selectedCategory, preset.getUniqueKey());
         itemGridDirty = true;
     }
 
     // ---- Save ----
 
     /**
-     * Saves the current category with any price/abundance edits and structural changes
-     * (added/removed items) to the server.
+     * SM-552: saves every category with unsaved price/abundance edits or added/removed items, not only the
+     * shown one. A category that could not be saved keeps its edits and is named in the status line.
      */
     private void onSaveClicked() {
-        if (selectedCategory == null) return;
+        save(ok -> {});
+    }
 
-        // Nothing to save if no edits and no structural changes
-        if (editedPresets.isEmpty() && !categoryModified) return;
+    /** @return true while an edit, an added or a removed item is not saved (SM-550) */
+    public boolean isUnsaved() {
+        return !isUntrustedSlave() && !edits.pending().isEmpty();
+    }
 
-        MarketPresetCategory category = findCategory(selectedCategory);
-        if (category == null) return;
+    /** SM-550: drops every unsaved change and shows the server's categories again. */
+    public void discard() {
+        edits = new PresetEdits();
+        statusLabel.setText("");
+        loadCategoriesFromServer();
+    }
 
-        // Apply any pending price/abundance edits to the cached category
-        for (Map.Entry<String, MarketPreset> entry : editedPresets.entrySet()) {
-            List<MarketPreset> presets = category.getPresets();
-            for (int i = 0; i < presets.size(); i++) {
-                if (presets.get(i).getUniqueKey().equals(entry.getKey())) {
-                    presets.set(i, entry.getValue());
-                    break;
-                }
-            }
-        }
-
+    /**
+     * Saves every category with unsaved changes.
+     *
+     * @param done told on the client thread whether the server stored all of them
+     */
+    public void save(Consumer<Boolean> done) {
         IAsyncPresetManager pm = getPresetManager();
         if (pm == null) return;
 
-        pm.saveCategoryAsync(category).thenAccept(success -> {
-            runNextTick(() -> {
-                if (success) {
-                    editedPresets.clear();
-                    categoryModified = false;
-                    presetsChanged();
-                } else {
-                    warn(Texts.SAVE_FAILED.getString());
-                }
-            });
-        });
+        List<String> failed = new ArrayList<>();
+        List<CompletableFuture<Void>> saves = new ArrayList<>();
+        for (String name : edits.pending()) {
+            MarketPresetCategory category = findCategory(name);
+            if (category == null) {
+                edits.drop(name);
+                continue;
+            }
+            PresetEdits.Sent sent = edits.send(category);
+            saves.add(pm.saveCategoryAsync(category).handle((success, error) -> {
+                runNextTick(() -> {
+                    if (error == null && Boolean.TRUE.equals(success)) {
+                        edits.saved(sent);
+                        presetsChanged();
+                    } else {
+                        edits.failed(sent);
+                        failed.add(name);
+                    }
+                });
+                return null;
+            }));
+        }
+        if (saves.isEmpty()) {
+            done.accept(true);
+            return;
+        }
+        statusLabel.setText("");
+        // queued after the per-category tasks above, so "failed" is complete
+        CompletableFuture.allOf(saves.toArray(new CompletableFuture[0])).thenRun(() -> runNextTick(() -> {
+            showStatus(failed.isEmpty() ? Texts.SAVED_OK.getString()
+                    : Component.translatable(Texts.SAVE_FAILED, String.join(", ", failed)).getString(), failed.isEmpty());
+            done.accept(failed.isEmpty());
+        }));
+    }
+
+    private void showStatus(String text, boolean ok) {
+        statusLabel.setText(text);
+        statusLabel.setTextColor(ok ? GuiColors.SUCCESS_TEXT : GuiColors.ERROR_TEXT);
     }
 
     private @Nullable MarketPresetCategory findCategory(String name) {
@@ -781,12 +826,14 @@ public class PresetEditorTab extends StockMarketGuiElement {
             rebuildItemGrid();
         }
 
+        saveButton.setUnsaved(!edits.pending().isEmpty());
+
         // Highlight the selected category button. The buttons show translated names (SM-373),
         // so compare the stored name of the category built at the same index.
         for (int i = 0; i < categoryButtons.size(); i++) {
             boolean selected = i < visibleCategories.size()
                     && visibleCategories.get(i).getCategory().equals(selectedCategory);
-            categoryButtons.get(i).setBackgroundColor(selected ? 0xFF4a6fa5 : Button.DEFAULT_BACKGROUND_COLOR);
+            categoryButtons.get(i).setBackgroundColor(selected ? GuiColors.SELECTED : Button.DEFAULT_BACKGROUND_COLOR);
         }
     }
 
@@ -878,7 +925,9 @@ public class PresetEditorTab extends StockMarketGuiElement {
             searchField.setBounds(searchLabel.getRight() + spacing, padding, rightWidth - searchLabelWidth - spacing, 15);
 
             int btnHeight = eh;
-            saveButton.setBounds(rightX, padding + height - btnHeight, rightWidth, btnHeight);
+            int saveWidth = rightWidth / 3; // SM-550: status line left of Save
+            statusLabel.setBounds(rightX, padding + height - btnHeight, rightWidth - saveWidth - spacing, btnHeight);
+            saveButton.setBounds(rightX + rightWidth - saveWidth, padding + height - btnHeight, saveWidth, btnHeight);
             // T-152: split the add-item row into two side-by-side buttons — registry
             // picker on the left, inventory picker on the right.
             int addRowY = saveButton.getTop() - spacing - btnHeight;
@@ -888,6 +937,10 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     rightWidth - halfWidth - spacing, btnHeight);
 
             int gridTop = searchLabel.getBottom() + spacing;
+            if (nameRefusedLabel.isEnabled()) {
+                nameRefusedLabel.setBounds(rightX, gridTop, rightWidth, 15);
+                gridTop = nameRefusedLabel.getBottom() + spacing;
+            }
             int gridHeight = addRowY - spacing - gridTop;
             itemGridView.setBounds(rightX, gridTop, rightWidth, gridHeight);
         }
@@ -912,16 +965,16 @@ public class PresetEditorTab extends StockMarketGuiElement {
         // Toggles MarketPreset.orderbookEnabled — propagates into MarketSettings.virtualOrderbookEnabled
         // when a market is created from this preset.
         private final CheckBox orderbookEnabledCheckBox;
-        // Toggles MarketPreset.ignorePluginAutosubscribe — propagates into MarketSettings so the
+        // Unchecked sets MarketPreset.ignorePluginAutosubscribe — propagates into MarketSettings so the
         // ServerPluginManager skips this market in autoSubscribeNewMarket.
-        private final CheckBox ignoreAutosubscribeCheckBox;
+        private final CheckBox autosubscribeCheckBox; // shows the inverse of the stored "ignore" flag (SM-551)
         private final Button removeButton;
         private final MarketPreset originalPreset;
         private final String presetKey;
-        /** True while the row is too narrow for the full checkbox labels (SM-365): the tooltips then name them. */
-        private boolean checkboxesCut = false;
+        /** False while the constructor fills the controls, so showing a row does not count as an edit (SM-552). */
+        private final boolean built;
 
-        PresetEntryWidget(ItemStack stack, MarketPreset preset, float currentPrice, float currentAbundance, long currentMaxOrder) {
+        PresetEntryWidget(ItemStack stack, MarketPreset preset, MarketPreset current) {
             super();
             this.originalPreset = preset;
             this.presetKey = preset.getUniqueKey();
@@ -932,73 +985,55 @@ public class PresetEditorTab extends StockMarketGuiElement {
             // Custom tooltip with enchantment/potion names via ClientPlayerUtilities
             String itemTooltip = ClientPlayerUtilities.getItemDisplayText(stack);
             itemView.setHoverTooltipSupplier(() -> itemTooltip);
-            itemView.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
-            itemView.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
-            nameLabel = new Label(stack.getHoverName().getString());
+            nameLabel = UiTexts.shorten(new Label(stack.getHoverName().getString()));
 
             priceLabel = new Label(Texts.PRICE.getString());
             priceLabel.setAlignment(Label.Alignment.RIGHT);
 
             priceTextBox = new TextBox();
             priceTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 6));
-            priceTextBox.setText(formatFloat(currentPrice));
+            priceTextBox.setText(formatFloat(current.getDefaultPrice()));
             priceTextBox.setOnTextChanged(this::onPriceChanged);
 
             abundanceLabel = new Label(Texts.ABUNDANCE.getString());
             abundanceLabel.setAlignment(Label.Alignment.RIGHT);
             abundanceLabel.setHoverTooltipSupplier(Texts.ABUNDANCE_TOOLTIP::getString);
-            abundanceLabel.setHoverTooltipMousePositionAlignment(Alignment.BOTTOM);
-            abundanceLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             abundanceTextBox = new TextBox();
             abundanceTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 6));
-            abundanceTextBox.setText(formatFloat(currentAbundance));
+            abundanceTextBox.setText(formatFloat(current.getNaturalAbundance()));
             abundanceTextBox.setOnTextChanged(this::onAbundanceChanged);
 
             maxOrderLabel = new Label(Texts.MAX_ORDER.getString());
             maxOrderLabel.setAlignment(Label.Alignment.RIGHT);
             maxOrderLabel.setHoverTooltipSupplier(Texts.MAX_ORDER_TOOLTIP::getString);
-            maxOrderLabel.setHoverTooltipMousePositionAlignment(Alignment.BOTTOM);
-            maxOrderLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             maxOrderTextBox = new TextBox();
             maxOrderTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 0));
-            maxOrderTextBox.setText(Long.toString(currentMaxOrder));
+            maxOrderTextBox.setText(Long.toString(current.getMaxOrderVolume()));
             maxOrderTextBox.setOnTextChanged(t -> onFieldChanged());
 
             orderbookEnabledCheckBox = new CheckBox(Component.translatable(
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled").getString(),
                     this::onOrderbookEnabledChanged);
-            orderbookEnabledCheckBox.setHoverTooltipSupplier(() -> checkboxTooltip(orderbookEnabledCheckBox,
-                    "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled.tooltip"));
-            orderbookEnabledCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            // Anchor the tooltip's TOP-RIGHT corner at the mouse so it renders to the LEFT
-            // of the cursor — the checkboxes sit near the right edge of the row and a
-            // default (top-left) anchor would push the tooltip off the visible area.
-            orderbookEnabledCheckBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
+            orderbookEnabledCheckBox.setHoverTooltipSupplier(() ->
+                    Component.translatable("gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled.tooltip").getString());
 
-            ignoreAutosubscribeCheckBox = new CheckBox(Component.translatable(
+            autosubscribeCheckBox = new CheckBox(Component.translatable(
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe").getString(),
                     this::onIgnoreAutosubscribeChanged);
             // Initialize both checked states only after both fields are non-null:
             // setChecked fires the change listener → writeBack() reads both boxes.
-            orderbookEnabledCheckBox.setChecked(preset.isOrderbookEnabled());
-            ignoreAutosubscribeCheckBox.setChecked(preset.isIgnorePluginAutosubscribe());
-            ignoreAutosubscribeCheckBox.setHoverTooltipSupplier(() -> checkboxTooltip(ignoreAutosubscribeCheckBox,
-                    "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe.tooltip"));
-            ignoreAutosubscribeCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            ignoreAutosubscribeCheckBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
+            orderbookEnabledCheckBox.setChecked(current.isOrderbookEnabled());
+            autosubscribeCheckBox.setChecked(!current.isIgnorePluginAutosubscribe());
+            autosubscribeCheckBox.setHoverTooltipSupplier(() ->
+                    Component.translatable("gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe.tooltip").getString());
 
             removeButton = new Button("x", () -> removePresetFromCategory(originalPreset));
-            removeButton.setBackgroundColor(0xFFe8711c);
-            removeButton.setHoverColor(0xFFe04c12);
-            // Tooltip clarifies the destructive action — anchor at TOP_RIGHT so it
-            // renders to the LEFT of the cursor (the button sits at the row's far right).
+            GuiColors.setButtonColor(removeButton, GuiColors.DANGER);
             removeButton.setHoverTooltipSupplier(() ->
                     Component.translatable("gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.remove_preset.tooltip").getString());
-            removeButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            removeButton.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
 
             addChild(itemView);
             addChild(nameLabel);
@@ -1009,19 +1044,21 @@ public class PresetEditorTab extends StockMarketGuiElement {
             addChild(maxOrderLabel);
             addChild(maxOrderTextBox);
             addChild(orderbookEnabledCheckBox);
-            addChild(ignoreAutosubscribeCheckBox);
+            addChild(autosubscribeCheckBox);
             addChild(removeButton);
 
             setHeight(24);
+            built = true;
         }
 
         private void writeBack(float price, float abundance) {
+            if (!built) return;
             MarketPreset edited = new MarketPreset(
                     originalPreset.getItemId(), originalPreset.components(), price, abundance,
                     orderbookEnabledCheckBox.isChecked(),
-                    ignoreAutosubscribeCheckBox.isChecked());
+                    !autosubscribeCheckBox.isChecked());
             edited.setMaxOrderVolume(parseLong(maxOrderTextBox.getText(), originalPreset.getMaxOrderVolume()));
-            editedPresets.put(presetKey, edited);
+            edits.put(selectedCategory, presetKey, edited);
         }
 
         private void onFieldChanged() {
@@ -1063,9 +1100,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
         @Override
         protected void layoutChanged() {
             int w = getWidth() - 2 * padding;
-            int h = getHeight();
             int iconSize = 16;
-            int fieldHeight = h - 2;
+            int fieldHeight = 22;
             int removeBtnSize = 16;
 
             // SM-365: every width comes from its text's font width in the active language, so the
@@ -1080,22 +1116,16 @@ public class PresetEditorTab extends StockMarketGuiElement {
             // CheckBox gives its label: width - box (height - 4) - 5 px (same rule as PluginManagementScreen)
             int boxOnly = (fieldHeight - 4) + 5;
             int orderbookCheckboxWidth = textSlot(orderbookEnabledCheckBox.getText()) + boxOnly + 4;
-            int autosubCheckboxWidth = textSlot(ignoreAutosubscribeCheckBox.getText()) + boxOnly + 4;
+            int autosubCheckboxWidth = textSlot(autosubscribeCheckBox.getText()) + boxOnly + 4;
 
             int reservedFixed = iconSize + priceLabelWidth + priceFieldWidth + abundanceLabelWidth
                     + abundanceFieldWidth + maxOrderLabelWidth + maxOrderFieldWidth + removeBtnSize + 10 * spacing;
-            int minNameWidth = 40;
             int nameLabelWidth = w - reservedFixed - orderbookCheckboxWidth - autosubCheckboxWidth;
-            checkboxesCut = nameLabelWidth < minNameWidth;
-            if (checkboxesCut) {
-                // Too narrow for both full checkbox labels: they share what is left in proportion
-                // and their tooltips start with the full label.
-                nameLabelWidth = minNameWidth;
-                int needed = orderbookCheckboxWidth + autosubCheckboxWidth;
-                int checkboxTotal = Math.max(2 * boxOnly, w - reservedFixed - nameLabelWidth);
-                orderbookCheckboxWidth = Math.max(boxOnly, checkboxTotal * orderbookCheckboxWidth / needed);
-                autosubCheckboxWidth = Math.max(boxOnly, checkboxTotal - orderbookCheckboxWidth);
-            }
+            // Too narrow for both checkbox labels: they get a second line (the list reads the new height).
+            boolean twoLines = nameLabelWidth < 40;
+            if (twoLines) nameLabelWidth = Math.max(0, w - reservedFixed);
+            int h = fieldHeight + 2; // height of the first line
+            setHeight(twoLines ? h + fieldHeight : h);
 
             itemView.setBounds(padding, (h - iconSize) / 2, iconSize, iconSize);
             nameLabel.setBounds(itemView.getRight() + spacing, 1, nameLabelWidth, fieldHeight);
@@ -1114,13 +1144,14 @@ public class PresetEditorTab extends StockMarketGuiElement {
             maxOrderLabel.setBounds(abundanceTextBox.getRight() + spacing, 1, maxOrderLabelWidth, fieldHeight);
             maxOrderTextBox.setBounds(maxOrderLabel.getRight() + spacing, 1, maxOrderFieldWidth, fieldHeight);
 
-            orderbookEnabledCheckBox.setBounds(maxOrderTextBox.getRight() + spacing, 1,
-                    orderbookCheckboxWidth, fieldHeight);
-
-            ignoreAutosubscribeCheckBox.setBounds(orderbookEnabledCheckBox.getRight() + spacing, 1,
+            int checkboxX = twoLines ? nameLabel.getLeft() : maxOrderTextBox.getRight() + spacing;
+            int checkboxY = twoLines ? h : 1;
+            orderbookEnabledCheckBox.setBounds(checkboxX, checkboxY, orderbookCheckboxWidth, fieldHeight);
+            autosubscribeCheckBox.setBounds(orderbookEnabledCheckBox.getRight() + spacing, checkboxY,
                     autosubCheckboxWidth, fieldHeight);
 
-            removeButton.setBounds(ignoreAutosubscribeCheckBox.getRight() + spacing, (h - removeBtnSize) / 2, removeBtnSize, removeBtnSize);
+            removeButton.setBounds((twoLines ? maxOrderTextBox : autosubscribeCheckBox).getRight() + spacing,
+                    (h - removeBtnSize) / 2, removeBtnSize, removeBtnSize);
         }
 
         /** Width that shows {@code text} in full in a Label: font width plus its padding and 2 px. */
@@ -1128,11 +1159,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
             return getTextWidth(text) + 4;
         }
 
-        /** Checkbox tooltip: the full label first when {@link #checkboxesCut} cut it, then the description. */
-        private String checkboxTooltip(CheckBox box, String descriptionKey) {
-            String description = Component.translatable(descriptionKey).getString();
-            return checkboxesCut ? box.getText() + "\n" + description : description;
-        }
     }
 
     // ---- Utility ----

@@ -54,6 +54,7 @@ public class UserTestSuite extends TestSuite {
         addTest("slave_admin_command_without_flag_refused", () -> test_slaveAdminCommand_gate(false));
         addTest("op_deop_backup_need_level_2", this::test_opDeopBackup_needLevel2);
         addTest("manage_node_visible_to_level_0_player", this::test_manageNode_visibleToLevel0Player);
+        addTest("admin_command_completions_only_for_admins", this::test_adminCompletions); // SM-554
         addTest("duplicate_name_self_op_flags_executor", this::test_duplicateName_selfOpFlagsExecutor);
         addTest("duplicate_name_lookup_refuses_ambiguous", this::test_duplicateName_lookupRefusesAmbiguous);
         addTest("duplicate_name_join_marks_old_stale", this::test_duplicateName_joinMarksOldStale);
@@ -454,6 +455,40 @@ public class UserTestSuite extends TestSuite {
         return assertTrue("level-0 player can use /stockmarket manage",
                 manage.canUse(players.get(0).createCommandSourceStack().withPermission(0))); // mc<=1.21.10
                 //manage.canUse(players.get(0).createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.forLevel(net.minecraft.server.permissions.PermissionLevel.byId(0))))); // mc>=1.21.11
+    }
+
+    /**
+     * SM-554: {@code news stop <Tab>} answers only StockMarket admins. The master switches the player's flag both ways;
+     * a slave checks against the flag the master holds.
+     */
+    private TestResult test_adminCompletions() {
+        if (backend == null || backend.MARKET_MANAGER == null || stockmarketNode() == null) return skip("no server instances");
+        List<ServerPlayer> players = getServer().getPlayerList().getPlayers();
+        if (players.isEmpty()) return skip("no online player");
+        ServerPlayer player = players.get(0);
+        UUID uuid = player.getUUID();
+        boolean slave = backend.MARKET_MANAGER.isSlave();
+        if (slave && !net.kroia.stockmarket.util.MultiServerUtils.canInteractWithStockMarket())
+            return skip("not connected to the master");
+        net.kroia.stockmarket.api.marketmanager.IAsyncMarketManager master = backend.MARKET_MANAGER.getAsync();
+        boolean before = Boolean.TRUE.equals(await(master.isStockmarketAdminAsync(uuid), SLAVE_WAIT_MS));
+        var dispatcher = getServer().getCommands().getDispatcher();
+        CommandSourceStack source = player.createCommandSourceStack().withPermission(0); // mc<=1.21.10
+        //CommandSourceStack source = player.createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.forLevel(net.minecraft.server.permissions.PermissionLevel.byId(0))); // mc>=1.21.11
+        try {
+            for (boolean flag : slave ? new boolean[]{before} : new boolean[]{false, true}) {
+                if (!slave) await(master.setStockmarketAdminModeAsync(uuid, flag), SLAVE_WAIT_MS);
+                var future = dispatcher.getCompletionSuggestions(dispatcher.parse("stockmarket news stop ", source));
+                if (!pumpUntil(future::isDone, SLAVE_WAIT_MS)) return fail("no completions answer");
+                List<String> texts = future.join().getList().stream().map(s -> s.getText()).toList();
+                TestResult r = flag ? assertTrue("admin gets 'all', got " + texts, texts.contains("all"))
+                        : assertTrue("no completions without the admin flag, got " + texts, texts.isEmpty());
+                if (!r.passed()) return r;
+            }
+            return pass("admin command completions follow the StockMarket admin flag");
+        } finally {
+            if (!slave) await(master.setStockmarketAdminModeAsync(uuid, before), SLAVE_WAIT_MS);
+        }
     }
 
     private com.mojang.brigadier.tree.CommandNode<CommandSourceStack> stockmarketNode() {

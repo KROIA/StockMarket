@@ -2,6 +2,9 @@ package net.kroia.stockmarket.screen.uiElements;
 
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.data.table.record.OrderRecordStruct;
@@ -33,13 +36,14 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
     private static final int MAX_RESULTS = 100;
     private static final long AUTO_REFRESH_INTERVAL_MS = 3000;
     private static final DateTimeFormatter TIME_FORMATTER =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault());
+            DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.systemDefault());
 
     private final VerticalListView recordListView;
     private final Button clearButton;
 
     // Dirty-flag for deferred rebuild
-    private boolean needsRebuild = false;
+    private boolean needsRebuild = true; // SM-551: builds the "Loading..." line
+    private boolean loaded = false;
     private List<OrderRecordStruct> pendingRecords = new ArrayList<>();
     private long lastRefreshMs = 0;
     /** One {@link OrderHistoryRequest} at a time, released even when the request fails. */
@@ -60,9 +64,9 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
         recordListView.setLayout(layout);
         addChild(recordListView);
 
-        clearButton = new Button(Component.translatable("gui.stockmarket.order_history_panel.clear").getString(), this::onClearHistory);
-        clearButton.setBackgroundColor(0xFFe8711c);
-        clearButton.setHoverColor(0xFFe04c12);
+        clearButton = new Button(Component.translatable("gui.stockmarket.order_history_panel.clear").getString(), this::askClearHistory);
+        GuiColors.setButtonColor(clearButton, GuiColors.DANGER);
+        UiTexts.tip(clearButton, "gui.stockmarket.order_history_panel.clear.tooltip"); // SM-550
         addChild(clearButton);
 
         // Restore persisted clear timestamp so previously cleared records stay hidden across sessions
@@ -99,10 +103,17 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
      */
     public void updateRecords(List<OrderRecordStruct> records) {
         List<OrderRecordStruct> next = records != null ? new ArrayList<>(records) : new ArrayList<>();
-        if (next.equals(pendingRecords)) return; // unchanged -> keep current widgets
+        if (loaded && next.equals(pendingRecords)) return; // unchanged -> keep current widgets
+        loaded = true;
         pendingRecords = next;
         needsRebuild = true;
     }
+
+    /** @return the number of listed records, -1 before the first answer (SM-551) */
+    public int getRowCount() {
+        return loaded ? rowCount : -1;
+    }
+    private int rowCount = 0;
 
     /**
      * Applies a pending {@link #updateRecords} now, as the next frame does ({@link #render()} calls it).
@@ -145,6 +156,17 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
         if (!java.util.Objects.equals(this.currentMarketID, marketID)) needsRebuild = true;
         this.currentMarketID = marketID;
     }
+
+    /** SM-550 (R10): clearing the list asks first. */
+    private void askClearHistory() {
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(),
+                Component.translatable("gui.stockmarket.order_history_panel.clear.question_title").getString(),
+                Component.translatable("gui.stockmarket.order_history_panel.clear.question").getString(),
+                clearButton.getText(), this::onClearHistory).danger());
+    }
+
+    /** @return the "Clear" button (GUI tests) */
+    public Button getClearButton() { return clearButton; }
 
     /**
      * Hides all currently displayed records by setting a "cleared before" timestamp.
@@ -265,6 +287,9 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
         for (TimestampedEntry entry : allEntries) {
             recordListView.addChild(entry.widget());
         }
+        rowCount = allEntries.size();
+        if (allEntries.isEmpty())
+            recordListView.addChild(UiTexts.emptyLine(loaded, "order_history_panel.empty"));
 
         layoutChanged();
     }
@@ -306,14 +331,12 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
             addChild(typeLabel);
 
             // Amount (convert from backend to display values)
-            double realAmount = Math.abs(MarketManager.convertToRealAmountStatic(record.amount()));
-            amountLabel = new Label(String.format(Locale.ROOT, "%.2f", realAmount));
+            amountLabel = new Label(Numbers.amount(Math.abs(record.amount())));
             amountLabel.setTextFontScale(0.8f);
             addChild(amountLabel);
 
             // Price (convert from backend to display values)
-            double realPrice = MarketManager.convertToRealAmountStatic(record.price());
-            priceLabel = new Label("@ " + String.format(Locale.ROOT, "%.2f", realPrice));
+            priceLabel = new Label("@ " + Numbers.money(record.price()));
             priceLabel.setTextFontScale(0.8f);
             addChild(priceLabel);
 
@@ -341,8 +364,9 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
 
             itemIcon.setBounds(x, (h - iconSize) / 2, iconSize, iconSize);
             x += iconSize + s;
-            typeLabel.setBounds(x, 0, 30, h);
-            x += 30 + s;
+            int typeWidth = UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell");
+            typeLabel.setBounds(x, 0, typeWidth, h);
+            x += typeWidth + s;
             int remaining = w - x - s;
             int colWidth = remaining / 3;
             amountLabel.setBounds(x, 0, colWidth, h);
@@ -395,8 +419,8 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
             double sellAmount = Math.abs(MarketManager.convertToRealAmountStatic(sellLeg.amount()));
             double buyAmount = Math.abs(MarketManager.convertToRealAmountStatic(buyLeg.amount()));
             tradeLabel = new Label(Component.translatable("gui.stockmarket.order_history_panel.traded",
-                    String.format(Locale.ROOT, "%.2f", sellAmount),
-                    String.format(Locale.ROOT, "%.2f", buyAmount)).getString());
+                    Numbers.amount(sellAmount),
+                    Numbers.amount(buyAmount)).getString());
             tradeLabel.setTextFontScale(0.8f);
             addChild(tradeLabel);
 

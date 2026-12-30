@@ -19,13 +19,28 @@ public final class NewsUiFormatting {
     }
 
     /**
-     * Formats a remaining-time span as {@code mm:ss}, or {@code h:mm:ss} once the
+     * SM-551: which line the newspaper shows while nothing is visible.
+     *
+     * @param loading         a history page is being fetched
+     * @param endReached      the server has no older records
+     * @param hasRecords      records were received (all hidden by "Clear")
+     * @param clearedBeforeMs the player's "Clear" time, 0 if never cleared
+     * @return the last part of the news_screen lang key, or null to show no line
+     */
+    public static String emptyFeedKey(boolean loading, boolean endReached, boolean hasRecords, long clearedBeforeMs) {
+        if (loading) return "loading";
+        if (clearedBeforeMs > 0 && (endReached || hasRecords)) return "no_news";
+        return endReached ? "empty" : null;
+    }
+
+    /**
+     * Formats a remaining-time span as {@code mm:ss}, or {@code hh:mm:ss} once the
      * span reaches one hour. Negative inputs clamp to {@code 00:00}; partial seconds
      * are truncated (a news envelope updates twice per second, display precision is
      * whole seconds).
      * <p>
      * Examples: {@code 0 → "00:00"}, {@code 83_000 → "01:23"},
-     * {@code 3_723_000 → "1:02:03"}.
+     * {@code 3_723_000 → "01:02:03"}.
      *
      * @param remainingMs the remaining time in milliseconds
      * @return the formatted time span, never null
@@ -36,7 +51,7 @@ public final class NewsUiFormatting {
         long minutes = (totalSeconds % 3600) / 60;
         long seconds = totalSeconds % 60;
         if (hours > 0) {
-            return String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds);
+            return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds);
         }
         return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds);
     }

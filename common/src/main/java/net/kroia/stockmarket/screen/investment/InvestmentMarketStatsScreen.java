@@ -48,7 +48,7 @@ import java.util.Map;
 public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
 {
     private static final int REFRESH_TICKS = 200;
-    private static final int STATUS_ERROR = 0xFFF04040, STATUS_NEUTRAL = 0xFFC0C0C0;
+    private static final int STATUS_ERROR = net.kroia.modutilities.gui.GuiColors.ERROR_TEXT, STATUS_NEUTRAL = 0xFFC0C0C0;
     static final int LONG_COLOR = 0xFF3FFF8B, SHORT_COLOR = 0xFFFF716C, COMBINED_COLOR = InvestmentUi.TOTAL_COLOR,
             FLOW_COLOR = 0xFF4A9EFF, BANK_COLOR = InvestmentUi.HIGHLIGHT;
     /** The lines in the order of the check boxes: long, short, combined, net flow, bank result. */
@@ -361,7 +361,6 @@ public class InvestmentMarketStatsScreen extends StockMarketGuiScreen
         {
             super(ClientMarketManager.marketStack(id), id, InvestmentMarketStatsScreen.this::select, null);
             setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString());
-            setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         }
     }
 

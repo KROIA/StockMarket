@@ -1,6 +1,9 @@
 package net.kroia.stockmarket.screen.widgets;
 
+import net.kroia.stockmarket.screen.uiElements.UiTexts;
 import net.kroia.modutilities.TimerMillis;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.Label;
@@ -13,7 +16,6 @@ import net.kroia.stockmarket.networking.request.ServerTimeRequest;
 import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -42,10 +44,16 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     /** Explains the sign of the net flow value (positive = players net-sold, negative = net-bought). */
     private static final Component NET_FLOW_TOOLTIP = Component.translatable(PREFIX + "net_flow.tooltip");
     private static final Component RESET_NET_FLOW_TEXT = Component.translatable(PREFIX + "reset_net_flow");
+    private static final Component RESET_NET_FLOW_TOOLTIP = Component.translatable(PREFIX + "reset_net_flow.tooltip");
     // #89: faded (decaying) net flow, the value the price plugins read
     private static final Component FADED_NET_FLOW_TEXT = Component.translatable(PREFIX + "faded_net_flow");
     private static final Component FADED_NET_FLOW_TOOLTIP = Component.translatable(PREFIX + "faded_net_flow.tooltip");
     private static final Component APPLY_TEXT = Component.translatable(PREFIX + "apply");
+    private static final Component SAVED_TEXT = Component.translatable(PREFIX + "saved");
+    private static final Component SAVE_FAILED_TEXT = Component.translatable(PREFIX + "failed");
+    private static final Component ACTION_FAILED_TEXT = Component.translatable(PREFIX + "action_failed");
+    private static final Component INVALID_TIME_TOOLTIP = Component.translatable(PREFIX + "invalid_time.tooltip");
+    private static final Component VIRTUAL_OFF_TOOLTIP = Component.translatable(PREFIX + "virtual_off.tooltip");
 
     private static final Component TRADING_HOURS_TEXT = Component.translatable(PREFIX + "trading_hours");
     private static final Component APPLY_ALL_HOURS_TEXT = Component.translatable(PREFIX + "apply_all_hours");
@@ -61,8 +69,6 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
 
     /** Typing filter for the HH:MM boxes; full validation happens in {@link MarketSettings#parseMinute(String)}. */
     private static final String TIME_TYPING_REGEX = "^\\d{0,2}(:\\d{0,2})?$";
-    private static final int ERROR_TEXT_COLOR = 0xFFFF5555;
-    private static final int SUCCESS_TEXT_COLOR = 0xFF55FF55;
 
     private static final int elementHeight = 20;
 
@@ -92,6 +98,10 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     private boolean serverTimeRequestInFlight = false;
 
     private final CheckBox maintenanceCheckBox;
+    /** SM-551: the maintenance box applies at once; no refresh overrides it while the answer is pending. */
+    private boolean maintenanceRequestInFlight = false;
+    /** SM-550: result of Save and of the buttons that act at once. */
+    private final Label statusLabel = new Label("");
     private final CheckBox virtualOrderbookEnabledCheckBox;
     private final Label defaultPriceLabel;
     private final TextBox defaultPriceTextBox;
@@ -137,15 +147,14 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
 
         maintenanceCheckBox = new CheckBox(MAINTENANCE_TEXT.getString());
         maintenanceCheckBox.setChecked(settings.maintenance);
+        maintenanceCheckBox.setOnStateChanged(this::onMaintenanceChanged);
         maintenanceCheckBox.setHoverTooltipSupplier(MAINTENANCE_TOOLTIP::getString);
-        maintenanceCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         virtualOrderbookEnabledCheckBox = new CheckBox(VIRTUAL_ORDERBOOK_ENABLED_TEXT.getString(),
                 this::onVirtualOrderbookEnabledChanged);
         // NOTE: initial setChecked is deferred to after clear/reset buttons are constructed,
         // because the listener dereferences them.
         virtualOrderbookEnabledCheckBox.setHoverTooltipSupplier(VIRTUAL_ORDERBOOK_ENABLED_TOOLTIP::getString);
-        virtualOrderbookEnabledCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         defaultPriceLabel = new Label(DEFAULT_PRICE_TEXT.getString());
         defaultPriceLabel.setAlignment(Label.Alignment.RIGHT);
@@ -164,17 +173,14 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         maxOrderLabel = new Label(MAX_ORDER_TEXT.getString());
         maxOrderLabel.setAlignment(Label.Alignment.RIGHT);
         maxOrderLabel.setHoverTooltipSupplier(MAX_ORDER_TOOLTIP::getString);
-        maxOrderLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         maxOrderTextBox = new TextBox();
         maxOrderTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 0));
         maxOrderTextBox.setHoverTooltipSupplier(MAX_ORDER_TOOLTIP::getString);
-        maxOrderTextBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         netFlowLabel = new Label(NET_FLOW_TEXT.getString());
         netFlowLabel.setAlignment(Label.Alignment.RIGHT);
         netFlowLabel.setHoverTooltipSupplier(NET_FLOW_TOOLTIP::getString);
-        netFlowLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         netFlowValueLabel = new Label("0");
         netFlowValueLabel.setAlignment(Label.Alignment.LEFT);
@@ -182,40 +188,45 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         fadedNetFlowLabel = new Label(FADED_NET_FLOW_TEXT.getString());
         fadedNetFlowLabel.setAlignment(Label.Alignment.RIGHT);
         fadedNetFlowLabel.setHoverTooltipSupplier(FADED_NET_FLOW_TOOLTIP::getString);
-        fadedNetFlowLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         fadedNetFlowValueLabel = new Label("0");
         fadedNetFlowValueLabel.setAlignment(Label.Alignment.LEFT);
 
         resetNetFlowButton = new Button(RESET_NET_FLOW_TEXT.getString(), () -> {
             market.resetNetPlayerItemFlow().thenAccept(success -> {
-                if (success) loadSettings();
+                if (success) refreshServerFields();
+                else showStatus(ACTION_FAILED_TEXT, false);
             });
         });
+
+        resetNetFlowButton.setHoverTooltipSupplier(RESET_NET_FLOW_TOOLTIP::getString);
 
         // Reset button for the virtual orderbook — fires an admin-gated request that
         // clears the bot-generated depth on the master. On success we reload settings
         // so any related fields the server may have adjusted are refreshed.
         resetVirtualOrderbookButton = new Button(RESET_VIRTUAL_ORDERBOOK_TEXT.getString(), () -> {
             market.resetVirtualOrderbook().thenAccept(success -> {
-                if (success) loadSettings();
+                if (success) refreshServerFields();
+                else showStatus(ACTION_FAILED_TEXT, false);
             });
         });
-        resetVirtualOrderbookButton.setHoverTooltipSupplier(RESET_VIRTUAL_ORDERBOOK_TOOLTIP::getString);
-        resetVirtualOrderbookButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        resetVirtualOrderbookButton.setHoverTooltipSupplier(() ->
+                (virtualOrderbookEnabledCheckBox.isChecked() ? RESET_VIRTUAL_ORDERBOOK_TOOLTIP : VIRTUAL_OFF_TOOLTIP).getString());
 
         // Sticky-clear button — parallel to reset but goes through the distinct
         // ClearVirtualOrderbook FunctionType. Both live server-side in ServerMarket;
         // clear zeros + sets the sticky-clear flag; reset refills + drops it.
         clearVirtualOrderbookButton = new Button(CLEAR_VIRTUAL_ORDERBOOK_TEXT.getString(), () -> {
             market.clearVirtualOrderbook().thenAccept(success -> {
-                if (success) loadSettings();
+                if (success) refreshServerFields();
+                else showStatus(ACTION_FAILED_TEXT, false);
             });
         });
-        clearVirtualOrderbookButton.setHoverTooltipSupplier(CLEAR_VIRTUAL_ORDERBOOK_TOOLTIP::getString);
-        clearVirtualOrderbookButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        clearVirtualOrderbookButton.setHoverTooltipSupplier(() ->
+                (virtualOrderbookEnabledCheckBox.isChecked() ? CLEAR_VIRTUAL_ORDERBOOK_TOOLTIP : VIRTUAL_OFF_TOOLTIP).getString());
 
         applyButton = new ApplyButton(APPLY_TEXT.getString(), this::saveSettings);
+        applyButton.setHoverTooltipSupplier(() -> readTradingHours() != null ? "" : INVALID_TIME_TOOLTIP.getString());
 
         // Trading hours row: [label] [open] - [close], followed by the apply-all button.
         tradingHoursLabel = new Label(TRADING_HOURS_TEXT.getString());
@@ -231,11 +242,12 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         defaultTimeTextColor = tradingOpenTextBox.getTextColor();
 
         applyAllHoursButton = new Button(APPLY_ALL_HOURS_TEXT.getString(), this::onApplyAllHoursClicked);
-        applyAllHoursButton.setHoverTooltipSupplier(APPLY_ALL_HOURS_TOOLTIP::getString);
-        applyAllHoursButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        applyAllHoursButton.setHoverTooltipSupplier(() ->
+                (readTradingHours() != null ? APPLY_ALL_HOURS_TOOLTIP : INVALID_TIME_TOOLTIP).getString());
 
         tradingHoursStatusLabel = new Label("");
-        serverTimeLabel = new Label("");
+        serverTimeLabel = UiTexts.shorten(new Label(""));
+        serverTimeLabel.setTextFontScale(0.8f); // the longest line of the panel
 
         // Now that clear/reset buttons exist, safe to fire the listener via setChecked.
         virtualOrderbookEnabledCheckBox.setChecked(settings.virtualOrderbookEnabled);
@@ -256,6 +268,7 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         addChild(resetVirtualOrderbookButton);
         addChild(clearVirtualOrderbookButton);
         addChild(applyButton);
+        addChild(statusLabel);
         addChild(tradingHoursLabel);
         addChild(tradingOpenTextBox);
         addChild(tradingHoursDashLabel);
@@ -263,14 +276,6 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         addChild(applyAllHoursButton);
         addChild(tradingHoursStatusLabel);
         addChild(serverTimeLabel);
-
-        // The panel sits on the right edge of the screen, so every tooltip opens to the LEFT
-        // of the cursor (tooltip's top-right corner at the mouse). ModUtilities does not
-        // propagate these alignments from a parent, so set them on each direct child.
-        for (var child : getChilds()) {
-            child.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
-            child.setTooltipPositionAlignment(Alignment.TOP_RIGHT);
-        }
 
         // 10 base rows + trading hours, apply-all, status and server-time rows;
         // +2 padding for the inner top/bottom margin of the trading-hours frame.
@@ -298,7 +303,9 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     @Override
     protected void render() {
         // T-219: orange Apply while the form has unsaved changes (checked every frame, before the timer return).
-        applyButton.setUnsaved(savedFormState != null && !savedFormState.equals(formState()));
+        boolean unsaved = isUnsaved();
+        applyButton.setUnsaved(unsaved);
+        if (unsaved && statusLabel.getText().equals(SAVED_TEXT.getString())) statusLabel.setText("");
 
         // Outline grouping the trading-hours controls (incl. "Apply to all", which only
         // copies the trading hours). Drawn before the timer early-return so it shows every frame.
@@ -354,6 +361,40 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         settings.netPlayerItemFlow = marketSettings.netPlayerItemFlow;
         settings.fadedNetPlayerItemFlow = marketSettings.fadedNetPlayerItemFlow;
         setNetFlowTexts();
+        // SM-551: maintenance changed elsewhere (e.g. "all markets") must not be sent back by the next Save
+        if (!maintenanceRequestInFlight && settings.maintenance != marketSettings.maintenance) {
+            settings.maintenance = marketSettings.maintenance;
+            showMaintenance(settings.maintenance);
+        }
+    }
+
+    /** SM-551: like its twins on the management and index screens, this box does not wait for Save. */
+    private void onMaintenanceChanged(Boolean on) {
+        if (loading) return;
+        maintenanceRequestInFlight = true;
+        settings.maintenance = on; // at once: a Save sent before the answer must not send the old state
+        market.setMaintenanceAsync(on).whenComplete((success, error) -> Minecraft.getInstance().execute(() -> {
+            maintenanceRequestInFlight = false;
+            if (error == null && Boolean.TRUE.equals(success)) {
+                showStatus(SAVED_TEXT, true);
+            } else {
+                settings.maintenance = !on;
+                showMaintenance(!on);
+                showStatus(ACTION_FAILED_TEXT, false);
+            }
+        }));
+    }
+
+    /** Sets the maintenance box to the server's state without sending anything. */
+    private void showMaintenance(boolean maintenance) {
+        loading = true;
+        maintenanceCheckBox.setChecked(maintenance);
+        loading = false;
+    }
+
+    private void showStatus(Component text, boolean ok) {
+        statusLabel.setText(text.getString());
+        statusLabel.setTextColor(ok ? GuiColors.SUCCESS_TEXT : GuiColors.ERROR_TEXT);
     }
 
     /** Shows the real and the faded net flow (#89) of {@link #settings} in real units. */
@@ -365,7 +406,10 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     @Override
     protected void layoutChanged() {
         int width = getWidth() - 2 * padding;
+        // SM-550: the label column grows with translated labels, at most to half
         int labelWidth = width / 3;
+        for (Label l : List.of(defaultPriceLabel, abundanceLabel, maxOrderLabel, netFlowLabel, fadedNetFlowLabel, tradingHoursLabel))
+            labelWidth = Math.max(labelWidth, Math.min(width / 2, l.getTextWidth(l.getText()) + 2 * l.getPadding() + padding));
         int fieldWidth = width - labelWidth - spacing;
 
         maintenanceCheckBox.setBounds(padding, padding, width, elementHeight);
@@ -382,7 +426,7 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         maxOrderTextBox.setBounds(maxOrderLabel.getRight() + spacing, maxOrderLabel.getTop(), fieldWidth, elementHeight);
 
         // Net flow row: label | value label | reset button
-        int resetButtonWidth = 40;
+        int resetButtonWidth = Math.max(40, resetNetFlowButton.getTextWidth(resetNetFlowButton.getText()) + 8);
         int valueWidth = fieldWidth - resetButtonWidth - spacing;
         netFlowLabel.setBounds(padding, maxOrderLabel.getBottom() + padding, labelWidth, elementHeight);
         netFlowValueLabel.setBounds(netFlowLabel.getRight() + spacing, netFlowLabel.getTop(), valueWidth, elementHeight);
@@ -396,8 +440,16 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         // Task 3 also gates Clear/Reset enabled state on the checkbox value.
         virtualOrderbookEnabledCheckBox.setBounds(padding, fadedNetFlowLabel.getBottom() + padding, width, elementHeight);
 
-        // Clear and Reset side by side directly beneath the checkbox, split 50/50.
-        int clearResetLeftW = (width - spacing) / 2;
+        // Clear and Reset side by side directly beneath the checkbox, split by the width their texts need.
+        clearVirtualOrderbookButton.setTextFontScale(1f);
+        resetVirtualOrderbookButton.setTextFontScale(1f);
+        int clearText = clearVirtualOrderbookButton.getTextWidth(clearVirtualOrderbookButton.getText());
+        int resetText = resetVirtualOrderbookButton.getTextWidth(resetVirtualOrderbookButton.getText());
+        // both texts in full: a smaller font when the row is a few pixels short
+        float textScale = Math.min(1f, (width - spacing - 6f) / Math.max(1, clearText + resetText));
+        clearVirtualOrderbookButton.setTextFontScale(textScale);
+        resetVirtualOrderbookButton.setTextFontScale(textScale);
+        int clearResetLeftW = (width - spacing) * clearText / Math.max(1, clearText + resetText);
         int clearResetRightW = width - clearResetLeftW - spacing;
         clearVirtualOrderbookButton.setBounds(padding, virtualOrderbookEnabledCheckBox.getBottom() + padding, clearResetLeftW, elementHeight);
         resetVirtualOrderbookButton.setBounds(clearVirtualOrderbookButton.getRight() + spacing, clearVirtualOrderbookButton.getTop(), clearResetRightW, elementHeight);
@@ -426,7 +478,9 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         tradingHoursFrameHeight = serverTimeLabel.getBottom() + padding - tradingHoursFrameY;
 
         // General Apply (all settings of this market) sits below the trading-hours frame.
-        applyButton.setBounds(padding, tradingHoursFrameY + tradingHoursFrameHeight + padding, width, elementHeight);
+        int saveWidth = width / 3; // SM-550: status line left of Save
+        statusLabel.setBounds(padding, tradingHoursFrameY + tradingHoursFrameHeight + padding, width - saveWidth - spacing, elementHeight);
+        applyButton.setBounds(padding + width - saveWidth, statusLabel.getTop(), saveWidth, elementHeight);
     }
 
     /**
@@ -449,12 +503,12 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
      */
     private boolean validateTradingHours() {
         boolean valid = readTradingHours() != null;
-        int color = valid ? defaultTimeTextColor : ERROR_TEXT_COLOR;
+        int color = valid ? defaultTimeTextColor : GuiColors.ERROR_TEXT;
         tradingOpenTextBox.setTextColor(color);
         tradingCloseTextBox.setTextColor(color);
-        applyButton.setEnabled(valid);
-        applyAllHoursButton.setEnabled(valid);
-        tradingHoursStatusLabel.setTextColor(valid ? SUCCESS_TEXT_COLOR : ERROR_TEXT_COLOR);
+        applyButton.setInteractive(valid);
+        applyAllHoursButton.setInteractive(valid);
+        tradingHoursStatusLabel.setTextColor(valid ? GuiColors.SUCCESS_TEXT : GuiColors.ERROR_TEXT);
         tradingHoursStatusLabel.setText(valid ? "" : INVALID_TIME_TEXT.getString());
         return valid;
     }
@@ -467,23 +521,20 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     }
 
     /**
-     * Opens a vanilla confirmation screen; on confirm the current window is copied to every
+     * SM-550: asks in a {@link QuestionScreen}; on confirm the current window is copied to every
      * available market. Either way the user returns to the hosting screen.
      */
     private void onApplyAllHoursClicked() {
         int[] hours = readTradingHours();
         if (hours == null)
             return;
-        Minecraft mc = Minecraft.getInstance();
         Screen parent = net.kroia.modutilities.gui.client.ClientCompat.screen();
         String openText = MarketSettings.formatMinute(hours[0]);
         String closeText = MarketSettings.formatMinute(hours[1]);
-        net.kroia.modutilities.gui.client.ClientCompat.setScreen(new ConfirmScreen(confirmed -> {
-            net.kroia.modutilities.gui.client.ClientCompat.setScreen(parent);
-            if (confirmed)
-                applyTradingHoursToAllMarkets(hours[0], hours[1]);
-        }, APPLY_ALL_HOURS_CONFIRM_TITLE,
-                Component.translatable(APPLY_ALL_HOURS_CONFIRM_MESSAGE_KEY, openText, closeText)));
+        net.kroia.modutilities.gui.client.ClientCompat.setScreen(new QuestionScreen(parent,
+                APPLY_ALL_HOURS_CONFIRM_TITLE.getString(),
+                Component.translatable(APPLY_ALL_HOURS_CONFIRM_MESSAGE_KEY, openText, closeText).getString(),
+                APPLY_ALL_HOURS_TEXT.getString(), () -> applyTradingHoursToAllMarkets(hours[0], hours[1])));
     }
 
     /**
@@ -506,7 +557,7 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
                 // T-219: this market got the window too, so it no longer counts as unsaved.
                 if (savedFormState != null && succeeded.get() == total)
                     savedFormState.set(savedFormState.size() - 1, Arrays.toString(new int[]{openMinute, closeMinute}));
-                tradingHoursStatusLabel.setTextColor(succeeded.get() == total ? SUCCESS_TEXT_COLOR : ERROR_TEXT_COLOR);
+                tradingHoursStatusLabel.setTextColor(succeeded.get() == total ? GuiColors.SUCCESS_TEXT : GuiColors.ERROR_TEXT);
                 tradingHoursStatusLabel.setText(Component.translatable(APPLY_ALL_HOURS_DONE_KEY,
                         MarketSettings.formatMinute(openMinute), MarketSettings.formatMinute(closeMinute),
                         succeeded.get(), total).getString());
@@ -537,8 +588,21 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     }
 
     private void updateVirtualOrderbookButtonEnabled(boolean enabled) {
-        clearVirtualOrderbookButton.setEnabled(enabled);
-        resetVirtualOrderbookButton.setEnabled(enabled);
+        clearVirtualOrderbookButton.setInteractive(enabled);
+        resetVirtualOrderbookButton.setInteractive(enabled);
+    }
+
+    /**
+     * SM-550: after a button that acts at once, take over only what it changed on the server; the unsaved form
+     * fields stay.
+     */
+    private void refreshServerFields()
+    {
+        market.getSettings().thenAccept(result -> {
+            if (result == null) return;
+            settings.virtualOrderbookCleared = result.virtualOrderbookCleared; // a later Save must not revert it
+            updateNetFlowLabel(result);
+        });
     }
 
     public void loadSettings()
@@ -546,7 +610,27 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         market.getSettings().thenAccept(this::setSettings);
     }
 
+    /** @return true while the form differs from the last loaded/saved values (SM-550) */
+    public boolean isUnsaved()
+    {
+        return savedFormState != null && !savedFormState.equals(formState());
+    }
+
+    /** @return why the form cannot be saved (hover text for a disabled Save), or null if it can */
+    public String saveProblem()
+    {
+        return readTradingHours() != null ? null : INVALID_TIME_TOOLTIP.getString();
+    }
+
     public void saveSettings()
+    {
+        saveSettings(() -> {});
+    }
+
+    /**
+     * @param onSaved run after the server confirmed the save; a refused or unanswered save only shows its message
+     */
+    public void saveSettings(Runnable onSaved)
     {
         // Block saving while the trading window is invalid (Apply is also disabled then).
         if (!validateTradingHours())
@@ -560,21 +644,27 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
             settings.naturalAbundance = abundance;
         settings.maxOrderVolume = parseMaxOrder(maxOrderTextBox.getText(), settings.maxOrderVolume);
         List<Object> sentState = formState();
-        market.setSettings(settings).thenAccept(success -> {
-            if (Boolean.TRUE.equals(success))
+        statusLabel.setText("");
+        market.setSettings(settings).whenComplete((success, error) -> Minecraft.getInstance().execute(() -> {
+            if (error == null && Boolean.TRUE.equals(success)) {
                 savedFormState = sentState; // T-219: Apply button back to normal
-        });
+                showStatus(SAVED_TEXT, true);
+                onSaved.run();
+            } else {
+                showStatus(SAVE_FAILED_TEXT, false);
+            }
+        }));
     }
 
     /**
-     * T-219: everything Apply would send, as shown in the form: both checkboxes, the raw texts of
+     * T-219: everything Apply would send, as shown in the form: the order book checkbox, the raw texts of
      * the price / abundance / max-order boxes and the normalized trading window (always LAST, see
      * {@link #applyTradingHoursToAllMarkets}). Compared against {@link #savedFormState}.
      *
      * @return a mutable fixed-size list of the current form values
      */
     private List<Object> formState() {
-        return Arrays.asList(maintenanceCheckBox.isChecked(), virtualOrderbookEnabledCheckBox.isChecked(),
+        return Arrays.asList(virtualOrderbookEnabledCheckBox.isChecked(),
                 defaultPriceTextBox.getText(), abundanceTextBox.getText(), maxOrderTextBox.getText(),
                 Arrays.toString(readTradingHours()));
     }
