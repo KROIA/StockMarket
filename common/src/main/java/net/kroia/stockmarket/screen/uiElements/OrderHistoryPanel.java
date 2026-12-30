@@ -5,7 +5,6 @@ import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.screens.QuestionScreen;
-import net.minecraft.client.Minecraft;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.data.table.record.OrderRecordStruct;
@@ -160,7 +159,7 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
 
     /** SM-550 (R10): clearing the list asks first. */
     private void askClearHistory() {
-        ClientCompat.setScreen(new QuestionScreen(Minecraft.getInstance().screen,
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(),
                 Component.translatable("gui.stockmarket.order_history_panel.clear.question_title").getString(),
                 Component.translatable("gui.stockmarket.order_history_panel.clear.question").getString(),
                 clearButton.getText(), this::onClearHistory).danger());

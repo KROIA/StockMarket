@@ -878,6 +878,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 return;
             }
             setStatus("", STATUS_COLOR_NEUTRAL);
+            if (ClientCompat.screen() != this) return; // the admin left: no dialog over another screen, nothing sent
             String key = switchOff ? "switch_off" : "currency";
             InvestmentSwitchOffDialog.open(this,
                     Component.translatable(Texts.INVEST_KEY + key + ".title").getString(),

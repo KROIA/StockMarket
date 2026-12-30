@@ -87,10 +87,8 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private final List<Pending> queue = new ArrayList<>();
 
     private final CloseButton closeButton = new CloseButton(this::onClose);
-    /** SM-550: "Save" of the unsaved question: leave once the master confirmed. */
-    private boolean closeAfterSave;
     private final Label titleLabel = InvestmentUi.label("");
-    private final Button saveBtn = InvestmentUi.tip(InvestmentUi.button("", this::save), "admin_save");
+    private final Button saveBtn = InvestmentUi.tip(InvestmentUi.button("", () -> save(false)), "admin_save");
     private final Label bankLockLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_bank_lock");
     private final Label invLockLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_inv_lock");
     private final Label revisionLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_revision");
@@ -246,13 +244,10 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     public void onClose()
     {
         if (queue.isEmpty()) leave();
-        else ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, () -> {
+        else askUnsaved(() -> {
             queue.clear();
             leave();
-        }, () -> {
-            closeAfterSave = true;
-            save();
-        }));
+        }, true);
     }
 
     private void leave()
@@ -264,10 +259,23 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private void reload()
     {
         if (queue.isEmpty()) poll(true);
-        else ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, () -> {
+        else askUnsaved(() -> {
             queue.clear();
             poll(true);
-        }, this::save));
+        }, false);
+    }
+
+    /**
+     * SM-550: the unsaved-changes question. "Save" is greyed out once the account changed: the master would refuse it
+     * and the queued actions would be lost.
+     *
+     * @param closeAfter leave the screen once the master confirmed the save
+     */
+    private void askUnsaved(Runnable onDiscard, boolean closeAfter)
+    {
+        QuestionScreen question = QuestionScreen.unsavedChanges(this, onDiscard, () -> save(closeAfter));
+        if (changedSinceLoad) question.disableAction(InvestmentUi.tr("admin.changed_hint"));
+        ClientCompat.setScreen(question);
     }
 
     // ── loading ──────────────────────────────────────────────────────────────
@@ -447,37 +455,36 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     // ── save ─────────────────────────────────────────────────────────────────
 
-    private void save()
+    /** @param closeAfter leave the screen once the master confirmed the save */
+    private void save(boolean closeAfter)
     {
         if (queue.isEmpty()) return;
         List<String> lines = new ArrayList<>();
         for (int k = 0; k < queue.size(); k++) lines.add((k + 1) + " - " + queue.get(k).effect());
         QuestionScreen question = new QuestionScreen(this, InvestmentUi.tr("admin.confirm_title", queue.size(), accountNr),
-                String.join("\n", lines) + "\n\n" + InvestmentUi.tr("admin.confirm_warn"), QuestionWindow.word("save"), this::send)
-                .onCancel(() -> closeAfterSave = false).width(440);
+                String.join("\n", lines) + "\n\n" + InvestmentUi.tr("admin.confirm_warn"), QuestionWindow.word("save"), () -> send(closeAfter))
+                .width(440);
         // R2: red for actions that pay out or clear an account
         if (queue.stream().anyMatch(p -> p.action().kind() == Kind.PAY_OUT || p.action().kind() == Kind.CLEAR_ACCOUNT))
             question.danger();
         ClientCompat.setScreen(question);
     }
 
-    private void send()
+    private void send(boolean closeAfter)
     {
         List<InvestmentAdminAction> actions = queue.stream().map(Pending::action).toList();
         requestRunning = true;
         BACKEND_INSTANCES.NETWORKING.INVESTMENT_ADMIN_REQUEST
                 .sendRequestToServer(new InvestmentAdminRequest.InputData(accountNr, true, baseRevision, actions))
-                .thenAccept(out -> Minecraft.getInstance().execute(() -> {
+                .whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
                     requestRunning = false;
-                    onSaved(out);
+                    onSaved(err == null ? out : null, closeAfter);
                 }));
     }
 
-    private void onSaved(@Nullable InvestmentAdminRequest.OutputData out)
+    private void onSaved(@Nullable InvestmentAdminRequest.OutputData out, boolean closeAfter)
     {
         Status status = out == null ? Status.FAILED : out.status();
-        boolean close = closeAfterSave;
-        closeAfterSave = false;
         if (status == Status.OK || status == Status.REVISION_CHANGED || status == Status.INVALID)
         {
             queue.clear();
@@ -485,9 +492,11 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         }
         if (status == Status.OK)
         {
-            if (close && Minecraft.getInstance().screen == this) leave();
+            if (closeAfter && ClientCompat.screen() == this) leave();
             return;
         }
+        // a late answer must not reopen a screen the player has left (a question over this screen still counts as open)
+        if (ClientCompat.screen() != this && !(ClientCompat.screen() instanceof QuestionScreen)) return;
         String key = status == Status.REVISION_CHANGED ? "changed" : "status_" + status.name().toLowerCase(Locale.ROOT);
         ClientCompat.setScreen(new InfoScreen(this, InvestmentUi.tr("admin." + key + "_title"),
                 InvestmentUi.tr("admin." + key + "_text")));

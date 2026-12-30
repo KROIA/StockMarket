@@ -52,6 +52,8 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
         addTest("settings_unsaved_save_closes_only_after_success", this::test_settingsSave);
         addTest("admin_queued_changes_ask_before_closing", this::test_adminUnsaved);
         addTest("clear_order_history_asks_first", this::test_clearHistory);
+        addTest("admin_changed_account_greys_out_save", this::test_adminChangedAccount);
+        addTest("admin_late_answer_does_not_reopen_the_screen", this::test_adminLateAnswer);
     }
 
     private TestResult test_settingsUnsaved() {
@@ -112,7 +114,7 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
             if (q == null) return fail("closing with changes did not ask");
             problem = click(q.getWindow().getActionButton());
             if (problem != null) return fail(problem);
-            if (!Gui.waitUntil(() -> Minecraft.getInstance().screen == null, OPEN_TICKS)) return fail("Save did not close the screen: " + screen.getStatusText());
+            if (!Gui.waitUntil(() -> ClientCompat.screen() == null, OPEN_TICKS)) return fail("Save did not close the screen: " + screen.getStatusText());
             String stored = await(server.submit(() -> StockMarketModBackend.getServerInstances().SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.get()), WAIT_MS);
             return assertTrue("saved leverage list is " + stored, stored.contains("7"));
         });
@@ -156,8 +158,54 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
             return assertTrue("Discard closes the screen and drops the queue",
                     screen() == null && screen.getQueuedActions().isEmpty());
         } finally {
-            Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // no question left behind
+            Gui.onClient(() -> ClientCompat.setScreen(null)); // no question left behind
         }
+    }
+
+    /** Once the account changed, "Save" of the question would be refused and drop the queue: it cannot be clicked. */
+    private TestResult test_adminChangedAccount() {
+        if (StockMarketModBackend.getClientInstances() == null) return skip("not in a world");
+        try {
+            Gui.onClient(() -> ClientCompat.setScreen(new InvestmentAdminScreen(-1, null)));
+            InvestmentAdminScreen screen = Gui.waitForScreen(InvestmentAdminScreen.class, OPEN_TICKS);
+            if (screen == null) return fail("investment admin screen did not open");
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            String problem = clickText(Component.translatable("gui.stockmarket.investment.admin.pay_out").getString());
+            if (problem != null) return fail(problem);
+            Gui.onClient(() -> {
+                try {
+                    var changed = InvestmentAdminScreen.class.getDeclaredField("changedSinceLoad");
+                    changed.setAccessible(true);
+                    changed.setBoolean(screen, true);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+                screen.onClose();
+            });
+            QuestionScreen q = question();
+            if (q == null) return fail("closing with a queued change did not ask");
+            return assertTrue("Save is greyed out after the account changed", !q.getWindow().getActionButton().isInteractive());
+        } finally {
+            Gui.onClient(() -> ClientCompat.setScreen(null));
+        }
+    }
+
+    /** A refused save answering after the player left shows no notice (which would bring the screen back). */
+    private TestResult test_adminLateAnswer() {
+        if (StockMarketModBackend.getClientInstances() == null) return skip("not in a world");
+        Gui.onClient(() -> {
+            InvestmentAdminScreen left = new InvestmentAdminScreen(-1, null);
+            try {
+                var onSaved = InvestmentAdminScreen.class.getDeclaredMethod("onSaved",
+                        net.kroia.stockmarket.networking.request.InvestmentAdminRequest.OutputData.class, boolean.class);
+                onSaved.setAccessible(true);
+                onSaved.invoke(left, null, false); // no answer = failed
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Gui.waitTicks(3);
+        return assertTrue("no notice over the game after the screen was left", screen() == null);
     }
 
     /** The order history panel alone on a screen. */
@@ -201,7 +249,7 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
             return assertTrue("confirming clears the history", cleared() > 0);
         } finally {
             setCleared(before);
-            Gui.onClient(() -> Minecraft.getInstance().setScreen(null));
+            Gui.onClient(() -> ClientCompat.setScreen(null));
         }
     }
 
@@ -228,7 +276,7 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
             if (!wasAdmin) await(server.submit(() -> srv.MARKET_MANAGER.getSync().setStockmarketAdminMode(self, true)), WAIT_MS);
             return test.run(server);
         } finally {
-            Gui.onClient(() -> Minecraft.getInstance().setScreen(null));
+            Gui.onClient(() -> ClientCompat.setScreen(null));
             await(server.submit(() -> {
                 srv.SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set(leverage);
                 if (!wasAdmin) srv.MARKET_MANAGER.getSync().setStockmarketAdminMode(self, false);
@@ -244,7 +292,7 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
     }
 
     private static Screen screen() {
-        return Gui.onClient(() -> Minecraft.getInstance().screen);
+        return Gui.onClient(() -> ClientCompat.screen());
     }
 
     private static QuestionScreen question() {

@@ -104,6 +104,8 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         reload();
     }
 
+    private boolean closed;
+
     /** Loads the index list and fills the screen. */
     private void reload() {
         reload(false);
@@ -112,6 +114,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     /** @param keepEdits true keeps a typed but unsaved name and icon (SM-550: the switches act beside them) */
     private void reload(boolean keepEdits) {
         IndexClient.onMain(IndexClient.list(ItemID.INVALID_ID), list -> {
+            if (closed) return; // SM-550: a late answer must not subscribe again
             if (list == null) { banner.setText(IndexClient.tr("no_answer")); return; }
             allIndices = list;
             String name = keepEdits && info != null && !nameBox.getText().trim().equals(info.def().name) ? nameBox.getText() : null;
@@ -254,6 +257,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
 
     /** Closes without asking. */
     private void leave() {
+        closed = true;
         IndexChart.hide(chart, depth, chartProvider);
         chartProvider = null;
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();

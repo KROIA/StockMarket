@@ -80,6 +80,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Set<ItemID> hoursRequested = new HashSet<>();
     private final List<ClientMarket> subscribed = new ArrayList<>();
     private String loadedState = "";
+    private boolean released;
     private boolean bannerIsInfo;
     private long lastLive;
 
@@ -176,6 +177,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     /** Drops the price subscriptions of the leg markets; call when the screen closes. */
     public void release() {
+        released = true; // SM-550: a late answer (preset reload after "Save") must not subscribe again
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
         subscribed.clear();
     }
@@ -402,7 +404,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
             boolean estimated = false;
             if (m != null) {
                 p = m.getCurrentMarketRealPrice();
-                if (!subscribed.contains(m) && m.subscribeToMarketPriceUpdate()) subscribed.add(m);
+                if (!released && !subscribed.contains(m) && m.subscribeToMarketPriceUpdate()) subscribed.add(m);
                 if (hoursRequested.add(id)) m.getSettings().thenAccept(s -> hours.put(id, new int[]{s.tradingOpenMinute, s.tradingCloseMinute}));
                 price += l.quantity * p;
                 gross += Math.abs(l.quantity) * p;
@@ -505,7 +507,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private void deleteTemplate(IndexPreset template) {
         IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.DELETE, template), out -> {
             // SM-504: loadTemplate only recolours; the list itself must be rebuilt, else the deleted template stays listed
-            if (out != null && out.success()) { templates = out.presets(); if (editorState().equals(loadedState)) loadTemplate(null); rebuildTemplates(); }
+            if (out != null && out.success()) { templates = out.presets(); if (editorState().equals(loadedState)) loadTemplate(null); else selectedTemplate = null; rebuildTemplates(); }
             else setBanner(IndexClient.tr("create.template_failed"), false);
         });
     }

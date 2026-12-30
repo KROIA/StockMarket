@@ -385,7 +385,7 @@ public class DocsScreenshotSuite extends TestSuite {
             if (problem != null) return fail(problem);
             clearDroppedItems();
             // in the world (no screen) the mouse turns the camera: it is left alone there
-            boolean screen = Gui.onClient(() -> Minecraft.getInstance().screen != null);
+            boolean screen = Gui.onClient(() -> ClientCompat.screen() != null);
             if (screen) Gui.hover(-100, -100); // no hover highlight or tooltip in the picture
             List<Layout.Problem> layout = screen ? Gui.layoutProblems() : List.of();
             Rectangle area = crop == null ? null : crop.get();
@@ -397,7 +397,7 @@ public class DocsScreenshotSuite extends TestSuite {
         } catch (RuntimeException e) {
             return fail(file + ": " + e);
         } finally {
-            Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
+            Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
             Gui.waitTicks(5);
         }
     }

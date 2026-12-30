@@ -123,6 +123,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         addTest("new_market_chart_has_no_zero_candle", this::test_newMarketChartHasNoZeroCandle); // SM-386
         addTest("pair_rate_shows_item_names", this::test_pairRateNames); // SM-368
         addTest("plus10_button_raises_quantity", this::test_plus10);
+        addTest("chart_key_hint_only_on_operated_charts", this::test_chartKeyHint); // SM-550
         addTest("order_boxes_read_back_with_german_locale", this::test_orderBoxNumbers); // SM-552
         addTest("order_buttons_grey_out_with_reason", this::test_orderButtonReasons); // SM-551
         addTest("lists_show_loading_then_empty_line", this::test_emptyListLines); // SM-551
@@ -133,6 +134,13 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         addTest("display_sneak_use_opens_setup", this::test_display_sneak_use_opens_setup); // SM-360
         addTest("display_config_from_far_corner", this::test_display_config_from_far_corner); // SM-376
         addTest("display_reconfigure_through_ui", this::test_display_reconfigure_through_ui); // SM-360, SM-364
+    }
+
+    /** SM-550 (R11): a chart names its controls; a wall display's chart does not. */
+    private TestResult test_chartKeyHint() {
+        boolean chart = Gui.onClient(() -> new CandlestickChart().isKeyHintVisible());
+        boolean display = Gui.onClient(() -> new DisplayCandlestickChart().isKeyHintVisible());
+        return assertTrue("key hint on the trade chart (" + chart + ") and not on a display (" + display + ")", chart && !display);
     }
 
     /**
@@ -195,7 +203,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return assertTrue("market chosen below the west end " + westEnd + " shown by the screen (controller "
                         + controller + ")", applied);
             } finally {
-                Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
+                Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> {
                     for (int i = 0; i < row.length; i++) server.overworld().setBlock(row[i], before[i], Block.UPDATE_ALL);
                 }), WAIT_MS);
@@ -331,7 +339,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return assertTrue("after the switch the display's chart shows market B's price and not A's (" + priceA
                         + "): " + chartState(client, pos, b), showsB);
             } finally {
-                Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
+                Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> {
                     server.overworld().setBlock(pos, before[0], Block.UPDATE_ALL);
                     server.overworld().setBlock(between, before[1], Block.UPDATE_ALL);
@@ -557,7 +565,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 Gui.waitForScreen(DisplayChartScreen.class, DATA_TICKS);
                 return pass("sneak + right-click opened the setup, right-click the chart");
             } finally {
-                Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
+                Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> { server.overworld().setBlock(pos, before, Block.UPDATE_ALL); }), WAIT_MS);
             }
         });

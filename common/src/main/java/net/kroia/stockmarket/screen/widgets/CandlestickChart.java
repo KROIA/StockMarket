@@ -228,6 +228,15 @@ public class CandlestickChart extends StockMarketGuiElement {
     /** @return the lowest price the view may start at */
     private double minViewY() { return allowNegative ? -1e15 : 0; }
 
+    /** SM-550 (R11): the line naming the chart's mouse and key controls; off on charts nobody operates. */
+    private boolean keyHintVisible = true;
+
+    /** @param visible false on wall displays and embedded price charts */
+    public void setKeyHintVisible(boolean visible) { keyHintVisible = visible; }
+
+    /** @return true if the chart names its controls */
+    public boolean isKeyHintVisible() { return keyHintVisible; }
+
     public void addOverlay(Overlay overlay) { overlays.add(overlay); }
 
     public void removeOverlay(Overlay overlay) { overlays.remove(overlay); }
@@ -531,6 +540,18 @@ public class CandlestickChart extends StockMarketGuiElement {
         disableScissor();
 
         renderLoadingOlderIndicator();
+        renderKeyHint();
+    }
+
+    /** SM-550: at the right of the time-range buttons; left out if the chart is too narrow for it. */
+    private void renderKeyHint() {
+        if (!keyHintVisible || candleTimeSelectButtons.isEmpty()) return;
+        Button last = candleTimeSelectButtons.get(candleTimeSelectButtons.size() - 1);
+        String hint = Component.translatable("gui.stockmarket.chart.key_hint").getString();
+        int x = canvasRect.x + canvasRect.width - getTextWidth(hint) - 4;
+        if (x < last.getRight() + spacing) return;
+        drawText(hint, x, last.getTop() + (last.getHeight() - getTextHeight()) / 2,
+                net.kroia.modutilities.gui.GuiColors.SECONDARY_TEXT);
     }
 
     /**

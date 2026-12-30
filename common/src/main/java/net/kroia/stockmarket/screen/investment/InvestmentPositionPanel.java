@@ -370,7 +370,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
         @Override
         protected void layoutChanged()
         {
-            int p = 3, w = getWidth() - 2 * p, h = getHeight();
+            int p = padding, w = getWidth() - 2 * p, h = getHeight();
             if (this == positionTab) layoutPosition(p, w, h);
             else if (this == pendingTab) InvestmentTable.place(pendingHeader, pendingList, p, p, w, h - 2 * p);
             else InvestmentTable.place(fillsHeader, fillsList, p, p, w, h - 2 * p);

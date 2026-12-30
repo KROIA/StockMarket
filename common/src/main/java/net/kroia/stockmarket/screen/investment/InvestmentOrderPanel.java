@@ -688,7 +688,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     @Override
     protected void layoutChanged()
     {
-        int p = 3, w = getWidth() - 2 * p;
+        int p = padding, w = getWidth() - 2 * p;
         int y = p;
         itemLabel.setBounds(p, y, w, ROW);
         y += ROW + GAP;
@@ -750,7 +750,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     /** Places elements side by side over the full width; @return the next row's y */
     private int row(int y, int h, GuiElement... es)
     {
-        rowAt(3, y, getWidth() - 6, h, es);
+        rowAt(padding, y, getWidth() - 2 * padding, h, es);
         return y + h + GAP;
     }
 

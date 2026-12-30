@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 /**
  * Base GUI element for plugin-specific UI.
@@ -324,17 +325,25 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
 
     /** Puts the last saved values back into the form. */
     public void discardChanges() {
+        discardForm();
+    }
+
+    private void discardForm() {
         if (formChanged()) showSettings(decodeSettings(savedForm));
     }
 
     /** Saves the form; completes on the client thread with true once the server confirmed. */
     public CompletableFuture<Boolean> saveChanges() {
+        return saveForm();
+    }
+
+    private CompletableFuture<Boolean> saveForm() {
         if (!formChanged()) return CompletableFuture.completedFuture(true);
         return sendForm(formMarket(), readForm());
     }
 
     /** Shows the unsaved edits of {@code old}, an element of the same plugin that is being replaced, again. */
-    public final void takeEditsFrom(PluginGuiElement<TSettings, TRuntimeData> old) {
+    public void takeEditsFrom(PluginGuiElement<TSettings, TRuntimeData> old) {
         if (old.formChanged() && old.formMarket().equals(formMarket()))
             showSettings(old.readForm());
     }
@@ -351,13 +360,31 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
             then.run();
             return;
         }
+        ask(screen, () -> dirty.forEach(PluginGuiElement::discardChanges),
+                () -> dirty.stream().map(PluginGuiElement::saveChanges).toList(), then);
+    }
+
+    /**
+     * {@link #guardUnsaved} for the {@link #readForm()} values only, for a step that replaces just them (another
+     * market): edits in other parts of the element are neither discarded nor saved.
+     */
+    protected final void guardForm(Screen screen, Runnable then) {
+        if (!formChanged()) {
+            then.run();
+            return;
+        }
+        ask(screen, this::discardForm, () -> List.of(saveForm()), then);
+    }
+
+    private static void ask(Screen screen, Runnable discard,
+                            Supplier<List<CompletableFuture<Boolean>>> save, Runnable then) {
         ClientCompat.setScreen(QuestionScreen.unsavedChanges(screen,
                 () -> {
-                    dirty.forEach(PluginGuiElement::discardChanges);
+                    discard.run();
                     then.run();
                 },
                 () -> {
-                    List<CompletableFuture<Boolean>> saves = dirty.stream().map(PluginGuiElement::saveChanges).toList();
+                    List<CompletableFuture<Boolean>> saves = save.get();
                     CompletableFuture.allOf(saves.toArray(CompletableFuture[]::new)).thenRun(() -> {
                         if (saves.stream().allMatch(CompletableFuture::join) && ClientCompat.screen() == screen)
                             then.run();

@@ -271,7 +271,11 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         return List.copyOf(entryWidgets);
     }
 
+    /** A list answer that arrives after closing must not rebuild the entries: their forms would open streams. */
+    private boolean closed = false;
+
     private void closeNow() {
+        closed = true;
         for (PluginEntryWidget entry : entryWidgets) {
             entry.cleanupPluginGuiElement();
         }
@@ -365,6 +369,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
      * @param plugins the list of plugin sync data from the server
      */
     public void rebuildPluginList(List<PluginSyncData> plugins) {
+        if (closed) return;
         this.allPlugins = new ArrayList<>(plugins);
         applyFilter();
     }

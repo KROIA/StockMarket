@@ -16,6 +16,7 @@ import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 import net.kroia.testkit.gui.Gui;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.UUID;
@@ -48,6 +49,10 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
         addTest("mod_settings_unsaved_question", this::test_unsaved);
         addTest("plugin_delete_and_stop_all_ask_first", this::test_dangerous);
         addTest("plugin_form_unsaved_question", this::test_pluginForm);
+        addTest("news_market_switch_keeps_scheduler_edits", this::test_marketSwitch);
+        addTest("plugin_list_answer_after_close", this::test_lateList);
+        addTest("news_scheduler_edits_survive_list_rebuild", this::test_rebuild);
+        addTest("apply_all_message_names_the_save_button", this::test_saveWord);
     }
 
     private static boolean wait(BooleanSupplier onClient) {
@@ -76,7 +81,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
 
     /** Presses the question's action ("Save", "Delete"), option ("Discard") or cancel button with the mouse. */
     private static boolean answer(java.util.function.Function<QuestionScreen, GuiElement> button) {
-        if (!wait(() -> Minecraft.getInstance().screen instanceof QuestionScreen)) return false;
+        if (!wait(() -> ClientCompat.screen() instanceof QuestionScreen)) return false;
         Gui.waitTicks(2);
         QuestionScreen question = (QuestionScreen) Gui.screen();
         GuiElement element = Gui.onClient(() -> button.apply(question));
@@ -105,7 +110,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             setPort(screen, String.valueOf(port));
             Gui.onClient(screen::onClose);
             if (serverPort() != port) answer(q -> q.getWindow().getActionButton());
-            wait(() -> Minecraft.getInstance().screen != screen);
+            wait(() -> ClientCompat.screen() != screen);
         } finally {
             discard();
         }
@@ -128,7 +133,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             if (!r.passed()) return r;
             Gui.onClient(screen::onClose);
             if (!answer(q -> q.getWindow().getActionButton())) return fail("no unsaved question for a hidden row");
-            if (!wait(() -> Minecraft.getInstance().screen == null)) return fail("Save did not close the screen");
+            if (!wait(() -> ClientCompat.screen() == null)) return fail("Save did not close the screen");
             return assertEquals("the hidden row's value reached the server", changed, serverPort());
         } finally {
             restorePort(before);
@@ -149,7 +154,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             setPort(screen, String.valueOf(changed));
             Gui.close();
             if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question on close");
-            if (!wait(() -> Minecraft.getInstance().screen == null)) return fail("Discard did not close the screen");
+            if (!wait(() -> ClientCompat.screen() == null)) return fail("Discard did not close the screen");
             return assertEquals("Discard saves nothing", before, serverPort());
         } finally {
             restorePort(before);
@@ -178,7 +183,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             if (news == null) return skip("the world has no news plugin");
             Gui.onClient(news::onStopAllClicked);
             if (!answer(q -> q.getWindow().getCancelButton())) return fail("Stop all did not ask");
-            if (!wait(() -> Minecraft.getInstance().screen == screen)) return fail("Cancel did not return");
+            if (!wait(() -> ClientCompat.screen() == screen)) return fail("Cancel did not return");
 
             // a plugin of its own to delete
             int count = Gui.onClient(() -> screen.entries().size());
@@ -194,7 +199,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
                         .filter(e -> e.getInstanceID().equals(created)).findFirst().orElseThrow().onDeleteClicked();
                 Gui.onClient(delete);
                 if (!answer(q -> q.getWindow().getCancelButton())) return fail("Delete did not ask");
-                if (!wait(() -> Minecraft.getInstance().screen == screen)) return fail("Cancel did not return");
+                if (!wait(() -> ClientCompat.screen() == screen)) return fail("Cancel did not return");
                 TestResult r = assertEquals("nothing deleted after Cancel", count + 1,
                         await(Gui.onClient(() -> client.PLUGIN_MANAGER.requestPluginList()), WAIT_MS).size());
                 if (!r.passed()) return r;
@@ -230,8 +235,8 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             Gui.close();
             if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question for the plugin form");
             PluginManagementScreen first = screen;
-            if (!wait(() -> Minecraft.getInstance().screen != first
-                    && !(Minecraft.getInstance().screen instanceof QuestionScreen)))
+            if (!wait(() -> ClientCompat.screen() != first
+                    && !(ClientCompat.screen() instanceof QuestionScreen)))
                 return fail("Discard did not close the screen");
             r = assertTrue("Discard put the saved values back", !Gui.onClient(form::hasUnsavedChanges));
             if (!r.passed()) return r;
@@ -244,8 +249,8 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             if (!answer(q -> q.getWindow().getActionButton())) return fail("no unsaved question the second time");
             PluginManagementScreen again = screen;
             return assertTrue("Save closed after the server confirmed", wait(() ->
-                    Minecraft.getInstance().screen != again
-                            && !(Minecraft.getInstance().screen instanceof QuestionScreen)));
+                    ClientCompat.screen() != again
+                            && !(ClientCompat.screen() instanceof QuestionScreen)));
         } finally {
             if (second != null) { // the market's saved setting goes back to what it was
                 PluginGuiElement<NewsPlugin.Settings, ?> saved = second;
@@ -254,6 +259,66 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             }
             discard(screen);
         }
+    }
+
+    private TestResult test_marketSwitch() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        var client = StockMarketModBackend.getClientInstances();
+        List<ItemID> markets = Gui.onClient(() -> client.MARKET_MANAGER.getAvailableMarkets());
+        if (markets.size() < 2) return skip("needs two markets");
+        PluginManagementScreen screen = openPlugins();
+        try {
+            PluginGuiElement<NewsPlugin.Settings, ?> form = shownNewsForm(screen, markets.get(0));
+            if (form == null) return skip("the world has no news plugin");
+            NewsPluginGuiElement news = newsForm(screen);
+            Gui.onClient(() -> news.typeSchedulerMin("987654"));
+            Gui.onClient(() -> form.editForm(s -> new NewsPlugin.Settings(!s.newsEnabled(), s.sensitivity())));
+            Gui.onClient(() -> news.chooseMarket(markets.get(1)));
+            if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question on the market switch");
+            if (!wait(() -> ClientCompat.screen() == screen)) return fail("Discard did not return");
+            return assertTrue("the scheduler edit survived Discard", Gui.onClient(news::hasSchedulerEdits));
+        } finally {
+            discard(screen);
+        }
+    }
+
+    private TestResult test_lateList() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        PluginManagementScreen screen = openPlugins();
+        try {
+            int count = Gui.onClient(() -> screen.entries().size());
+            if (count == 0) return skip("the world has no plugin");
+            Gui.close();
+            Gui.onClient(() -> screen.rebuildPluginList(List.of())); // an answer arriving now
+            return assertEquals("a closed screen is not rebuilt", count, Gui.onClient(() -> screen.entries().size()));
+        } finally {
+            discard();
+        }
+    }
+
+    private TestResult test_rebuild() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        PluginManagementScreen screen = openPlugins();
+        try {
+            NewsPluginGuiElement news = newsForm(screen);
+            if (news == null) return skip("the world has no news plugin");
+            Gui.onClient(() -> news.typeSchedulerMin("987654"));
+            Gui.onClient(screen::refreshPluginList); // what toggling a plugin does
+            if (!wait(() -> screen.forms().stream().noneMatch(f -> f == news))) return fail("the list was not rebuilt");
+            NewsPluginGuiElement rebuilt = newsForm(screen);
+            TestResult r = assertTrue("still unsaved", Gui.onClient(rebuilt::hasSchedulerEdits));
+            if (!r.passed()) return r;
+            return assertEquals("the typed value is still shown", "987654", Gui.onClient(rebuilt::getSchedulerMinText));
+        } finally {
+            discard(screen);
+        }
+    }
+
+    private TestResult test_saveWord() {
+        String prefix = "gui.stockmarket.mod_settings_screen.";
+        return assertTrue("the message names the Save button", Gui.onClient(() ->
+                Component.translatable(prefix + "apply_all_max_order.confirm_message", "1", "1").getString()
+                        .contains(Component.translatable(prefix + "apply").getString())));
     }
 
     /** The news form of the screen showing {@code market}, or null if the world has no news plugin. */

@@ -4,6 +4,7 @@ import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.ClientPlayerUtilities;
@@ -22,6 +23,7 @@ import net.kroia.stockmarket.networking.entity.UpdateStockMarketDisplayConfigPac
 import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -72,6 +74,20 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private final Label secondSelectedLabel;
     private final Button clearSecondButton;
     private final Button applyButton;
+
+    /** SM-550: how long a save may take before it counts as refused or unanswered. */
+    private static final long SAVE_TIMEOUT_MS = 3000;
+    /** SM-550: when Save was sent (0 = not waiting) and what it sent. */
+    private long sentAt;
+    private StockMarketDisplayBlockEntity.DisplayType sentType;
+    private Short sentItem, sentSecondItem;
+    private final StockMarketGuiElement ticker = new StockMarketGuiElement() {
+        { setEnableBackground(false); }
+        @Override
+        protected void render() { tickSave(); }
+        @Override
+        protected void layoutChanged() {}
+    };
 
     /** SM-413: grid layouts of the two market icon grids; columns follow the available width. */
     private final LayoutGrid marketGridLayout;
@@ -173,6 +189,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         applyButton.setHoverTooltipSupplier(() -> selectedItemID != null ? ""
                 : Component.translatable(Texts.PREFIX + "apply.no_market").getString());
         addElement(applyButton);
+        addElement(ticker);
 
         updateTypeButtons();
         showIndices = isIndex(currentItemID); // SM-500: opens on the list the current market is in
@@ -265,6 +282,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         int halfW = (centerW - s) / 2;
         clearSecondButton.setBounds(x, y, halfW, eh);
         applyButton.setBounds(x + halfW + s, y, halfW, eh);
+        ticker.setBounds(0, 0, 1, 1);
     }
 
     private void updateTypeButtons() {
@@ -471,19 +489,49 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
                 || selectedType == StockMarketDisplayBlockEntity.DisplayType.NONE) {
             return;
         }
+        sentType = selectedType;
+        sentItem = selectedItemID.getShort();
+        sentSecondItem = selectedSecondItemID != null && !isIndex(selectedItemID) ? selectedSecondItemID.getShort() : null;
+        sentAt = System.currentTimeMillis();
+        applyButton.setClickable(false);
         UpdateStockMarketDisplayConfigPacket.sendToServer(
-                blockPos, selectedType.getId(),
-                selectedItemID.getShort(),
-                selectedSecondItemID != null && !isIndex(selectedItemID) ? selectedSecondItemID.getShort() : (short) -1);
-        super.onClose();
+                blockPos, sentType.getId(), sentItem, sentSecondItem != null ? sentSecondItem : (short) -1);
+    }
+
+    /**
+     * SM-550: the packet has no answer, so the screen closes when the block's update shows the sent setup. A refused
+     * or lost save keeps the screen open and says why. Also keeps Save amber while there is something to save.
+     */
+    private void tickSave() {
+        GuiColors.setButtonColor(applyButton, unchanged() ? GuiColors.POSITIVE : GuiColors.UNSAVED);
+        if (sentAt == 0 || ClientCompat.screen() != this) return;
+        Minecraft mc = Minecraft.getInstance();
+        StockMarketDisplayBlockEntity display = mc.level != null && mc.level.getBlockEntity(blockPos)
+                instanceof StockMarketDisplayBlockEntity d ? d : null;
+        if (display != null && display.getDisplayType() == sentType
+                && Objects.equals(shortOf(display.getSelectedItemID()), sentItem)
+                && Objects.equals(shortOf(display.getSecondItemID()), sentSecondItem)) {
+            sentAt = 0;
+            super.onClose();
+        } else if (System.currentTimeMillis() - sentAt > SAVE_TIMEOUT_MS) {
+            sentAt = 0;
+            applyButton.setClickable(true);
+            String reason = display == null ? "apply.gone"
+                    : mc.player != null && !display.isWithinReach(mc.player.position()) ? "apply.too_far" : "apply.no_answer";
+            ScreenNotice.show(Component.translatable(Texts.PREFIX + reason));
+        }
+    }
+
+    /** @return true while the selection is what the block already shows */
+    private boolean unchanged() {
+        return selectedType == savedType && Objects.equals(shortOf(selectedItemID), shortOf(savedItemID))
+                && Objects.equals(shortOf(selectedSecondItemID), shortOf(savedSecondItemID));
     }
 
     /** SM-550: X, Esc and the close key ask while the choice differs from what the block shows. */
     @Override
     public void onClose() {
-        boolean unchanged = selectedType == savedType && Objects.equals(shortOf(selectedItemID), shortOf(savedItemID))
-                && Objects.equals(shortOf(selectedSecondItemID), shortOf(savedSecondItemID));
-        if (unchanged) {
+        if (unchanged()) {
             super.onClose();
             return;
         }

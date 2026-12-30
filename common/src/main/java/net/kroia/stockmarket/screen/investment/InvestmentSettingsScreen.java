@@ -90,7 +90,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     /** SM-450: opens the market statistics (open interest and its history). */
     private final Button statsButton = InvestmentUi.tip(new Button(InvestmentUi.tr("stats.open"),
             () -> InvestmentMarketStatsScreen.open(this)), "stats_open");
-    private final ApplyButton saveButton = new ApplyButton(InvestmentUi.tr("settings.save"), this::save);
+    private final ApplyButton saveButton = new ApplyButton(InvestmentUi.tr("settings.save"), () -> save(false));
 
     // ── data ─────────────────────────────────────────────────────────────────
     /** The last answer of the server (null until loaded). */
@@ -102,8 +102,6 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     private @Nullable ItemID selected;
     /** A save is on its way; the buttons wait for the answer. */
     private boolean busy;
-    /** SM-550: "Save" of the unsaved question: leave once the master confirmed. */
-    private boolean closeAfterSave;
 
     /**
      * Creates the screen and loads the settings from the master.
@@ -171,7 +169,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     {
         detail.sync();
         if (!hasUnsavedChanges()) load();
-        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::load, this::save));
+        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::load, () -> save(false)));
     }
 
     /** SM-550: X, Esc and the close key ask while something is unsaved. */
@@ -180,10 +178,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     {
         detail.sync();
         if (!hasUnsavedChanges()) leave();
-        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::leave, () -> {
-            closeAfterSave = true;
-            save();
-        }));
+        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::leave, () -> save(true)));
     }
 
     private void leave()
@@ -216,12 +211,11 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     }
 
     /** Validates and sends the global values and every changed market (SET). */
-    private void save()
+    /** @param closeAfter leave the screen once the master confirmed; a refused or failed save stays with its message */
+    private void save(boolean closeAfter)
     {
         detail.sync(); // the drafts are polled once per tick: take what the editors hold right now
         String error = validate();
-        boolean close = closeAfterSave;
-        closeAfterSave = false; // a refused or failed save stays on the screen with its message
         if (error != null || loaded == null)
         {
             setStatus(error == null ? InvestmentUi.tr("settings.no_response") : error, STATUS_ERROR);
@@ -244,7 +238,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             }
             accept(out);
             setStatus(out.success() ? InvestmentUi.tr("settings.saved") : out.message(), out.success() ? STATUS_OK : STATUS_ERROR);
-            if (close && out.success() && Minecraft.getInstance().screen == this) leave();
+            if (closeAfter && out.success() && net.kroia.modutilities.gui.client.ClientCompat.screen() == this) leave();
         }));
     }
 
@@ -599,7 +593,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         @Override
         protected void layoutChanged()
         {
-            int p = 3, w = getWidth() - 2 * p, rowH = H;
+            int p = StockMarketGuiElement.padding, w = getWidth() - 2 * p, rowH = H;
             int y = p;
             icon.setBounds(p, y, 16, 16);
             name.setBounds(p + 20, y, w - 20, 16);

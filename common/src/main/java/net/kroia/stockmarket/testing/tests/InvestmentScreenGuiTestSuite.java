@@ -146,6 +146,9 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("news_clear_asks_first", () -> settingsTest(this::test_clearNewsAsks));
         addTest("display_setup_close_asks_only_after_a_change", () -> settingsTest(this::test_unsavedDisplaySetup));
         addTest("market_settings_reset_button_keeps_typed_values", () -> settingsTest(this::test_resetKeepsEdits));
+        addTest("index_settings_save_on_close_leaves_no_subscription", () -> settingsTest(this::test_indexSaveOnClose));
+        addTest("index_template_delete_keeps_edits_unselected", () -> settingsTest(this::test_templateDeleteWithEdits));
+        addTest("display_setup_refused_save_stays_open", () -> settingsTest(this::test_displayRefusedSave));
         addTest("index_switch_keeps_typed_name", () -> settingsTest(this::test_indexSwitchKeepsName));
         addTest("index_delete_waits_for_the_confirm", () -> settingsTest(this::test_indexDeleteAsks));
         addTest("index_template_replace_and_delete_ask", () -> settingsTest(this::test_templateAsks));
@@ -1604,6 +1607,101 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         } finally {
             discardScreen();
             retireIndex(c.server(), index);
+        }
+    }
+
+    /** SM-550: "Save" in the close question; the reload's late answer must not subscribe the closed screen again. */
+    private TestResult test_indexSaveOnClose(Ctx2 c) throws Exception {
+        ItemID leg = c.setup().market;
+        var client = StockMarketModBackend.getClientInstances();
+        int index = createIndex(c.server(), leg);
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            Object management = currentScreen();
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(leg) != null, DATA_TICKS))
+                return fail("the client does not know the fixture market");
+            Object market = Gui.onClient(() -> client.MARKET_MANAGER.getMarket(leg));
+            int before = (Integer) Gui.onClient(() -> field(market, "streamSubscriberCount"));
+            Gui.onClient(() -> ClientCompat.setScreen(new IndexSettingsScreen((ManagementScreen) management, index)));
+            Gui.waitTicks(SETTLE_TICKS);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            if (!Gui.waitUntil(() -> field(screen, "info") != null, DATA_TICKS)) return fail("the index never arrived");
+            TextBox name = (TextBox) field(screen, "nameBox");
+            Gui.onClient(() -> name.setText("GuiTestIndexSaved"));
+            closeScreen();
+            if (!questionOpen()) return fail("closed with a typed name without asking");
+            problem = answer("save");
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> ClientCompat.screen() == management, DATA_TICKS)) return fail("Save did not close");
+            Gui.waitTicks(DATA_TICKS); // the late LIST answer
+            return assertEquals("subscribers of the leg market", before,
+                    (Integer) Gui.onClient(() -> field(market, "streamSubscriberCount")));
+        } finally {
+            discardScreen();
+            retireIndex(c.server(), index);
+        }
+    }
+
+    /** SM-550: a deleted template does not stay selected when the editor keeps its edits. */
+    private TestResult test_templateDeleteWithEdits(Ctx2 c) throws Exception {
+        net.kroia.stockmarket.stockmarket.market.preset.IndexPreset template =
+                new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset();
+        template.name = "GuiTestTemplate2";
+        template.legs.add(new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg("minecraft:stone", 1));
+        try {
+            await(Gui.onClient(() -> IndexClient.presets(IndexPresetRequest.Kind.SAVE, template)), WAIT_MS);
+            String problem = openManagement("gui.stockmarket.index_admin.tab_create_index");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object tab = field(currentScreen(), "createIndexTab");
+            java.util.function.Supplier<Button> button = () -> Gui.onClient(() -> ((java.util.Map<?, ?>) field(tab, "templateButtons"))
+                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null));
+            if (!Gui.waitUntil(() -> button.get() != null, DATA_TICKS)) return fail("the template is not listed");
+            scrollIntoList(button.get());
+            problem = click(button.get());
+            if (problem != null) return fail(problem);
+            TextBox name = (TextBox) field(tab, "nameBox");
+            Gui.onClient(() -> name.setText("Typed name"));
+            problem = click((Button) field(tab, "deleteTemplate"));
+            if (problem == null) problem = clickText(translate("gui.stockmarket.index_admin.delete.action"));
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> button.get() == null, DATA_TICKS)) return fail("the template was not deleted");
+            if (field(tab, "selectedTemplate") != null) return fail("the deleted template stays selected");
+            return assertEquals("the typed name", "Typed name", Gui.onClient(name::getText));
+        } finally {
+            discardScreen();
+            await(Gui.onClient(() -> IndexClient.presets(IndexPresetRequest.Kind.DELETE, template)), WAIT_MS);
+        }
+    }
+
+    /** SM-550: Save closes only once the block shows the setup; a refused save keeps the screen open. */
+    private TestResult test_displayRefusedSave(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        try {
+            // no display block at this position, so the server drops the packet
+            Gui.onClient(() -> ClientCompat.setScreen(new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                    StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id)));
+            Gui.waitTicks(SETTLE_TICKS);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            Button save = ((DisplayConfigScreen) screen).getSaveButton();
+            String problem = click(save);
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(100); // longer than the save timeout
+            if (currentScreen() != screen) return fail("the screen closed although nothing was stored");
+            if (!save.isClickable()) return fail("Save stays locked after the refusal");
+            if (Gui.onClient(save::getBackgroundColor) != net.kroia.modutilities.gui.GuiColors.POSITIVE)
+                return fail("Save is not the standing-out button without changes");
+            problem = click((Button) field(screen, "clearSecondButton")); // a change
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(SETTLE_TICKS);
+            if (Gui.onClient(save::getBackgroundColor) != net.kroia.modutilities.gui.GuiColors.UNSAVED)
+                return fail("Save does not mark unsaved changes");
+            return pass("a refused save keeps the screen open; Save is marked while there are changes");
+        } finally {
+            discardScreen();
         }
     }
 

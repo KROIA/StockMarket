@@ -720,15 +720,37 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     }
 
     /** The user chose another market: its values replace the editor, so unsaved edits are asked about (SM-550). */
-    private void chooseMarket(ItemID marketID) {
+    public void chooseMarket(ItemID marketID) {
         Runnable bind = () -> {
             bindSelectedMarket(marketID);
             markFormSaved();
         };
-        if (formChanged() && !marketID.equals(selectedMarketID))
-            guardUnsaved(ClientCompat.screen(), List.of(this), bind);
-        else if (!formChanged())
+        if (!formChanged())
             bind.run();
+        else if (!marketID.equals(selectedMarketID))
+            guardForm(ClientCompat.screen(), bind); // the scheduler edits have nothing to do with the market
+    }
+
+    @Override
+    public void takeEditsFrom(PluginGuiElement<NewsPlugin.Settings, NewsPlugin.RuntimeStreamData> old) {
+        super.takeEditsFrom(old);
+        if (old instanceof NewsPluginGuiElement news) schedulerTab.takeEditsFrom(news.schedulerTab);
+    }
+
+    /** Types into the scheduler's minimum box, as a user would (GUI tests). */
+    public void typeSchedulerMin(String text) {
+        schedulerTab.minBox.setText(text);
+        schedulerTab.minEdited = schedulerTab.isEdited(text, schedulerTab.confirmedState.minSecondsBetweenEvents());
+    }
+
+    /** @return what the scheduler's minimum box shows (GUI tests) */
+    public String getSchedulerMinText() {
+        return schedulerTab.minBox.getText();
+    }
+
+    /** @return true if the scheduler tab holds edits (GUI tests) */
+    public boolean hasSchedulerEdits() {
+        return schedulerTab.hasEdits();
     }
 
     @Override
@@ -1804,6 +1826,21 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                             globalCap != null ? Math.toIntExact(Math.min(globalCap, Integer.MAX_VALUE)) : null,
                             perMarketCap != null ? Math.toIntExact(Math.min(perMarketCap, Integer.MAX_VALUE)) : null,
                             false)), false, true);
+        }
+
+        /** Shows the unsaved edits of the tab this one replaces (plugin list rebuild) again. */
+        void takeEditsFrom(SchedulerTab old) {
+            if (!old.hasEdits()) return;
+            confirmedState = old.confirmedState;
+            restoreConfirmedValues(); // the boxes the admin did not touch
+            minEdited = old.minEdited;
+            maxEdited = old.maxEdited;
+            globalEdited = old.globalEdited;
+            perMarketEdited = old.perMarketEdited;
+            if (minEdited) minBox.setText(old.minBox.getText());
+            if (maxEdited) maxBox.setText(old.maxBox.getText());
+            if (globalEdited) globalBox.setText(old.globalBox.getText());
+            if (perMarketEdited) perMarketBox.setText(old.perMarketBox.getText());
         }
 
         boolean hasEdits() {

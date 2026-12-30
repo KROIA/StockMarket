@@ -43,6 +43,7 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
     /** Explains the sign of the net flow value (positive = players net-sold, negative = net-bought). */
     private static final Component NET_FLOW_TOOLTIP = Component.translatable(PREFIX + "net_flow.tooltip");
     private static final Component RESET_NET_FLOW_TEXT = Component.translatable(PREFIX + "reset_net_flow");
+    private static final Component RESET_NET_FLOW_TOOLTIP = Component.translatable(PREFIX + "reset_net_flow.tooltip");
     // #89: faded (decaying) net flow, the value the price plugins read
     private static final Component FADED_NET_FLOW_TEXT = Component.translatable(PREFIX + "faded_net_flow");
     private static final Component FADED_NET_FLOW_TOOLTIP = Component.translatable(PREFIX + "faded_net_flow.tooltip");
@@ -196,6 +197,8 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
                 else showStatus(ACTION_FAILED_TEXT, false);
             });
         });
+
+        resetNetFlowButton.setHoverTooltipSupplier(RESET_NET_FLOW_TOOLTIP::getString);
 
         // Reset button for the virtual orderbook — fires an admin-gated request that
         // clears the bot-generated depth on the master. On success we reload settings
