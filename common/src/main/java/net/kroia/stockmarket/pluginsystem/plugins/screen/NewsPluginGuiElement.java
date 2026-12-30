@@ -1064,7 +1064,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                     // counts the reply carries (the server's message is the English one for commands)
                     String message = input.op() == NewsAdminRequest.Op.LIST && response.success()
                             ? NewsAdminRequest.listStatusText(response).getString()
-                            : response.message();
+                            : refusalText(response.message());
                     boolean truncated = showStatus(message, response.success());
                     if (printLinesToChat) {
                         Minecraft mc = Minecraft.getInstance();
@@ -1122,6 +1122,19 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                                 Texts.STATUS_DIALOG_TITLE.getString(), String.join("\n", dialogLines)));
                     }
                 });
+    }
+
+    /** The server's refusals (English, shared with the commands) in the client's language. */
+    private static String refusalText(String message) {
+        String key = switch (message) {
+            case NewsAdminRequest.NOT_MASTER -> "not_master";
+            case NewsAdminRequest.UNTRUSTED_SLAVE -> "untrusted_slave";
+            case NewsAdminRequest.NOT_ADMIN -> "not_admin";
+            case NewsAdminRequest.NO_PLUGIN -> "no_plugin";
+            default -> null;
+        };
+        return key == null ? message
+                : Component.translatable("gui." + StockMarketMod.MOD_ID + ".news_plugin.refused." + key).getString();
     }
 
     /**

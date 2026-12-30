@@ -3,15 +3,18 @@ package net.kroia.stockmarket.testing.tests;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.PermissionCompat;
 import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.networking.request.ModSettingsRequest;
 import net.kroia.stockmarket.pluginsystem.plugins.NewsPlugin;
 import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsPluginGuiElement;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
 import net.kroia.stockmarket.screen.ModSettingsScreen;
 import net.kroia.stockmarket.screen.PluginManagementScreen;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketPermissions;
 import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
@@ -56,6 +59,7 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
         addTest("news_market_switch_keeps_scheduler_edits", () -> asAdmin(this::test_marketSwitch));
         addTest("plugin_list_answer_after_close", () -> asAdmin(this::test_lateList));
         addTest("news_scheduler_edits_survive_list_rebuild", () -> asAdmin(this::test_rebuild));
+        addTest("plugin_form_boxes_keep_the_margin", () -> asAdmin(this::test_formMargin));
         addTest("apply_all_message_names_the_save_button", () -> asAdmin(this::test_saveWord));
     }
 
@@ -190,6 +194,15 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             TestResult r = assertTrue("no settings, Save or Defaults to use", Gui.onClient(() ->
                     !screen.getSettings().isEnabled() && !screen.getApplyButton().isClickable()
                             && !screen.getDefaultsButton().isClickable()));
+            if (!r.passed()) return r;
+            var answer = await(StockMarketModBackend.getServerInstances().NETWORKING.MOD_SETTINGS_REQUEST
+                    .handleOnMasterServer(new ModSettingsRequest.InputData(ModSettingsRequest.Action.GET, ""), "", null), WAIT_MS);
+            r = assertEquals("the server sends the reason as a lang key",
+                    ModSettingsRequest.REASON + "no_permission", answer.message());
+            if (!r.passed()) return r;
+            r = assertTrue("the screen shows it translated", Gui.onClient(() -> screen.getStatusText()
+                    .equals(Component.translatable(ModSettingsRequest.REASON + "no_permission").getString())
+                    && !screen.getStatusText().startsWith("gui.")));
             if (!r.passed()) return r;
             Gui.onClient(() -> screen.getSettings().setSearch("zzz")); // reads every row, the item ones have no value
             Gui.close();
@@ -367,6 +380,22 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
             TestResult r = assertTrue("still unsaved", Gui.onClient(rebuilt::hasSchedulerEdits));
             if (!r.passed()) return r;
             return assertEquals("the typed value is still shown", "987654", Gui.onClient(rebuilt::getSchedulerMinText));
+        } finally {
+            discard(screen);
+        }
+    }
+
+    private TestResult test_formMargin() {
+        PluginManagementScreen screen = openPlugins();
+        try {
+            // the inline forms once they are laid out: no text box reaches into the right margin
+            wait(() -> screen.forms().stream().anyMatch(f -> f.getWidth() > 0));
+            List<String> touching = Gui.onClient(() -> screen.forms().stream()
+                    .filter(f -> f.getWidth() > 0 && !f.needsCustomScreen())
+                    .filter(f -> f.getChilds().stream().anyMatch(c -> c instanceof TextBox
+                            && c.getRight() > f.getWidth() - StockMarketGuiElement.padding))
+                    .map(f -> f.getClass().getSimpleName()).toList());
+            return assertEquals("forms whose boxes touch the frame", List.of(), touching);
         } finally {
             discard(screen);
         }

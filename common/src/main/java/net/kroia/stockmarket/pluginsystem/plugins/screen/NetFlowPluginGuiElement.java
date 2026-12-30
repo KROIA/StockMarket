@@ -216,8 +216,8 @@ public class NetFlowPluginGuiElement extends PluginGuiElement<NetFlowPlugin.Sett
         int eh = defaultElementHeight;
         int padding = PluginGuiElement.padding;
         int labelW = w / 2;
-        int textBoxX = labelW + spacing;
-        int textBoxW = w - labelW - spacing;
+        int textBoxX = padding + labelW + spacing;
+        int textBoxW = w - textBoxX - padding; // the same margin on the right as on the left
         int y = padding;
         for (GuiElement[] row : rows) {
             if (row.length == 1) row[0].setBounds(padding, y, w - 2 * padding, eh);

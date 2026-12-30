@@ -182,9 +182,27 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         return ModSettingsRequest.class.getName();
     }
 
+    /**
+     * Lang key prefix of the failure reasons in {@link OutputData#message()}: the screen shows them in the admin's
+     * language. Several reasons are separated by a line break, the arguments of one by {@link #ARGUMENT}.
+     */
+    public static final String REASON = "gui.stockmarket.mod_settings_screen.server.";
+    public static final char ARGUMENT = '\u001F';
+
+    private static String reason(String key, Object... args) {
+        StringBuilder text = new StringBuilder(REASON).append(key);
+        for (Object arg : args)
+            text.append(ARGUMENT).append(String.valueOf(arg).replace('\n', ' '));
+        return text.toString();
+    }
+
+    private static String add(@Nullable String reasons, String reason) {
+        return reasons == null ? reason : reasons + "\n" + reason;
+    }
+
     @Override
     protected OutputData getDefaultResponse() {
-        return new OutputData(false, "Request failed", "");
+        return new OutputData(false, reason("request_failed"), "");
     }
 
     @Override
@@ -200,7 +218,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         if (player == null || !PermissionCompat.hasPermission(player, StockMarketPermissions.FALLBACK_LEVEL)
                 || !playerIsAdmin(playerSender)) {
             warn("Rejected mod settings " + input.action() + " from " + getPlayerName(playerSender) + ": no permission");
-            return CompletableFuture.completedFuture(new OutputData(false, "No permission (operator level 2 and StockMarket admin required)", ""));
+            return CompletableFuture.completedFuture(new OutputData(false, reason("no_permission"), ""));
         }
 
         // --- Master check: only the master server loads/owns settings.json.
@@ -208,12 +226,12 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         // (defense in depth against misconfigured multi-server setups).
         if (!getServerBankManager().isMaster()) {
             warn("Rejected mod settings " + input.action() + " from " + getPlayerName(playerSender) + ": this server is not the master");
-            return CompletableFuture.completedFuture(new OutputData(false, "Settings can only be edited on the master server", ""));
+            return CompletableFuture.completedFuture(new OutputData(false, reason("not_master"), ""));
         }
 
         StockMarketModSettings settings = BACKEND_INSTANCES.SERVER_SETTINGS;
         if (settings == null || BACKEND_INSTANCES.DATA_MANAGER == null) {
-            return CompletableFuture.completedFuture(new OutputData(false, "Server settings not available", ""));
+            return CompletableFuture.completedFuture(new OutputData(false, reason("unavailable"), ""));
         }
 
         SettingsStore store = new SettingsStore();
@@ -225,7 +243,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             // exception fail closed with an empty settings payload).
             if (!NetworkGate.isManagementReadAllowed(slaveID, "ModSettingsRequest#GET")) {
                 return CompletableFuture.completedFuture(new OutputData(false,
-                        "Rejected: this slave server is not trusted by the master", ""));
+                        reason("untrusted_slave"), ""));
             }
             return CompletableFuture.completedFuture(
                     new OutputData(true, "", store.toJsonString(settings.getEditableGroups())));
@@ -237,7 +255,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         // pass with slaveID="" and always proceed here.
         if (!NetworkGate.isMutatingCallAllowed(slaveID, "ModSettingsRequest")) {
             return CompletableFuture.completedFuture(new OutputData(false,
-                    "Rejected: this slave server is not trusted by the master",
+                    reason("untrusted_slave"),
                     store.toJsonString(settings.getEditableGroups())));
         }
 
@@ -247,7 +265,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         // order checks run on the master and the new limits reach clients via MarketPriceStream.
         if (input.action() == Action.APPLY_MAX_ORDER_VOLUME_TO_ALL_MARKETS) {
             if (!(getServerMarketManager() instanceof ServerMarketManager marketManager)) {
-                return CompletableFuture.completedFuture(new OutputData(false, "Market manager not available",
+                return CompletableFuture.completedFuture(new OutputData(false, reason("unavailable"),
                         store.toJsonString(settings.getEditableGroups())));
             }
             long factor = net.kroia.stockmarket.StockMarketModBackend.getMaxOrderVolumeFactor(); // saved value, >= 1
@@ -263,7 +281,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             root = JsonParser.parseString(input.settingsJson()).getAsJsonObject();
         } catch (Exception e) {
             error("Malformed mod settings payload from " + getPlayerName(playerSender), e);
-            return CompletableFuture.completedFuture(new OutputData(false, "Malformed settings payload",
+            return CompletableFuture.completedFuture(new OutputData(false, reason("malformed"),
                     store.toJsonString(settings.getEditableGroups())));
         }
 
@@ -288,7 +306,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             // Partial application is possible (groups are applied in order) —
             // sanitize below and return the ACTUAL server state so the client re-syncs.
             error("Failed to apply mod settings from " + getPlayerName(playerSender), e);
-            applyError = "Failed to apply some values: " + e.getMessage();
+            applyError = reason("apply_failed", e.getMessage());
         }
 
         // Clamp all numeric values into their documented bounds and restore the
@@ -304,8 +322,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
             if (reason != null) {
                 settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.set(webEnabledBefore);
                 settings.INTEGRATIONS.WEB_INTERFACE_PORT.set(webPortBefore);
-                String msg = "Web interface port " + webPort + " rejected: " + reason;
-                applyError = applyError == null ? msg : applyError + "; " + msg;
+                applyError = add(applyError, reason("web_port_rejected", webPort, reason));
             }
         }
 
@@ -315,7 +332,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
                 || investmentBefore != Boolean.TRUE.equals(settings.INVESTMENT.ENABLED.get()))) {
             settings.MARKET.CURRENCY.set(currencyBefore);
             settings.INVESTMENT.ENABLED.set(investmentBefore);
-            applyError = "Currency and investments cannot be changed: saved trading data could not be read";
+            applyError = reason("trading_data_blocked");
         }
 
         // SM-430: the currency is restart-required, but open orders locked their money in the OLD currency's
@@ -337,7 +354,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         // Persist ONLY settings.json (targeted save — no full market/plugin NBT save).
         boolean saved = BACKEND_INSTANCES.DATA_MANAGER.saveSettingsToFile(UtilitiesPlatform.getServer());
         if (!saved && applyError == null) {
-            applyError = "Applied in memory, but failed to write settings.json";
+            applyError = reason("not_written");
         }
 
         // --- Per-group slave propagation decision ---
@@ -439,8 +456,7 @@ public class ModSettingsRequest extends StockMarketGenericRequest<ModSettingsReq
         //   learn the effective rules from InvestmentSnapshot.markets).
         StockMarketWebInterface.apply(BACKEND_INSTANCES);
         if (Boolean.TRUE.equals(settings.INTEGRATIONS.WEB_INTERFACE_ENABLED.get()) && StockMarketWebInterface.getRunningPort() == -1) {
-            String msg = "saved, but the web interface could not start (see server log)";
-            applyError = applyError == null ? msg : applyError + "; " + msg;
+            applyError = add(applyError, reason("web_not_started"));
         }
         String villagerAfter = store.toJsonString(settings.VILLAGER_TRADING);
         if (!villagerAfter.equals(villagerBefore) && BACKEND_INSTANCES.VILLAGER_TRADE_MANAGER != null) {

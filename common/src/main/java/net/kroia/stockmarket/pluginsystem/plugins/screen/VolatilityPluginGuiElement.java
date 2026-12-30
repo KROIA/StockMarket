@@ -130,8 +130,8 @@ public class VolatilityPluginGuiElement extends PluginGuiElement<VolatilityPlugi
         int eh = defaultElementHeight;
         int labelW = w / 2;
         int padding = PluginGuiElement.padding;
-        int textBoxX = labelW + spacing;
-        int textBoxW = w - labelW - spacing;
+        int textBoxX = padding + labelW + spacing;
+        int textBoxW = w - textBoxX - padding; // the same margin on the right as on the left
 
         // Row 1: volatility scale label + textbox
         scaleLabel.setBounds(padding, padding, labelW, eh);

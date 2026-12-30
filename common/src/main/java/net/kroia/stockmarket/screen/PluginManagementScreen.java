@@ -301,17 +301,23 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         int eh = StockMarketGuiElement.defaultElementHeight;
 
         // Title label takes most of the width, add plugin button on the right
-        int addBtnWidth = 80;
+        int addBtnWidth = Math.max(80, addPluginButton.getTextWidth(Texts.ADD_PLUGIN.getString()) + 4 * spacing);
         // Debug markers checkbox sits in the title row above the chart / volume display
         // Width from the label's font width in the active language: CheckBox gives its label
         // width - box (eh - 4) - 5 px, plus a few px for the label's own padding.
         int debugW = Math.min(debugMarkersCheckBox.getTextWidth(Texts.DEBUG_MARKERS.getString()) + (eh - 4) + 5 + 8, width / 2);
         // SM-550: title top left, then the two checkboxes, the Add Plugin button and the close button
-        int loggerW = Math.min(managerLoggerCheckBox.getTextWidth(Texts.MANAGER_LOGGER.getString()) + (eh - 4) + 5 + 8, width / 4);
-        titleLabel.setBounds(padding, padding, width - debugW - loggerW - addBtnWidth - eh - 4 * spacing, eh);
-        debugMarkersCheckBox.setBounds(titleLabel.getRight() + spacing, padding, debugW, eh);
-        managerLoggerCheckBox.setBounds(debugMarkersCheckBox.getRight() + spacing, padding, loggerW, eh);
-        addPluginButton.setBounds(managerLoggerCheckBox.getRight() + spacing, padding, addBtnWidth, eh);
+        int loggerW = Math.min(managerLoggerCheckBox.getTextWidth(Texts.MANAGER_LOGGER.getString()) + (eh - 4) + 5 + 8, width / 2);
+        // a narrow window (1280x960): the checkboxes move to a second line instead of cutting the title
+        boolean oneRow = titleLabel.getTextWidth(Texts.TITLE.getString()) + 2 * spacing
+                + debugW + loggerW + addBtnWidth + eh + 4 * spacing <= width;
+        int boxesW = oneRow ? debugW + loggerW + 2 * spacing : 0;
+        titleLabel.setBounds(padding, padding, width - boxesW - addBtnWidth - eh - 2 * spacing, eh);
+        int boxesY = oneRow ? padding : padding + eh + spacing;
+        debugMarkersCheckBox.setBounds(oneRow ? titleLabel.getRight() + spacing : padding, boxesY, debugW, eh);
+        managerLoggerCheckBox.setBounds(debugMarkersCheckBox.getRight() + spacing, boxesY, loggerW, eh);
+        addPluginButton.setBounds(oneRow ? managerLoggerCheckBox.getRight() + spacing : titleLabel.getRight() + spacing,
+                padding, addBtnWidth, eh);
         closeButton.setBounds(addPluginButton.getRight() + spacing, padding, eh, eh);
 
         // T-123 / T-125 banner: three stacked lines sitting under the title
@@ -320,7 +326,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         int bannerLineH = 12; // matches textFontScale=0.7f visible height
         int bannerHeight = untrustedSlaveBanner1.isEnabled() ? 3 * bannerLineH : 0;
         int bannerReserve = bannerHeight == 0 ? 0 : bannerHeight + spacing;
-        int bannerTop = titleLabel.getBottom() + spacing;
+        int bannerTop = debugMarkersCheckBox.getBottom() + spacing;
         untrustedSlaveBanner1.setBounds(padding, bannerTop, width, bannerLineH);
         untrustedSlaveBanner2.setBounds(padding, bannerTop + bannerLineH, width, bannerLineH);
         untrustedSlaveBanner3.setBounds(padding, bannerTop + 2 * bannerLineH, width, bannerLineH);
@@ -334,8 +340,8 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         int perfBarReserve = perfBarHeight + spacing;
         performanceBar.setBounds(padding, perfBarTop, width, perfBarHeight);
 
-        int contentTop = titleLabel.getBottom() + spacing + bannerReserve + perfBarReserve;
-        int contentHeight = height - (titleLabel.getBottom() + spacing + bannerReserve + perfBarReserve) + padding;
+        int contentTop = bannerTop + bannerReserve + perfBarReserve;
+        int contentHeight = height - (bannerTop + bannerReserve + perfBarReserve) + padding;
         int histogramWidth = width / 20;
         int chartWidth = width / 2 - histogramWidth;
         int listWidth = width - chartWidth - histogramWidth - spacing;

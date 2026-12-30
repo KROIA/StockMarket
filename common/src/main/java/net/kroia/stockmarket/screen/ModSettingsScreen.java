@@ -958,9 +958,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             setStatus(successStatus, STATUS_COLOR_OK);
             if (close && ClientCompat.screen() == this) super.onClose();
         } else {
-            String msg = output.message() == null || output.message().isEmpty()
-                    ? Texts.STATUS_FAILED.getString() : output.message();
-            setStatus(msg, STATUS_COLOR_ERROR);
+            setStatus(failureText(output.message()), STATUS_COLOR_ERROR);
         }
     }
 
@@ -994,9 +992,21 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                         setStatus(Component.translatable(Texts.APPLY_ALL_MAX_ORDER_DONE, output.message(),
                                 String.valueOf(factor)).getString(), STATUS_COLOR_OK);
                     else
-                        setStatus(output.message() == null || output.message().isEmpty()
-                                ? Texts.STATUS_FAILED.getString() : output.message(), STATUS_COLOR_ERROR);
+                        setStatus(failureText(output.message()), STATUS_COLOR_ERROR);
                 }));
+    }
+
+    /** The server's failure reasons ({@link ModSettingsRequest#REASON}) in the client's language. */
+    private static String failureText(String message) {
+        if (message == null || message.isEmpty()) return Texts.STATUS_FAILED.getString();
+        List<String> reasons = new ArrayList<>();
+        for (String line : message.split("\n")) {
+            String[] parts = line.split(String.valueOf(ModSettingsRequest.ARGUMENT));
+            reasons.add(parts[0].startsWith(ModSettingsRequest.REASON)
+                    ? Component.translatable(parts[0], (Object[]) java.util.Arrays.copyOfRange(parts, 1, parts.length)).getString()
+                    : line);
+        }
+        return String.join("; ", reasons);
     }
 
     /** Writes all working-copy values into their editor widgets. */
