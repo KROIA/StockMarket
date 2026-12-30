@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.modutilities.NbtCompat;
 import net.kroia.banksystem.banking.bankmanager.BankManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.client.ClientCompat;
@@ -111,6 +112,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         addTest("chart_texts_do_not_overlap", this::test_chartTexts); // SM-367
         addTest("chart_widens_to_new_price", this::test_chartWidensToNewPrice); // SM-368
         addTest("chart_ignores_undrawable_view", this::test_chartIgnoresUndrawableView); // SM-539
+        addTest("chart_zoom_and_centre_tiny_rates", this::test_chartTinyRates); // SM-544
         addTest("new_market_chart_has_no_zero_candle", this::test_newMarketChartHasNoZeroCandle); // SM-386
         addTest("pair_rate_shows_item_names", this::test_pairRateNames); // SM-368
         addTest("plus10_button_raises_quantity", this::test_plus10);
@@ -772,8 +774,41 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         }
     }
 
+    /**
+     * SM-544: a pair chart with rates around 0.0015 (moving by 0.0001) can be centred on its candles and zoomed in
+     * vertically; a price far outside a tiny range is drawn on its own side of the chart.
+     */
+    private TestResult test_chartTinyRates() {
+        try {
+            LoadableChart chart = Gui.onClient(LoadableChart::new);
+            ChartScreen screen = Gui.onClient(() -> new ChartScreen(false, 0.00155, chart, 10_000_000));
+            Gui.open(screen);
+            Gui.waitTicks(10);
+            String problem = Gui.onClient(() -> {
+                chart.setAutoScaleY(false);
+                chart.autoCenterView();
+                double height = NbtCompat.getDouble(chart.state(), "viewH");
+                if (!(height > 1e-6 && height < 0.001)) return "centred view height " + height;
+                chart.scroll(1);
+                double zoomed = NbtCompat.getDouble(chart.state(), "viewH");
+                if (!(zoomed < height)) return "zooming in changed the height from " + height + " to " + zoomed;
+                CompoundTag tag = chart.state();
+                tag.putDouble("viewY", 0.0015);
+                tag.putDouble("viewH", 1e-7);
+                chart.load(tag);
+                int above = chart.toCanvasSpaceY(1000), top = chart.toCanvasSpaceY(0.0015001), below = chart.toCanvasSpaceY(-1000);
+                return above < top && top < below ? null : "wrong side: above " + above + ", top " + top + ", below " + below;
+            });
+            Gui.waitTicks(5);
+            return problem == null ? pass("tiny rates are centred, zoomed and placed") : fail(problem);
+        } finally {
+            Gui.close();
+        }
+    }
+
     /** SM-539: a chart whose stored view a test can load and read. */
     private static final class LoadableChart extends CandlestickChart {
+        void scroll(double delta) { mouseScrolledOverElement(delta); }
         void load(CompoundTag tag) { deserializeViewport(tag); }
         CompoundTag state() { return serializeViewport(); }
     }
@@ -985,6 +1020,11 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         }
 
         ChartScreen(boolean mini, double currentPrice, CandlestickChart chart) {
+            this(mini, currentPrice, chart, 100);
+        }
+
+        /** @param scale raw price units per 1.0: the candles are at raw 15000 to 16000 */
+        ChartScreen(boolean mini, double currentPrice, CandlestickChart chart, int scale) {
             super(Component.literal("Chart test"));
             this.chart = chart;
             this.mini = mini;
@@ -997,7 +1037,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 candles.add(new PriceHistoryData.Candle(start + i * 300_000L, open,
                         Math.max(open, close) + 20, Math.min(open, close) - 20, 10 + i % 7));
             }
-            data = new PriceHistoryData(ItemID.INVALID_ID, 100, candles, Math.round(currentPrice * 100));
+            data = new PriceHistoryData(ItemID.INVALID_ID, scale, candles, Math.round(currentPrice * scale));
             String key = "test:chart:" + System.identityHashCode(data); // own viewport, nothing restored from an earlier run
             chart.setPriceDataProvider(new IPriceDataProvider() {
                 @Override public PriceHistoryData getPriceHistoryData(long candleTimeDelta) { return data; }

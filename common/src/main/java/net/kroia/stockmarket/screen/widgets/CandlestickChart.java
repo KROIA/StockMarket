@@ -932,6 +932,11 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     // ── Input handling ──
 
+    /** SM-544: the smallest range vertical zoom reaches: 0.1, or 0.1 % of the price for cheap items and pair rates. */
+    private double minZoomHeight() {
+        return Math.max(MIN_VIEW_HEIGHT, Math.min(0.1, Math.abs(data.getCurrentMarketRealPrice()) * 0.001));
+    }
+
     @Override
     protected boolean mouseScrolledOverElement(double delta) {
         if (data == null)
@@ -974,14 +979,15 @@ public class CandlestickChart extends StockMarketGuiElement {
         if (!autoScaleY && !isKeyPressed(InputConstants.KEY_LEFT_SHIFT)) {
             autoWidenVertical = false; // SM-368: the user picked the range now
             double newHeight = chartviewRect.height * zoomFactor;
-            if (newHeight < MAX_VIEW_HEIGHT && newHeight > 0.1) {
+            double minHeight = minZoomHeight();
+            if (newHeight < MAX_VIEW_HEIGHT && newHeight > minHeight) {
                 chartviewRect.height = newHeight;
 
                 // Shift the rect so the point under the mouse stays fixed
                 double mouseNormY = (mouseWorldY - chartviewRect.y) / (chartviewRect.height / zoomFactor);
                 chartviewRect.y = Math.min(MAX_VIEW_PRICE, Math.max(minViewY(), mouseWorldY - mouseNormY * chartviewRect.height));
             } else {
-                chartviewRect.height = Math.max(Math.min(newHeight, MAX_VIEW_HEIGHT), 0.1);
+                chartviewRect.height = Math.max(Math.min(newHeight, MAX_VIEW_HEIGHT), minHeight);
             }
             consumed = true;
         }
@@ -1271,8 +1277,8 @@ public class CandlestickChart extends StockMarketGuiElement {
         double minPrice = data.toRealPrice(data.getMinPrice(firstIndexInclusive, lastIndexInclusive));
         double priceDifference = maxPrice - minPrice;
         // SM-386: a flat range (one candle, or a price that never moved) gets 10% of the price around it instead
-        // of a zero-height view
-        double margin = (priceDifference > 0 ? priceDifference : Math.max(maxPrice, 1)) * 0.1;
+        // of a zero-height view (SM-544: also below a price of 1, a pair rate can be 0.001)
+        double margin = (priceDifference > 0 ? priceDifference : maxPrice != 0 ? Math.abs(maxPrice) : 1) * 0.1;
         chartviewRect.y = Math.max(minViewY(), minPrice - margin);
         chartviewRect.height = (maxPrice + margin) - chartviewRect.y;
         autoWidenVertical = true;
@@ -1283,14 +1289,7 @@ public class CandlestickChart extends StockMarketGuiElement {
             int lastIndex = data.getCandles().size();
             int firstIndex = lastIndex - (lastVisibleCandleIndex - firstVisibleCandleIndex);
 
-            double maxPrice = data.toRealPrice(data.getMaxPrice(firstIndex, lastIndex));
-            double minPrice = data.toRealPrice(data.getMinPrice(firstIndex, lastIndex));
-
-            double priceDifference = maxPrice - minPrice;
-
-            chartviewRect.y = Math.max(minViewY(), minPrice - priceDifference * 0.1);
-            chartviewRect.height = Math.max((maxPrice + priceDifference * 0.1) - chartviewRect.y, 0.1);
-            autoWidenVertical = true;
+            applyVerticalFitToRange(firstIndex, lastIndex);
             if (chartviewRect.width > lastIndex) {
                 chartviewRect.width = lastIndex;
             }
@@ -1396,8 +1395,12 @@ public class CandlestickChart extends StockMarketGuiElement {
         return (int) map(time, in1, in2, canvasRect.x + 1, canvasRect.x + canvasRect.width - 1);
     }
 
+    private static final double MAX_PIXEL_OFFSET = 1e6;
+
     public int toCanvasSpaceY(double price) {
-        return (canvasRect.y + 1) - (int) (((price - (chartviewRect.y + chartviewRect.height)) * (canvasRect.height - 2)) / (chartviewRect.height));
+        double offset = ((price - (chartviewRect.y + chartviewRect.height)) * (canvasRect.height - 2)) / (chartviewRect.height);
+        // SM-544: a price far outside a very small range would overflow the int and land on the wrong side
+        return (canvasRect.y + 1) - (int) Math.max(-MAX_PIXEL_OFFSET, Math.min(MAX_PIXEL_OFFSET, offset));
     }
 
     public double fromCanvasSpaceX(int time) {
