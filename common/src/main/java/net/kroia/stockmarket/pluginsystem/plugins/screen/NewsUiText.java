@@ -132,7 +132,7 @@ final class NewsUiText {
                 // the wrap width jumps from reducedWidth to fullWidth for the
                 // very next line (real newspaper reflow).
                 int currentY = startY + out.size() * lineHeight;
-                int maxWidth = currentY + lineHeight <= imageBottomY
+                int maxWidth = currentY < imageBottomY
                         ? reducedWidth : fullWidth;
                 if (maxWidth <= 0) maxWidth = fullWidth;
                 String candidate = line.isEmpty() ? word : line + " " + word;
@@ -143,7 +143,7 @@ final class NewsUiText {
                 if (!line.isEmpty()) {
                     out.add(line.toString());
                     currentY = startY + out.size() * lineHeight;
-                    maxWidth = currentY + lineHeight <= imageBottomY
+                    maxWidth = currentY < imageBottomY
                             ? reducedWidth : fullWidth;
                     if (maxWidth <= 0) maxWidth = fullWidth;
                 }
@@ -157,7 +157,7 @@ final class NewsUiText {
                     out.add(rest.substring(0, end));
                     rest = rest.substring(end);
                     currentY = startY + out.size() * lineHeight;
-                    maxWidth = currentY + lineHeight <= imageBottomY
+                    maxWidth = currentY < imageBottomY
                             ? reducedWidth : fullWidth;
                     if (maxWidth <= 0) maxWidth = fullWidth;
                 }

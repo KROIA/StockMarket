@@ -62,7 +62,7 @@ public class MarketItemButton extends ItemView {
     public void renderBackground() {
         super.renderBackground();
         if (selected) {
-            drawRect(0, 0, getWidth(), getHeight(), 0x6000FF00);
+            drawRect(0, 0, getWidth(), getHeight(), (net.kroia.modutilities.gui.GuiColors.SELECTED & 0x00FFFFFF) | 0x80000000 /* R6: selected is blue */);
         }
         if (isMouseOver()) {
             drawRect(0, 0, getWidth(), getHeight(), 0x80FFFFFF);

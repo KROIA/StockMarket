@@ -97,6 +97,9 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
         addTest("cap_discounts_no_discount_flag", this::test_cap_discounts_no_discount_flag);
         addTest("converted_trade_no_market_impact", this::test_converted_trade_no_market_impact);
         addTest("real_villager_interaction_path", this::test_real_villager_interaction_path);
+        addTest("sidecar_keeps_villagers_nobody_visits", this::test_sidecar_keeps_old_entries); // SM-554
+        addTest("regenerated_offers_replace_old_originals", this::test_regenerated_offers); // SM-554
+        addTest("entry_follows_conversion_and_ends_with_death", this::test_conversion_and_death); // SM-554
     }
 
     /** Master backend for the market-impact test (static injection, see DevBootstrap). */
@@ -967,6 +970,110 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
         }
     }
 
+    /** SM-554: after a job change the new trades are priced and restored, never the old ones; level-up and restock keep them. */
+    private TestResult test_regenerated_offers() {
+        MerchantOffers offers = new MerchantOffers();
+        offers.add(sellIronOffer());
+        VillagerTradeData.VillagerEntry entry = new VillagerTradeData.VillagerEntry();
+        VillagerTradeRewriter.processOffers(offers, entry, moneyTable(1L), syntheticLookup(), null);
+
+        offers.get(0).increaseUses(); // restock and demand change in place
+        offers.get(0).updateDemand();
+        offers.add(buyCoalOffer()); // level-up
+        VillagerTradeRewriter.processOffers(offers, entry, moneyTable(2L), syntheticLookup(), null);
+        TestResult r = assertTrue("level-up and restock keep the first original",
+                entry.get(0).offer().getResult().is(Items.IRON_INGOT) && entry.get(0).isRewritten());
+        if (!r.passed()) return r;
+
+        offers.clear(); // job change: a new list in emerald form
+        offers.add(buyCoalOffer());
+        VillagerTradeRewriter.processOffers(offers, entry, moneyTable(2L), syntheticLookup(), null);
+        r = assertTrue("same table version: the new trade is priced, got " + offers.get(0).getResult(),
+                offers.get(0).getBaseCostA().is(Items.COAL) && isMoney(offers.get(0).getResult()));
+        if (!r.passed()) return r;
+
+        offers.set(0, sellIronOffer()); // another job change, then the feature goes off
+        VillagerTradeRewriter.restoreAll(offers, entry);
+        return assertTrue("switching off leaves the new trade alone", offers.get(0).getResult().is(Items.IRON_INGOT));
+    }
+
+    /** SM-554: the real hooks: zombification and cure move the entry, an unload keeps it, death removes it. */
+    private TestResult test_conversion_and_death() {
+        MinecraftServer server = getServer();
+        if (server == null || backend == null || backend.VILLAGER_TRADE_MANAGER == null) return skip("no server instances");
+        if (server.getPlayerList().getPlayers().isEmpty()) return skip("no player online");
+        ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+        VillagerTradeData data = backend.VILLAGER_TRADE_MANAGER.getSavedData(server);
+        //Villager villager = EntityType.VILLAGER.create(player.level()); // mc<=1.21.1
+        //Villager villager = EntityType.VILLAGER.create(player.level(), net.minecraft.world.entity.EntitySpawnReason.LOAD); // mc>=1.21.2 mc<=26.1
+        Villager villager = net.minecraft.world.entity.EntityTypes.VILLAGER.create(player.level(), net.minecraft.world.entity.EntitySpawnReason.LOAD); // mc>=26.2
+        if (villager == null) return fail("could not create a villager");
+        villager.setPos(player.getX(), player.getY(), player.getZ());
+        data.getOrCreateEntry(villager.getUUID(), 0L);
+        //var zombie = villager.convertTo(EntityType.ZOMBIE_VILLAGER, false); // mc<=1.21.1
+        //var zombie = villager.convertTo(EntityType.ZOMBIE_VILLAGER, net.minecraft.world.entity.ConversionParams.single(villager, false, false), z -> {}); // mc>=1.21.2 mc<=26.1
+        var zombie = villager.convertTo(net.minecraft.world.entity.EntityTypes.ZOMBIE_VILLAGER, net.minecraft.world.entity.ConversionParams.single(villager, false, false), z -> {}); // mc>=26.2
+        if (zombie == null) return fail("no zombie villager");
+        net.minecraft.world.entity.Mob cured = null;
+        try {
+            TestResult r = assertTrue("zombification moves the entry",
+                    data.getEntry(villager.getUUID()) == null && data.getEntry(zombie.getUUID()) != null);
+            if (!r.passed()) return r;
+            //cured = zombie.convertTo(EntityType.VILLAGER, false); // mc<=1.21.1
+            //cured = zombie.convertTo(EntityType.VILLAGER, net.minecraft.world.entity.ConversionParams.single(zombie, false, false), v -> {}); // mc>=1.21.2 mc<=26.1
+            cured = zombie.convertTo(net.minecraft.world.entity.EntityTypes.VILLAGER, net.minecraft.world.entity.ConversionParams.single(zombie, false, false), v -> {}); // mc>=26.2
+            if (cured == null) return fail("no cured villager");
+            r = assertTrue("the cure moves the entry back",
+                    data.getEntry(zombie.getUUID()) == null && data.getEntry(cured.getUUID()) != null);
+            if (!r.passed()) return r;
+            cured.remove(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            r = assertNotNull("an unload keeps the entry", data.getEntry(cured.getUUID()));
+            if (!r.passed()) return r;
+            cured.remove(net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+            return assertNull("death removes the entry", data.getEntry(cured.getUUID()));
+        } finally {
+            zombie.discard();
+            data.removeEntry(villager.getUUID());
+            data.removeEntry(zombie.getUUID());
+            if (cured != null) {
+                cured.discard();
+                data.removeEntry(cured.getUUID());
+            }
+        }
+    }
+
+    /** SM-554: an entry not seen for far more than 100 in-game days survives save and load. */
+    private TestResult test_sidecar_keeps_old_entries() {
+        MinecraftServer server = getServer();
+        if (server == null || backend == null) return skip("no server instances");
+        java.nio.file.Path file = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve(net.kroia.stockmarket.data.DataManager.BASE_PATH).resolve(VillagerTradeManager.DATA_FILE);
+        byte[] backup;
+        try {
+            backup = java.nio.file.Files.exists(file) ? java.nio.file.Files.readAllBytes(file) : null;
+        } catch (java.io.IOException e) {
+            return fail("could not back up " + file + ": " + e);
+        }
+        try {
+            java.util.UUID villager = java.util.UUID.randomUUID();
+            VillagerTradeManager writer = new VillagerTradeManager(backend);
+            writer.load(server);
+            writer.getSavedData(server).getOrCreateEntry(villager, -1000L * 24000L)
+                    .append(VillagerTradeData.OriginalOffer.PASSTHROUGH);
+            writer.save(server);
+            VillagerTradeManager reader = new VillagerTradeManager(backend);
+            reader.load(server);
+            return assertNotNull("entry of a villager not visited for 1000 days", reader.getSavedData(server).getEntry(villager));
+        } finally {
+            try {
+                if (backup != null) java.nio.file.Files.write(file, backup);
+                else java.nio.file.Files.deleteIfExists(file);
+            } catch (java.io.IOException e) {
+                net.kroia.stockmarket.StockMarketMod.LOGGER.error("[VillagerTradeRewriteTestSuite] could not restore {}", file, e);
+            }
+        }
+    }
+
     // ========================================================================
     // SM-284: the real interaction path (master cells with a player online)
     // ========================================================================
@@ -1061,7 +1168,7 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
             r = assertFalse("USE_PRESET_PRICES_FOR_VILLAGERS off reaches the table",
                     recomputeWithEmerald(manager, emeraldID, version).usePresetPrices());
             if (!r.passed()) return r;
-            VillagerTradeRewriter.onInteractEntity(player, villager, InteractionHand.MAIN_HAND);
+            VillagerTradeRewriter.onInteractEntity(player, villager, InteractionHand.OFF_HAND); // SM-554: off hand alone converts
             r = assertEquals("rounded reference price (5 × 1200 raw)", emeraldPrice, sellPrice(villager, 0));
             if (!r.passed()) return r;
             if (presetItem != null) {

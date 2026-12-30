@@ -170,6 +170,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     /** Builds the invented market world (see the class Javadoc). Every shot skips if this fails. */
     TestResult test_fixture() {
+        english(); // another suite may have left another language
         if (fixture != null) return pass("built by an earlier docs suite in this client");
         StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
         if (client == null || client.MARKET_MANAGER == null) return skip(fixtureProblem = "not in a world");
@@ -292,6 +293,19 @@ public class DocsScreenshotSuite extends TestSuite {
         }
     }
 
+    /** Switches the client to en_us (the language of the documentation pictures) and waits for the reload. */
+    private void english() {
+        CompletableFuture<Void> reload = Gui.onClient(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            if ("en_us".equals(mc.options.languageCode)) return CompletableFuture.completedFuture(null);
+            mc.options.languageCode = "en_us";
+            mc.getLanguageManager().setSelected("en_us");
+            return mc.reloadResourcePacks();
+        });
+        await(reload, 60_000);
+        Gui.waitTicks(20); // the loading overlay fades out
+    }
+
     /**
      * Starts {@code call} on the server thread: on the master the async API runs on the calling thread, and a market
      * created from the test thread raced the server tick's loop over the markets (ConcurrentModificationException).
@@ -385,7 +399,7 @@ public class DocsScreenshotSuite extends TestSuite {
             if (problem != null) return fail(problem);
             clearDroppedItems();
             // in the world (no screen) the mouse turns the camera: it is left alone there
-            boolean screen = Gui.onClient(() -> Minecraft.getInstance().screen != null);
+            boolean screen = Gui.onClient(() -> ClientCompat.screen() != null);
             if (screen) Gui.hover(-100, -100); // no hover highlight or tooltip in the picture
             List<Layout.Problem> layout = screen ? Gui.layoutProblems() : List.of();
             Rectangle area = crop == null ? null : crop.get();
@@ -397,7 +411,7 @@ public class DocsScreenshotSuite extends TestSuite {
         } catch (RuntimeException e) {
             return fail(file + ": " + e);
         } finally {
-            Gui.close();
+            Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
             Gui.waitTicks(5);
         }
     }
@@ -423,7 +437,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String priceChart() {
         tradeScreen();
-        click(n -> "Pending Orders".equals(n.text()), "Pending Orders tab", false);
+        click(n -> n.text().startsWith("Pending orders"), "Pending Orders tab", false); // the title carries the row count
         click(n -> "5m".equals(n.text()), "5m timeframe", false);
         Gui.waitTicks(DATA_TICKS);
         return null;
@@ -437,7 +451,7 @@ public class DocsScreenshotSuite extends TestSuite {
             StockMarketGuiElement.updatePlayerPreferences(prefs);
         });
         tradeScreen();
-        Gui.click("Item / Item");
+        Gui.click("Item / item");
         Gui.waitTicks(DATA_TICKS);
         click(n -> "Exchange".equals(n.text()), "Exchange tab", false);
         Gui.waitTicks(10);
@@ -483,14 +497,14 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String marketSettings() {
         managementOverview();
-        Gui.click("Market Settings");
+        Gui.click("Market settings");
         Gui.waitTicks(DATA_TICKS);
         return null;
     }
 
     private @Nullable String createMarkets() {
         management();
-        Gui.click("Create Markets");
+        Gui.click("Create markets");
         Gui.waitTicks(20);
         Gui.click("Food");
         Gui.waitTicks(20);
@@ -521,7 +535,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String modSettings() {
         management();
-        Gui.click("Mod Settings");
+        Gui.click("Mod settings");
         Gui.waitTicks(DATA_TICKS);
         scrollTo(Gui.find(n -> "Market".equals(n.text()) && "Label".equals(n.type()), "Market group heading"));
         return null;
@@ -529,11 +543,11 @@ public class DocsScreenshotSuite extends TestSuite {
 
     @Nullable String pluginManagement() {
         management();
-        Gui.click("Manage Plugins");
+        Gui.click("Manage plugins");
         Gui.waitTicks(DATA_TICKS);
         // the order book's debug lines are on by default (for the session): unticked like a player would
         List<GuiNode> debug = Gui.findAll(n -> n.visible() && n.handle() instanceof CheckBox box && box.isChecked()
-                && "Orderbook debug markers".equals(box.getText()));
+                && "Order book debug markers".equals(box.getText()));
         if (!debug.isEmpty()) { // only its box (the right end) takes the click
             GuiNode box = debug.get(0);
             Gui.click(box.x() + box.width() - box.height() / 2, box.centerY(), GLFW.GLFW_MOUSE_BUTTON_LEFT);
@@ -573,12 +587,12 @@ public class DocsScreenshotSuite extends TestSuite {
         return null;
     }
 
-    /** The plugin's own settings screen ("Open Plugin Settings" in its entry). */
+    /** The plugin's own settings screen ("Open plugin settings" in its entry). */
     private @Nullable String pluginScreen(String keyword) {
         pluginManagement();
         GuiNode entry = entry(keyword);
         scrollTo(entry);
-        GuiNode button = findIn(entry(keyword), n -> n.visible() && "Open Plugin Settings".equals(n.text()));
+        GuiNode button = findIn(entry(keyword), n -> n.visible() && "Open plugin settings".equals(n.text()));
         if (button == null) return "no 'Open Plugin Settings' in the " + keyword + " entry";
         Gui.click(button);
         Gui.waitTicks(DATA_TICKS);
@@ -655,7 +669,7 @@ public class DocsScreenshotSuite extends TestSuite {
             boolean closed = false;
             for (int i = 0; i < 40 && !closed; i++) { // Gui.findAll belongs on the test thread, not inside waitUntil
                 Gui.waitTicks(10);
-                closed = !Gui.findAll(n -> n.visible() && "Market Closed".equals(n.text())).isEmpty();
+                closed = !Gui.findAll(n -> n.visible() && "Market closed".equals(n.text())).isEmpty();
             }
             Gui.waitTicks(DATA_TICKS);
             return closed ? null : "no Market Closed banner on wheat at 20:00";
@@ -671,7 +685,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     /**
      * The plugin entry whose name label contains {@code keyword} (case-insensitive). Plugin names have no spaces
-     * (NetFlowPlugin), which keeps setting labels such as "Capacity Volatility Scale" from matching.
+     * (NetFlowPlugin), which keeps setting labels such as "Capacity volatility scale" from matching.
      */
     private static GuiNode entry(String keyword) {
         return Gui.find(n -> "PluginEntryWidget".equals(n.type())

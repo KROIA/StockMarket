@@ -49,7 +49,7 @@ import java.util.Map;
  * DataManager folder). Unlike the master-only DataManager files it is kept on
  * master <b>and</b> slave servers, since every server rewrites its own villagers.
  * Loaded on server start ({@link #load}), saved with the other StockMarket data
- * ({@link #save}), with a one-time stale-entry prune per server lifetime.
+ * ({@link #save}).
  */
 public class VillagerTradeManager {
 
@@ -65,8 +65,6 @@ public class VillagerTradeManager {
     /** Wall-clock timestamp of the last master-side refresh. */
     private long refreshTimer_lastMs = System.currentTimeMillis();
 
-    /** One-time prune of stale sidecar entries per server lifetime. */
-    private boolean savedDataPruned = false;
 
     /** Sidecar file name inside the DataManager folder {@code <world>/data/StockMarket/}. */
     public static final String DATA_FILE = "villager_trades.nbt";
@@ -93,6 +91,14 @@ public class VillagerTradeManager {
      */
     public VillagerTradeManager(StockMarketModBackend.ServerInstances backend) {
         this.backend = backend;
+    }
+
+    /** BS-378: the saved original trades could not be read. */
+    private boolean loadFailed;
+
+    /** @return true while the trade file is unreadable: nothing is saved and no villager offer may be changed */
+    public boolean isLoadFailed() {
+        return loadFailed;
     }
 
     /**
@@ -241,7 +247,7 @@ public class VillagerTradeManager {
     }
 
     /**
-     * Returns the sidecar store, pruning stale entries once per server lifetime.
+     * Returns the sidecar store, loading it first if needed.
      *
      * @param server the running server
      * @return the sidecar
@@ -249,10 +255,6 @@ public class VillagerTradeManager {
     public VillagerTradeData getSavedData(MinecraftServer server) {
         if (savedData == null) {
             load(server);
-        }
-        if (!savedDataPruned) {
-            savedDataPruned = true;
-            savedData.pruneStale(server.overworld().getGameTime());
         }
         return savedData;
     }
@@ -267,9 +269,21 @@ public class VillagerTradeManager {
     public void load(MinecraftServer server) {
         Path file = dataFile(server);
         StockMarketMod.LOGGER.info("Villager trade data file: {}", file.toAbsolutePath().normalize());
-        CompoundTag tag = Files.exists(file) ? persistence.readDataCompound(file) : null;
-        savedData = tag != null ? VillagerTradeData.load(tag, server.registryAccess()) : new VillagerTradeData();
-        savedDataPruned = false;
+        loadFailed = false;
+        savedData = null;
+        if (Files.exists(file)) {
+            try {
+                CompoundTag tag = persistence.readDataCompound(file);
+                if (tag != null) savedData = VillagerTradeData.load(tag, server.registryAccess());
+            } catch (RuntimeException e) {
+                StockMarketMod.LOGGER.error("Bad villager trade data", e);
+            }
+            loadFailed = savedData == null;
+            if (loadFailed)
+                StockMarketMod.LOGGER.error("Could not read {}. It is not saved and villager trades are not changed in this "
+                        + "session. Restore a backup or fix the file, then restart the server.", file.toAbsolutePath().normalize());
+        }
+        if (savedData == null) savedData = new VillagerTradeData();
     }
 
     /**
@@ -280,7 +294,7 @@ public class VillagerTradeManager {
      */
     public void save(MinecraftServer server) {
         VillagerTradeData data = savedData;
-        if (data == null || !data.isDirty()) {
+        if (data == null || !data.isDirty() || loadFailed) {
             return;
         }
         if (writeAtomic(persistence, dataFile(server), data.save(new CompoundTag(), server.registryAccess()))) {

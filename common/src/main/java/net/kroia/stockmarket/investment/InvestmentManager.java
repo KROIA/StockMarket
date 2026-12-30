@@ -124,6 +124,10 @@ public final class InvestmentManager implements IInvestmentFillListener
     final Set<Integer> crossRecheck = new HashSet<>();
     private boolean dirty;
     private long dirtySinceMs;
+    /** BS-378: the file (or the markets) could not be read: nothing is held, changed or saved. */
+    private boolean loadBlocked;
+
+    public boolean isLoadBlocked() { return loadBlocked; }
 
     public InvestmentManager(StockMarketModBackend.ServerInstances backend)
     {
@@ -166,7 +170,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** @return true while the feature is on and no currency change waits for the restart */
     public boolean isEnabled()
     {
-        return Boolean.TRUE.equals(settings().ENABLED.get()) && !markets().isCurrencyChangePendingRestart();
+        return !loadBlocked && Boolean.TRUE.equals(settings().ENABLED.get()) && !markets().isCurrencyChangePendingRestart();
     }
 
     double liquidationThreshold()
@@ -187,7 +191,8 @@ public final class InvestmentManager implements IInvestmentFillListener
     public boolean isTradable(ServerMarket market)
     {
         ItemID id = market.getItemID();
-        return market.isVirtualOrderbookEnabled()
+        return !loadBlocked // no new index either
+                && market.isVirtualOrderbookEnabled()
                 && !Boolean.FALSE.equals(market.getSettings().investmentAllowed) // SM-436: per-market switch
                 && !id.equals(markets().getTradingCurrencyID())
                 && id.getStackTemplate().getItem() != BankSystemItems.STAMPED_SHARE.get();
@@ -743,6 +748,8 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (takeProfit)
         {
             if (size == 0) return Result.NO_POSITION;
+            // SM-554: a pending close and a take profit would both fill and flip the position
+            if (s.pendingOrder != null) return Result.ORDER_PENDING;
             volume = -Long.signum(size) * Math.abs(volume);
             long total = Math.abs(volume);
             for (InvestmentAccount.RestingOrder r : s.orders)
@@ -862,7 +869,8 @@ public final class InvestmentManager implements IInvestmentFillListener
     /**
      * Sets or removes the stop loss of a position (design section 4.1). The trigger must lie strictly between the
      * liquidation price and the current price; when the price reaches it, the engine closes the whole position with a
-     * market order. Cleared when the position is flat.
+     * market order. Cleared when the position is flat. A trigger already past the price is accepted (SM-498), but only
+     * on an open market (SM-538): a closed one would close the position at the frozen price without an order.
      *
      * @param price raw trigger price; 0 = off
      */
@@ -893,7 +901,9 @@ public final class InvestmentManager implements IInvestmentFillListener
             ServerMarket m = market(itemID);
             if (m == null) return Result.NO_MARKET;
             // SM-498: a trigger already past the price (above it for a long, below for a short) is accepted; the next step closes the position
-            if (!InvestmentMath.stopLossTriggered(s.size, price, m.getCurrentMarketPrice())
+            boolean triggered = InvestmentMath.stopLossTriggered(s.size, price, m.getCurrentMarketPrice());
+            if (triggered && closedBook(m)) return Result.MARKET_CLOSED; // SM-538
+            if (!triggered
                     && !InvestmentMath.stopLossValid(s.size, price, liquidationPriceOf(a, itemID, s), m.getCurrentMarketPrice()))
                 return Result.INVALID_PRICE;
         }
@@ -1392,6 +1402,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     public AdminResult applyAdminActions(int accountNr, long revision, List<InvestmentAdminAction> actions, UUID adminUuid,
                                          String adminName)
     {
+        if (loadBlocked) return AdminResult.INVALID;
         if (banks().getBankAccount(accountNr) == null) return AdminResult.NO_ACCOUNT;
         InvestmentAccount a = accounts.get(accountNr);
         if (revision != (a == null ? 0 : a.revision)) return AdminResult.REVISION_CHANGED;
@@ -1724,6 +1735,7 @@ public final class InvestmentManager implements IInvestmentFillListener
      */
     public void tick()
     {
+        if (loadBlocked) return;
         if (!accounts.isEmpty())
         {
             finishOrders();
@@ -2157,6 +2169,7 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** Saves the accounts and shortfalls now. Called by the timer, after bank transfers and by DataManager.save. */
     public boolean save()
     {
+        if (loadBlocked) return true; // BS-378: keep the file as it is
         DataManager dm = backend.DATA_MANAGER;
         if (dm == null || dm.getLevelSavePath() == null) return false;
         Path folder = dm.getAbsoluteSavePath(FOLDER);
@@ -2197,12 +2210,37 @@ public final class InvestmentManager implements IInvestmentFillListener
     /** Loads the accounts (called by DataManager.load). A missing file means no accounts yet. */
     public boolean load()
     {
-        DataManager dm = backend.DATA_MANAGER;
+        clear();
+        loadBlocked = false;
+        try {
+            if (read()) return true;
+        } catch (RuntimeException e) {
+            backend.LOGGER.error("[Investment] loading the investment accounts failed", e);
+        }
+        block();
+        return false;
+    }
+
+    /** BS-378: drops everything held in memory and stops all changes and saving until a good {@link #load}. */
+    public void block()
+    {
+        clear();
+        loadBlocked = true;
+    }
+
+    private void clear()
+    {
         accounts.clear();
         shortfalls.clear();
         realizedByMarket.clear();
         histories.clear();
         indices.load(new CompoundTag()); // SM-462: no definitions until the file says otherwise
+        dirty = false;
+    }
+
+    private boolean read()
+    {
+        DataManager dm = backend.DATA_MANAGER;
         Path file = dm.getAbsoluteSavePath(FOLDER).resolve(FILE);
         if (!dm.fileExists(file)) return true;
         CompoundTag tag = dm.readDataCompound(file);

@@ -7,12 +7,13 @@ import net.kroia.stockmarket.util.ModPresence;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.UUID;
 
 /**
  * SM-465 (I25): reads and writes the preset indices, one JSON file each, in {@code <market presets>/indices/}.
@@ -31,9 +32,40 @@ public final class IndexPresetManager {
 
     private static Path dir(Path presetDir) { return presetDir.resolve(SUB_DIR); }
 
-    /** @return the file name of a preset: the name with everything but letters, digits, space, - and _ replaced */
+    /** @return the usual file name of a preset: the name with everything but letters, digits, space, - and _ replaced */
     static String fileName(String name) {
         return name.trim().replaceAll("[^A-Za-z0-9 _-]", "_") + ".json";
+    }
+
+    /**
+     * SM-546: the file of a preset. Different names can give the same {@link #fileName} (two Chinese names, or on
+     * Windows "Metals" and "metals"), so the name stored in the file decides whose file it is.
+     *
+     * @param dir  the index preset folder
+     * @param name the preset's name
+     * @return the file that holds this preset; for a new preset the usual file name, or one with a unique suffix if
+     *         another preset has that file. An unreadable file at the usual name is returned as it is.
+     */
+    private static Path fileOf(Path dir, String name) throws IOException {
+        Path usual = dir.resolve(fileName(name));
+        if (!Files.exists(dir) || name.equals(nameIn(usual))) return usual;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.json")) {
+            for (Path file : stream) if (name.equals(nameIn(file))) return file;
+        }
+        if (!Files.exists(usual) || !isReadable(usual)) return usual;
+        String base = fileName(name).replace(".json", "");
+        return dir.resolve(base + "-" + UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)) + ".json");
+    }
+
+    /** @return the preset name stored in a file; null if there is no such file or it cannot be read */
+    private static @Nullable String nameIn(Path file) {
+        if (!Files.exists(file)) return null;
+        try {
+            IndexPreset p = GSON.fromJson(Files.readString(file), IndexPreset.class);
+            return p == null ? null : p.name;
+        } catch (IOException | RuntimeException e) {
+            return null; // logged by load and isReadable
+        }
     }
 
     /**
@@ -53,7 +85,7 @@ public final class IndexPresetManager {
             }
             MarketPresetManager.addOnce(dir.resolve(MOD_PRESET_MARKER), modDefaults(), p -> p.name,
                     p -> ModPresence.allLoaded(p.requiredMods), p -> {
-                        Path file = dir.resolve(fileName(p.name));
+                        Path file = fileOf(dir, p.name); // SM-546: another preset may have the usual file
                         if (!Files.exists(file)) Files.writeString(file, GSON.toJson(p));
                     });
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.json")) {
@@ -81,7 +113,7 @@ public final class IndexPresetManager {
     }
 
     /**
-     * Writes a preset (replaces the file of the same name). SM-523: the editor does not know {@code requiredMods},
+     * Writes a preset (replaces the preset of the same name). SM-523: the editor does not know {@code requiredMods},
      * so those of the replaced file are kept, unless its mods are absent: then the new preset is the admin's own and
      * stays listed.
      *
@@ -93,13 +125,24 @@ public final class IndexPresetManager {
         if (preset.name == null || preset.name.isBlank()) return false;
         try {
             Files.createDirectories(dir(presetDir));
-            Path file = dir(presetDir).resolve(fileName(preset.name));
+            Path file = fileOf(dir(presetDir), preset.name);
+            if (Files.exists(file) && !isReadable(file)) return false; // BS-378: never overwrite an unreadable file
             List<String> kept = requiredModsOf(file);
             if (!kept.isEmpty() && ModPresence.allLoaded(kept)) preset.requiredMods = kept;
             Files.writeString(file, GSON.toJson(preset));
             return true;
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to save index preset {}", preset.name, e);
+            return false;
+        }
+    }
+
+    private static boolean isReadable(Path file) {
+        try {
+            return GSON.fromJson(Files.readString(file), IndexPreset.class) != null;
+        } catch (IOException | RuntimeException e) {
+            StockMarketMod.LOGGER.error("Index preset file {} could not be read and is not overwritten; fix or restore it",
+                    file.toAbsolutePath(), e);
             return false;
         }
     }
@@ -126,7 +169,9 @@ public final class IndexPresetManager {
     public static boolean delete(Path presetDir, @Nullable String name) {
         if (name == null || name.isBlank()) return false;
         try {
-            return Files.deleteIfExists(dir(presetDir).resolve(fileName(name)));
+            Path file = fileOf(dir(presetDir), name);
+            if (Files.exists(file) && !isReadable(file)) return false; // may be another preset's damaged file
+            return Files.deleteIfExists(file);
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to delete index preset {}", name, e);
             return false;

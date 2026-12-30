@@ -73,6 +73,7 @@ public class DisplayChartScreen extends StockMarketGuiScreen {
         if (initialViewport != null && !initialViewport.isEmpty()) {
             chart.setInitialViewport(initialViewport);
         }
+        chart.setKeyHintVisible(true); // SM-550: interactive here
         addElement(chart);
         // the layers draw only; setInteractive(true) avoids the grey "non interactive" overlay of the base class
         canvasLayer.setInteractive(true);

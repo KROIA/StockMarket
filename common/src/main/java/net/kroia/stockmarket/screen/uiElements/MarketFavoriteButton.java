@@ -83,7 +83,7 @@ public class MarketFavoriteButton extends ItemView {
         }
         // Green selection overlay
         if (selected) {
-            drawRect(0, 0, getWidth(), getHeight(), 0x6000FF00);
+            drawRect(0, 0, getWidth(), getHeight(), (net.kroia.modutilities.gui.GuiColors.SELECTED & 0x00FFFFFF) | 0x80000000 /* R6: selected is blue */);
         }
         // White hover overlay on item area
         if (isMouseOver()) {

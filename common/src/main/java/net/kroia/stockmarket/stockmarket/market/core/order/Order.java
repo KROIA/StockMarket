@@ -61,15 +61,10 @@ public class Order implements ServerSaveable
                                 //   Negative value -> buy order.
                                 //   Positive value -> sell order.
 
-    // The raw money amount CreateOrderRequest locked in the buyer's money bank at
-    // placement time. For MARKET buy orders the reservation is computed from the
-    // CURRENT market price (which we don't preserve on the Order itself), so the
-    // "targetVolume * startPrice / SF" formula in ServerMarket.unlockRemainingFunds
-    // yields 0 (startPrice is 0 for market orders) and the refund path early-returns.
-    // Populated by CreateOrderRequest after a successful lockAmount call; consumed by
-    // ServerMarket.unlockRemainingFunds. Non-persistent: market orders never outlive
-    // the tick they're placed in; limit orders can recompute from startPrice.
-    transient long originalLockedMoney = 0L;
+    // The raw money CreateOrderRequest locked for this buy order. A market buy locks at the market
+    // price of that moment, which the order does not store. Saved with the order; 0 = not set
+    // (sell and bot orders, old saves), then getOpenMoneyReservation() uses volume x startPrice.
+    long originalLockedMoney = 0L;
 
     // SM-317: set by the player cancel paths right before the order is finished, so the OrderHistory
     // row records STATUS_CANCELLED_BY_PLAYER. Non-persistent: only read in the same call.
@@ -401,6 +396,17 @@ public class Order implements ServerSaveable
         this.originalLockedMoney = value;
     }
 
+    /**
+     * SM-537: what is left of this buy order's own money lock (raw): the locked amount minus the
+     * money already spent. 0 for sell orders. Call it before {@link #edit} books a new fill.
+     */
+    public long getOpenMoneyReservation()
+    {
+        long total = originalLockedMoney > 0 ? originalLockedMoney
+                : (long)Math.ceil((double)targetVolume * startPrice / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+        return Math.max(0, total + transferredMoney); // transferredMoney is negative for buys
+    }
+
     public long getAverageExecutionPrice()
     {
         if (filledVolume == 0) return 0;
@@ -471,6 +477,8 @@ public class Order implements ServerSaveable
         tag.putLong("OrderID", orderID);
         tag.putLong("LoggedFilledVolume", loggedFilledVolume);
         tag.putLong("LoggedTransferredMoney", loggedTransferredMoney);
+        if (originalLockedMoney > 0)
+            tag.putLong("OriginalLockedMoney", originalLockedMoney);
         return true;
     }
 
@@ -510,6 +518,7 @@ public class Order implements ServerSaveable
         orderID = tag.contains("OrderID") ? NbtCompat.getLong(tag, "OrderID") : 0;
         loggedFilledVolume = tag.contains("LoggedFilledVolume") ? NbtCompat.getLong(tag, "LoggedFilledVolume") : 0;
         loggedTransferredMoney = tag.contains("LoggedTransferredMoney") ? NbtCompat.getLong(tag, "LoggedTransferredMoney") : 0;
+        originalLockedMoney = tag.contains("OriginalLockedMoney") ? NbtCompat.getLong(tag, "OriginalLockedMoney") : 0;
         return true;
     }
 

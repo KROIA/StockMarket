@@ -42,8 +42,6 @@ public abstract class IndexClient extends StockMarketGuiElement {
     /** Gives a hover tooltip with changing text to an element. */
     public static <T extends GuiElement> T tipText(T element, Supplier<String> text) {
         element.setHoverTooltipSupplier(text);
-        element.setHoverTooltipFontScale(hoverToolTipFontSize);
-        element.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
         return element;
     }
 
