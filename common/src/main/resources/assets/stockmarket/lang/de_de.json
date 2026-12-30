@@ -1258,6 +1258,8 @@
   "message.stockmarket.investment.result.item_locked": "Dieses Item ist in deinem Investitionskonto gesperrt.",
   "message.stockmarket.investment.result.no_market": "Für dieses Item gibt es keinen Markt.",
   "message.stockmarket.investment.result.market_closed": "Der Markt ist geschlossen.",
+  "message.stockmarket.investment.result.index_market_closed": "Ein Markt dieses Index ist geschlossen.",
+  "message.stockmarket.investment.result.no_stop_loss": "Deine Position hat KEINEN Stop Loss: er wurde abgelehnt. %s",
   "message.stockmarket.investment.result.not_allowed": "Investitionen sind für diesen Markt ausgeschaltet: eine Position kann nur verkleinert oder geschlossen werden.",
   "message.stockmarket.investment.result.invalid_amount": "Gib eine Menge größer als 0 ein.",
   "message.stockmarket.investment.result.not_enough_money": "Nicht genug freies Geld dafür.",

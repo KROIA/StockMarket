@@ -78,7 +78,7 @@ public class IndexTestSuite extends TestSuite
         addTest("itemIdMerge_legsAddQuantities_netToZero_retire", () -> scratch(this::test_merge));
         addTest("stopLoss_closesAllLegs", () -> scratch(this::test_stopLoss));
         addTest("maintenance_stopLossClosesAtLastPrices_takeProfitWaits", () -> scratch(this::test_closedStopLoss)); // SM-499
-        addTest("closedLeg_reachedStopLossRefused", () -> scratch(this::test_closedReachedStop)); // SM-538
+        addTest("closedLeg_stopLossSetOrChangeRefused", () -> scratch(this::test_closedLegStopLoss)); // SM-538
         addTest("negativePrice_limitEntryWaits_takeProfitAndStopLossAccepted_stopLossFiresOnlyWhenReached", () -> scratch(this::test_negativePrice)); // SM-502
         addTest("limitEntry_queued_reserves_fillsPartially_cancelReleases", () -> scratch(this::test_limitEntry));
         addTest("limitEntry_moneyShortAtFill_restCancelled", () -> scratch(this::test_limitShort));
@@ -579,31 +579,36 @@ public class IndexTestSuite extends TestSuite
         return pass("in maintenance a stop loss closes the index at the last prices without an order, a take profit waits");
     }
 
-    /** SM-538: with one leg market closed a reached stop loss is refused (it would close at the frozen prices). */
-    private TestResult test_closedReachedStop(List<Integer> accounts)
+    /** SM-538: with one leg market closed no stop loss can be set or changed; an older one stays and can be removed. */
+    private TestResult test_closedLegStopLoss(List<Integer> accounts)
     {
         resetMarkets(true);
-        IndexDefinition d = create("ClosedReached", LEV, new Leg(A, 1), new Leg(B, 1));
+        IndexDefinition d = create("ClosedLeg", LEV, new Leg(A, 1), new Leg(B, 1));
         int nr = account(accounts, 1_000_000);
         indices.placeMarketOrder(nr, d.id, 2L * scale, false, 1, null);
         step(4);
         IndexPosition p = pos(nr, d);
         if (p == null || p.units <= 0) return fail("no position opened");
         long units = p.units;
+        long old = indices.price(d) - 2000;
+        if (indices.setStopLoss(nr, d.id, old, false) != Result.SUCCESS) return fail("stop refused with all legs open");
         mB.setMaintenance(true);
         try
         {
             long price = indices.price(d);
             if (indices.setStopLoss(nr, d.id, price + 100, false) != Result.MARKET_CLOSED) return fail("a reached stop was accepted with a closed leg");
+            if (indices.setStopLoss(nr, d.id, price - 1000, false) != Result.MARKET_CLOSED) return fail("a new stop was accepted with a closed leg");
+            // push the open leg up, then a stop just below the new index price
+            mA.test_setCurrentMarketPrice(PRICE * 11 / 10);
+            mA.test_resetVirtualOrderBookVolume();
+            if (indices.setStopLoss(nr, d.id, indices.price(d) - 1, false) != Result.MARKET_CLOSED) return fail("a stop under a pushed price was accepted");
             step(2);
-            if (p.units != units || p.stopLossSet) return fail("position changed: units " + p.units);
-            if (indices.setStopLoss(nr, d.id, price - 1000, false) != Result.SUCCESS) return fail("stop not yet reached refused with a closed leg");
-            if (indices.setStopLoss(nr, d.id, price + 100, false) != Result.MARKET_CLOSED || p.stopLoss != price - 1000) return fail("refusal changed the stop: " + p.stopLoss);
+            if (p.units != units || !p.stopLossSet || p.stopLoss != old) return fail("position or old stop changed: " + p.units + " / " + p.stopLoss);
             if (indices.setStopLoss(nr, d.id, 0, true) != Result.SUCCESS || p.stopLossSet) return fail("stop not removed with a closed leg");
         }
         finally { mB.setMaintenance(false); }
-        if (indices.setStopLoss(nr, d.id, indices.price(d) + 100, false) != Result.SUCCESS) return fail("reached stop refused with all legs open");
-        return pass("a reached stop loss is refused with a closed leg and accepted once all legs are open");
+        if (indices.setStopLoss(nr, d.id, indices.price(d) - 1000, false) != Result.SUCCESS) return fail("stop refused after the leg opened again");
+        return pass("with a closed leg a stop loss can only be removed; it is accepted again once all legs are open");
     }
 
     /**

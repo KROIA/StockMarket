@@ -1185,7 +1185,9 @@ public final class IndexTrading
     /**
      * Sets or removes the stop loss of an index position: the trigger lies strictly between the liquidation price
      * and the current index price (long: liquidation &lt; stop &lt; price). The index price can be negative, so
-     * "off" is its own flag. A trigger already past the price is accepted only while every leg market is open (SM-538).
+     * "off" is its own flag. A stop loss can only be set or changed while every leg market is open (SM-538): the index
+     * price moves with the open legs, and a stop on it would close the closed ones at their frozen prices. Removing
+     * is always allowed; a stop set before stays and works.
      *
      * @param price raw index price trigger; ignored when {@code off}
      * @param off   true = remove the stop loss
@@ -1205,9 +1207,9 @@ public final class IndexTrading
             if (!im.isEnabled()) return Result.DISABLED;
             Long current = price(d);
             if (current == null) return Result.NO_MARKET;
+            if (!allOpen(d)) return Result.MARKET_CLOSED; // SM-538
             long liq = liquidationPrice(a, d, p);
             boolean triggered = p.units > 0 ? current <= price : current >= price; // SM-498: already past the price, closes at the next step
-            if (triggered && !allOpen(d)) return Result.MARKET_CLOSED; // SM-538: would close at the frozen prices
             boolean ok = triggered || (p.units > 0 ? price > liq && price < current : price > current && price < liq);
             if (!ok) return Result.INVALID_PRICE;
         }

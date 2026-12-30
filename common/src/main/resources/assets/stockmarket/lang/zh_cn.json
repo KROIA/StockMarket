@@ -1255,6 +1255,8 @@
   "message.stockmarket.investment.result.item_locked": "此物品在你的投资账户中已锁定。",
   "message.stockmarket.investment.result.no_market": "此物品没有市场。",
   "message.stockmarket.investment.result.market_closed": "市场已关闭。",
+  "message.stockmarket.investment.result.index_market_closed": "该指数的某个市场已关闭。",
+  "message.stockmarket.investment.result.no_stop_loss": "你的仓位没有止损：止损被拒绝。%s",
   "message.stockmarket.investment.result.not_allowed": "此市场已关闭投资：仓位只能减少或平仓。",
   "message.stockmarket.investment.result.invalid_amount": "请输入大于 0 的数量。",
   "message.stockmarket.investment.result.not_enough_money": "可用资金不足。",

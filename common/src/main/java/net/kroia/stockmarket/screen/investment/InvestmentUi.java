@@ -176,7 +176,12 @@ final class InvestmentUi
     /** Translated text of a refused request ({@code message.stockmarket.investment.result.<name>}). */
     static String resultText(InvestmentManager.Result result)
     {
-        return Component.translatable("message.stockmarket.investment.result." + result.name().toLowerCase(Locale.ROOT)).getString();
+        return resultText(result.name().toLowerCase(Locale.ROOT));
+    }
+
+    static String resultText(String key)
+    {
+        return Component.translatable("message.stockmarket.investment.result." + key).getString();
     }
 
     private static final long MESSAGE_MS = 6000;
@@ -190,7 +195,18 @@ final class InvestmentUi
     static void showResult(InvestmentManager.Result result)
     {
         if (result == null || result == InvestmentManager.Result.SUCCESS) return;
-        message = resultText(result);
+        showMessage(resultText(result));
+    }
+
+    /** SM-538: the stop loss entered with an order was refused after the fill. */
+    static String noStopLossText(String reason)
+    {
+        return Component.translatable("message.stockmarket.investment.result.no_stop_loss", reason).getString();
+    }
+
+    static void showMessage(String text)
+    {
+        message = text;
         messageUntil = System.currentTimeMillis() + MESSAGE_MS;
     }
 

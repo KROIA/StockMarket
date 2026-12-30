@@ -1258,6 +1258,8 @@
   "message.stockmarket.investment.result.item_locked": "This item is locked in your investment account.",
   "message.stockmarket.investment.result.no_market": "There is no market for this item.",
   "message.stockmarket.investment.result.market_closed": "The market is closed.",
+  "message.stockmarket.investment.result.index_market_closed": "A market of this index is closed.",
+  "message.stockmarket.investment.result.no_stop_loss": "Your position has NO stop loss: it was refused. %s",
   "message.stockmarket.investment.result.not_allowed": "Investments are switched off for this market: a position can only be reduced or closed.",
   "message.stockmarket.investment.result.invalid_amount": "Enter an amount greater than 0.",
   "message.stockmarket.investment.result.not_enough_money": "Not enough free money for this.",
