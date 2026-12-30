@@ -92,7 +92,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
     private static final int PICTURE_TEXT_GUTTER = 4;
 
     private static final DateTimeFormatter TIME_FORMATTER =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).withZone(ZoneId.systemDefault());
 
     private final NewsRecord record;
 
@@ -111,6 +111,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
 
     /** Wrapped headline text ("\n"-joined), re-resolved on every rebuild. */
     private String headlineText = "";
+    private float headlineScale = HEADLINE_SCALE;
     /** Wrapped body text ("\n"-joined), re-resolved on every rebuild. */
     private String bodyText = "";
     /** Meta row text: local publish time + game day, drawn full-width left-aligned. */
@@ -211,7 +212,11 @@ public class NewsEntryPanel extends StockMarketGuiElement {
             reducedWidth = wrapWidth;
         }
 
-        int lineH_headline = scaledLineHeight(HEADLINE_SCALE);
+        // a long word shrinks the headline (down to the body size) before it is broken in the middle
+        int longestWord = 1;
+        for (String word : headline.split("\\s+")) longestWord = Math.max(longestWord, getTextWidth(word));
+        headlineScale = Math.max(BODY_SCALE, Math.min(HEADLINE_SCALE, (float) reducedWidth / longestWord));
+        int lineH_headline = scaledLineHeight(headlineScale);
         int lineH_body = scaledLineHeight(BODY_SCALE);
         int imageBottomY = INNER_PAD + imageSide;
 
@@ -221,7 +226,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
         // multi-line headline still reads correctly under the image).
         headlineY = INNER_PAD;
         List<String> headlineLines = wrapAroundImage(headline, reducedWidth, wrapWidth,
-                headlineY, imageBottomY, lineH_headline, HEADLINE_SCALE);
+                headlineY, imageBottomY, lineH_headline, headlineScale);
 
         // Body starts under the headline. Compute how many body lines still
         // overlap the image vertically, then flow the rest at full width.
@@ -285,7 +290,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
         // the hosting screen's ClientGraphics shadow setting.
 
         // Headline (prominent, dark ink).
-        drawText(Component.literal(headlineText), INNER_PAD, headlineY, COLOR_HEADLINE_INK, false, HEADLINE_SCALE);
+        drawText(Component.literal(headlineText), INNER_PAD, headlineY, COLOR_HEADLINE_INK, false, headlineScale);
 
         // Newspaper body text.
         if (!bodyText.isEmpty())
@@ -341,7 +346,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
                 // wrap width jumps from reducedWidth to fullWidth for the very
                 // next line (real newspaper reflow).
                 int currentY = startY + lines.size() * lineHeight;
-                int maxWidth = currentY + lineHeight <= imageBottomY ? reducedWidth : fullWidth;
+                int maxWidth = currentY < imageBottomY ? reducedWidth : fullWidth;
                 maxWidth = Math.max(10, maxWidth);
                 String candidate = line.isEmpty() ? word : line + " " + word;
                 if (textWidth(candidate, fontScale) <= maxWidth) {
@@ -355,7 +360,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
                     // The just-added line may have pushed us past imageBottomY —
                     // recompute maxWidth for the next word.
                     currentY = startY + lines.size() * lineHeight;
-                    maxWidth = currentY + lineHeight <= imageBottomY ? reducedWidth : fullWidth;
+                    maxWidth = currentY < imageBottomY ? reducedWidth : fullWidth;
                     maxWidth = Math.max(10, maxWidth);
                 }
                 // Hard-break a single word wider than the current line.
@@ -366,7 +371,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
                     lines.add(word.substring(0, cut));
                     word = word.substring(cut);
                     currentY = startY + lines.size() * lineHeight;
-                    maxWidth = currentY + lineHeight <= imageBottomY ? reducedWidth : fullWidth;
+                    maxWidth = currentY < imageBottomY ? reducedWidth : fullWidth;
                     maxWidth = Math.max(10, maxWidth);
                 }
                 line.append(word);

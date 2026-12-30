@@ -11,6 +11,8 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.monster.ZombieVillager; // mc<=1.21.10
+//import net.minecraft.world.entity.monster.zombie.ZombieVillager; // mc>=1.21.11
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.npc.AbstractVillager; // mc<=1.21.10
@@ -109,6 +111,8 @@ public final class VillagerTradeRewriter {
      * {@code InteractionEvent.INTERACT_ENTITY} handler. Never cancels the event —
      * it only rewrites/restores the villager's offers in place before vanilla
      * opens the trade menu.
+     * <p>
+     * SM-554: both hands, because vanilla opens the menu for either one. A second call per click changes nothing.
      *
      * @param player the interacting player
      * @param entity the clicked entity
@@ -119,14 +123,12 @@ public final class VillagerTradeRewriter {
         if (entity == null || entity.level().isClientSide()) {
             return EventResult.pass();
         }
-        if (hand != InteractionHand.MAIN_HAND) {
-            return EventResult.pass(); // event fires once per hand — handle main hand only
-        }
         if (!(entity instanceof AbstractVillager villager)) {
             return EventResult.pass();
         }
         StockMarketModBackend.ServerInstances backend = BACKEND;
-        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null) {
+        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null
+                || backend.VILLAGER_TRADE_MANAGER.isLoadFailed()) { // BS-378: the originals could not be kept
             return EventResult.pass();
         }
         if (villager.getTradingPlayer() != null) {
@@ -147,6 +149,44 @@ public final class VillagerTradeRewriter {
                     + villager.getUUID(), e);
         }
         return EventResult.pass();
+    }
+
+    /**
+     * SM-554: a villager was zombified or cured (called by {@code MobConvertMixin}). The new entity keeps the offers,
+     * so its saved originals move to its UUID.
+     *
+     * @param from the converted entity
+     * @param to   the entity it became
+     */
+    public static void onConverted(Entity from, Entity to) {
+        if (to == null || !isVillagerKind(from) || !isVillagerKind(to)) return;
+        VillagerTradeData data = savedDataFor(from);
+        if (data != null) data.moveEntry(from.getUUID(), to.getUUID());
+    }
+
+    /**
+     * SM-554: a villager died or a wandering trader despawned (called by the mixins). Never call it for a chunk unload,
+     * a dimension change or a plain discard (mods that pick villagers up bring them back with the same UUID).
+     *
+     * @param entity the entity that is gone for good
+     */
+    public static void onGone(Entity entity) {
+        if (!isVillagerKind(entity)) return;
+        VillagerTradeData data = savedDataFor(entity);
+        if (data != null) data.removeEntry(entity.getUUID());
+    }
+
+    private static boolean isVillagerKind(Entity entity) {
+        return entity instanceof AbstractVillager || entity instanceof ZombieVillager;
+    }
+
+    /** @return the sidecar, or null on a client, before setup or when its file could not be read */
+    private static @Nullable VillagerTradeData savedDataFor(Entity entity) {
+        StockMarketModBackend.ServerInstances backend = BACKEND;
+        MinecraftServer server = entity.level().getServer();
+        if (entity.level().isClientSide() || server == null || backend == null || backend.VILLAGER_TRADE_MANAGER == null
+                || backend.VILLAGER_TRADE_MANAGER.isLoadFailed()) return null;
+        return backend.VILLAGER_TRADE_MANAGER.getSavedData(server);
     }
 
     /**
@@ -243,9 +283,25 @@ public final class VillagerTradeRewriter {
             tailAppended = true;
         }
 
+        // SM-554: a job change regenerates the offers. An offer with emeralds is the villager's own current trade,
+        // never a rewritten one, so it replaces a snapshot it doesn't match; the old trade must not come back.
+        boolean replaced = false;
+        for (int i = 0; i < entry.size(); i++) {
+            MerchantOffer live = offers.get(i);
+            VillagerTradeData.OriginalOffer original = entry.get(i);
+            boolean rewritable = classify(live, table.currency()) != OfferKind.PASS;
+            if (original.isPassthrough() ? !rewritable
+                    : !hasEmerald(live) || (!original.isRewritten() && sameTrade(original.offer(), live))) {
+                continue;
+            }
+            entry.set(i, rewritable ? new VillagerTradeData.OriginalOffer(live.copy(), false)
+                    : VillagerTradeData.OriginalOffer.PASSTHROUGH);
+            replaced = true;
+        }
+
         // Reprice only when stale — repeated interactions with the same table
         // version are no-ops (idempotency for the double-firing event).
-        if (entry.pricedVersion() == table.version() && !tailAppended) {
+        if (entry.pricedVersion() == table.version() && !tailAppended && !replaced) {
             return false;
         }
 
@@ -299,13 +355,26 @@ public final class VillagerTradeRewriter {
             VillagerTradeData.OriginalOffer original = entry.get(i);
             // Only offers currently in currency form need restoring — snapshots
             // that were never (or are no longer) rewritten are already emerald.
-            if (original.isPassthrough() || !original.isRewritten()) {
+            // SM-554: an offer with emeralds was regenerated by a job change and stays as it is.
+            if (original.isPassthrough() || !original.isRewritten() || hasEmerald(offers.get(i))) {
                 continue;
             }
             offers.set(i, restoreOffer(original.offer(), offers.get(i)));
             original.setRewritten(false);
             original.setNoDiscount(false);
         }
+    }
+
+    /** @return whether any side of the offer is emeralds, i.e. it is not in currency form */
+    private static boolean hasEmerald(MerchantOffer offer) {
+        return offer.getBaseCostA().is(Items.EMERALD) || offer.getCostB().is(Items.EMERALD)
+                || offer.getResult().is(Items.EMERALD);
+    }
+
+    /** @return whether both offers trade the same stacks; uses, demand and discounts don't count */
+    private static boolean sameTrade(MerchantOffer a, MerchantOffer b) {
+        return ItemStack.matches(a.getBaseCostA(), b.getBaseCostA()) && ItemStack.matches(a.getCostB(), b.getCostB())
+                && ItemStack.matches(a.getResult(), b.getResult());
     }
 
     /**
@@ -653,7 +722,8 @@ public final class VillagerTradeRewriter {
     public static void capDiscounts(AbstractVillager villager) {
         StockMarketModBackend.ServerInstances backend = BACKEND;
         MinecraftServer server = UtilitiesPlatform.getServer();
-        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null || server == null) {
+        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null || server == null
+                || backend.VILLAGER_TRADE_MANAGER.isLoadFailed()) {
             return;
         }
         VillagerTradeData.VillagerEntry entry =

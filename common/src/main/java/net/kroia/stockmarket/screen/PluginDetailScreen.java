@@ -1,6 +1,7 @@
 package net.kroia.stockmarket.screen;
 
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.elements.CloseButton;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
@@ -8,6 +9,7 @@ import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.network.chat.Component;
+
 
 /**
  * Dedicated screen for a single plugin that needs a full custom view.
@@ -22,7 +24,8 @@ public class PluginDetailScreen extends StockMarketGuiScreen {
     }
 
     private final PluginSyncData pluginData;
-    private final Label nameLabel;
+    private final Label titleLabel;
+    private final CloseButton closeButton;
     private final Label descriptionLabel;
     @SuppressWarnings("rawtypes")
     private final PluginGuiElement pluginGuiElement;
@@ -43,19 +46,26 @@ public class PluginDetailScreen extends StockMarketGuiScreen {
         this.pluginData = pluginData;
         this.pluginGuiElement = pluginGuiElement;
 
-        nameLabel = new Label(pluginData.getName());
-        nameLabel.setAlignment(Label.Alignment.CENTER);
+        // SM-550: title top left, close button top right
+        titleLabel = new Label(Texts.TITLE.getString() + " - " + pluginData.getName());
+        titleLabel.setAlignment(Label.Alignment.LEFT);
+        closeButton = new CloseButton(this::onClose);
 
         descriptionLabel = new Label(net.kroia.stockmarket.pluginsystem.registry.PluginRegistry.displayDescription(
                 pluginData.getPluginTypeID(), pluginData.getDescription())); // SM-377
 
-        addElement(nameLabel);
+        addElement(titleLabel);
+        addElement(closeButton);
         addElement(descriptionLabel);
         addElement(pluginGuiElement);
     }
 
     @Override
     public void onClose() {
+        PluginGuiElement.guardUnsaved(this, java.util.Collections.singletonList((PluginGuiElement<?, ?>) pluginGuiElement), this::closeNow); // SM-550
+    }
+
+    private void closeNow() {
         if (pluginGuiElement != null) {
             pluginGuiElement.stopDataStream();
         }
@@ -69,8 +79,9 @@ public class PluginDetailScreen extends StockMarketGuiScreen {
         int w = getWidth() - 2 * p;
         int eh = StockMarketGuiElement.defaultElementHeight;
 
-        nameLabel.setBounds(p, p, w, eh);
-        descriptionLabel.setBounds(p, nameLabel.getBottom() + s, w, eh);
+        closeButton.setBounds(p + w - eh, p, eh, eh);
+        titleLabel.setBounds(p, p, w - eh - s, eh);
+        descriptionLabel.setBounds(p, titleLabel.getBottom() + s, w, eh);
         // PluginGuiElement fills remaining space
         int guiTop = descriptionLabel.getBottom() + s;
         pluginGuiElement.setBounds(p, guiTop, w, getHeight() - guiTop - p);
