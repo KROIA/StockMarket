@@ -1,5 +1,9 @@
 package net.kroia.stockmarket.testing.tests;
 
+import java.lang.reflect.Field;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.kroia.testkit.gui.GuiNode;
+import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.banksystem.BankSystemMod;
 import net.kroia.banksystem.BankSystemModBackend;
 import net.kroia.banksystem.api.bank.BankStatus;
@@ -135,7 +139,7 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         });
         addTest("alert_chat", () -> {
             try {
-                return corner("shared/alert-chat.png", HUD, 11.5, -59, -2, 90, 14, this::alerts, () -> chatArea(ALERT_LINES));
+                return corner("shared/alert-chat.png", HUD, 11.5, -59, -2, 90, 14, this::alerts, () -> chatArea(chatLines()));
             } finally {
                 Gui.sendCommand("gamerule sendCommandFeedback true");
             }
@@ -483,8 +487,19 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
         return null;
     }
 
-    /** Chat lines of the two alerts (the BankSystem one has its account, amount and reason lines). */
-    private static final int ALERT_LINES = 7;
+    /** The wrapped lines the closed chat shows: the two alerts (the chat was cleared before them). */
+    private static int chatLines() {
+        return Gui.onClient(() -> {
+            ChatComponent chat = Minecraft.getInstance().gui.getChat();
+            try {
+                Field lines = ChatComponent.class.getDeclaredField("trimmedMessages");
+                lines.setAccessible(true);
+                return Math.min(((List<?>) lines.get(chat)).size(), chat.getLinesPerPage());
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
 
     /**
      * The bottom {@code lines} chat lines with their background, in pixels. Vanilla chat (closed): 9 GUI pixels a
@@ -691,6 +706,11 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
             });
             Gui.waitTicks(40);
             clearDroppedItems();
+            Gui.onClient(() -> { // the block opens the last used market: the GIF starts on iron
+                PlayerPreferences prefs = StockMarketGuiElement.getPlayerPreferences();
+                prefs.setLastMarketID(fixture.market(Items.IRON_INGOT));
+                StockMarketGuiElement.updatePlayerPreferences(prefs);
+            });
             Path gif = Screenshots.record("stockmarket/trading-screen.gif", HUD, () -> {
                 Gui.waitTicks(10);
                 if (!Gui.useItem()) throw new IllegalStateException("the Stock Market Block did not open");
@@ -700,9 +720,11 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
                 Gui.waitTicks(20);
                 click(n -> "+1".equals(n.text()), "+1 button", true);
                 Gui.waitTicks(10);
-                click(n -> "Buy".equals(n.text()), "Buy button", true);
+                GuiNode buy = Gui.find(n -> n.visible() && "Buy".equals(n.text()), "Buy button");
+                Gui.waitUntil(() -> ((Button) buy.handle()).isClickable(), 200); // trade cooldown of the earlier orders
+                Gui.click(buy);
                 Gui.waitTicks(20);
-                Gui.click("My history");
+                click(n -> n.text().startsWith("My history"), "My history tab", true); // the title carries the row count
                 Gui.waitTicks(30);
             });
             return pass(gif + ", " + Files.size(gif) / 1024 + " KB");

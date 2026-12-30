@@ -118,8 +118,8 @@ public class DocsPluginShotSuite extends DocsScreenshotSuite {
         Gui.type(minPrice);
         String typed = Gui.onClient(textBox::getText);
         if (!minPrice.equals(typed)) return "Min Price box reads '" + typed + "' after typing " + minPrice;
-        GuiNode apply = findIn(entry(), n -> n.visible() && "Save".equals(n.text()));
-        if (apply == null) return "no Save in the " + NAME + " entry";
+        GuiNode apply = findIn(entry(), n -> n.visible() && "Apply".equals(n.text()));
+        if (apply == null) return "no Apply in the " + NAME + " entry";
         Gui.click(apply);
         Gui.waitTicks(DATA_TICKS);
         return null;

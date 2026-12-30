@@ -170,6 +170,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     /** Builds the invented market world (see the class Javadoc). Every shot skips if this fails. */
     TestResult test_fixture() {
+        english(); // another suite may have left another language
         if (fixture != null) return pass("built by an earlier docs suite in this client");
         StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
         if (client == null || client.MARKET_MANAGER == null) return skip(fixtureProblem = "not in a world");
@@ -290,6 +291,19 @@ public class DocsScreenshotSuite extends TestSuite {
             fixture = null;
             return fail(fixtureProblem = "fixture: " + e);
         }
+    }
+
+    /** Switches the client to en_us (the language of the documentation pictures) and waits for the reload. */
+    private void english() {
+        CompletableFuture<Void> reload = Gui.onClient(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            if ("en_us".equals(mc.options.languageCode)) return CompletableFuture.completedFuture(null);
+            mc.options.languageCode = "en_us";
+            mc.getLanguageManager().setSelected("en_us");
+            return mc.reloadResourcePacks();
+        });
+        await(reload, 60_000);
+        Gui.waitTicks(20); // the loading overlay fades out
     }
 
     /**
@@ -423,7 +437,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String priceChart() {
         tradeScreen();
-        click(n -> "Pending orders".equals(n.text()), "Pending Orders tab", false);
+        click(n -> n.text().startsWith("Pending orders"), "Pending Orders tab", false); // the title carries the row count
         click(n -> "5m".equals(n.text()), "5m timeframe", false);
         Gui.waitTicks(DATA_TICKS);
         return null;
