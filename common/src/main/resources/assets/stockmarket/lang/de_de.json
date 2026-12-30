@@ -1285,6 +1285,7 @@
   "gui.stockmarket.investment.admin.all_markets": "Alle Märkte",
   "gui.stockmarket.investment.admin.lock_item": "Sperren",
   "gui.stockmarket.investment.admin.unlock_item": "Entsperren",
+  "gui.stockmarket.investment.admin.close_position": "Schließen",
   "gui.stockmarket.investment.admin.cancel_order": "Stornieren",
   "gui.stockmarket.investment.admin.act_close": "Position %s (%s %s) zum letzten Kurs %s schließen",
   "gui.stockmarket.investment.admin.act_cancel": "Order %2$s von %1$s stornieren",

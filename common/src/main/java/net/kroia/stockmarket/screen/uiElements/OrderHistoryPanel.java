@@ -364,8 +364,9 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
 
             itemIcon.setBounds(x, (h - iconSize) / 2, iconSize, iconSize);
             x += iconSize + s;
-            typeLabel.setBounds(x, 0, UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell"), h);
-            x += 30 + s;
+            int typeWidth = UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell");
+            typeLabel.setBounds(x, 0, typeWidth, h);
+            x += typeWidth + s;
             int remaining = w - x - s;
             int colWidth = remaining / 3;
             amountLabel.setBounds(x, 0, colWidth, h);

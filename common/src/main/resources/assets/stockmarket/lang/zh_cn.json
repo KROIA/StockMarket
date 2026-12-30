@@ -1283,6 +1283,7 @@
   "gui.stockmarket.investment.admin.all_markets": "所有市场",
   "gui.stockmarket.investment.admin.lock_item": "锁定",
   "gui.stockmarket.investment.admin.unlock_item": "解锁",
+  "gui.stockmarket.investment.admin.close_position": "平仓",
   "gui.stockmarket.investment.admin.cancel_order": "取消",
   "gui.stockmarket.investment.admin.act_close": "按最新价 %4$s 平仓 %1$s(%2$s %3$s)",
   "gui.stockmarket.investment.admin.act_cancel": "取消 %1$s 的订单 %2$s",

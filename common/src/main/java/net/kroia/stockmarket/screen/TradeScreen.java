@@ -1398,8 +1398,8 @@ public class TradeScreen extends StockMarketGuiScreen {
         int pairModeWidth = modeButtonWidth;
         if (2 * (modeButtonWidth + spacing) + newsWanted > rightPanelWidth) // short of room: only what the words need
         {
-            modeButtonWidth = moneyModeButton.getTextWidth(moneyModeButton.getText()) + 8;
-            pairModeWidth = pairModeButton.getTextWidth(pairModeButton.getText()) + 8;
+            modeButtonWidth = moneyModeButton.getTextWidth(moneyModeButton.getText()) + 6;
+            pairModeWidth = pairModeButton.getTextWidth(pairModeButton.getText()) + 6;
         }
         moneyModeButton.setBounds(rightPanelX, modeRowY, modeButtonWidth, modeButtonHeight);
         pairModeButton.setBounds(rightPanelX + modeButtonWidth + spacing, modeRowY, pairModeWidth, modeButtonHeight);
@@ -1407,6 +1407,10 @@ public class TradeScreen extends StockMarketGuiScreen {
         // as wide as the translated word, but never into the mode buttons
         int newsButtonWidth = Math.min(rightPanelWidth - modeButtonWidth - pairModeWidth - 2 * spacing, newsWanted);
         newsButton.setBounds(rightPanelX + rightPanelWidth - newsButtonWidth, modeRowY, newsButtonWidth, modeButtonHeight);
+        newsButton.setTextFontScale(0.8f);
+        int newsText = newsButton.getTextWidth(newsButton.getText());
+        if (newsText > newsButtonWidth - 4)
+            newsButton.setTextFontScale(0.8f * Math.max(1, newsButtonWidth - 4) / newsText);
 
         // T-155: shared Commodities/Companies group row, directly below the mode
         // buttons and above the selector (favorites bar / pair selector). Visible in

@@ -209,8 +209,9 @@ public class TransactionHistoryPanel extends StockMarketGuiElement {
             int s = 2;
             int x = s;
 
-            typeLabel.setBounds(x, 0, UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell"), h);
-            x += 30 + s;
+            int typeWidth = UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell");
+            typeLabel.setBounds(x, 0, typeWidth, h);
+            x += typeWidth + s;
             amountLabel.setBounds(x, 0, 50, h);
             x += 50 + s;
             priceLabel.setBounds(x, 0, 60, h);

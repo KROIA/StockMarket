@@ -111,6 +111,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         // SM-441: portfolio view, history tables, sorting, statistics
         addTest("portfolio_opens_with_key_widgets", () -> portfolio(false, this::test_portfolioWidgets));
         addTest("portfolio_history_and_fills_after_closed_trade", () -> portfolio(true, this::test_portfolioHistory));
+        addTest("portfolio_long_item_name_not_shortened", () -> portfolio(false, this::test_itemNameFits)); // SM-550
         addTest("portfolio_sorting_reorders_rows", () -> portfolio(false, this::test_portfolioSorting));
         addTest("portfolio_statistics_match_server", () -> portfolio(true, this::test_portfolioStatistics));
         // SM-442: investment settings screen and the switch-off warning
@@ -604,6 +605,29 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         if (!Gui.waitUntil(() -> prices(v).equals(List.of(PRICE * 9 / 10, PRICE * 8 / 10)), DATA_TICKS))
             return fail("after two clicks: prices " + prices(v) + ", expected descending");
         return pass("price column sorts the pending orders ascending, then descending");
+    }
+
+    /** SM-550: in a table as wide as at 1920x1080, a long item name is shown in full (German titles). */
+    private TestResult test_itemNameFits(Ctx c) {
+        InvestmentPortfolioView v = c.view();
+        String name = "Industry Metals";
+        String shown = LangTextInGameTestSuite.withLanguage("de_de", () -> Gui.onClient(() -> {
+            try { // in one client task: no snapshot can replace the row in between
+                var set = InvestmentPortfolioView.class.getDeclaredMethod("setPositions", List.class);
+                set.setAccessible(true);
+                set.invoke(v, List.of(new InvestmentPortfolioView.PositionRow(c.setup().market, name, false, 2,
+                        500, 16320, 18599, 11395, 100000, -134926, "1 TP")));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+            v.getPositionsList().getParent().setBounds(0, 0, 620, 200);
+            List<GuiElement> all = new java.util.ArrayList<>(v.getPositionsList().getChilds());
+            for (int i = 0; i < all.size(); i++) all.addAll(all.get(i).getChilds());
+            for (GuiElement e : all)
+                if (e instanceof Label l && name.equals(l.getText())) return l.getDisplayedText();
+            return "no row";
+        }));
+        return assertEquals("item name as shown", name, shown);
     }
 
     private static List<Long> prices(InvestmentPortfolioView v) {

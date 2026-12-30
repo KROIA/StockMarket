@@ -635,6 +635,12 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         private List<String> lines = List.of();
         private int wrappedFor = -1;
 
+        public Hint()
+        {
+            setEnableBackground(false); // a text, not a box
+            setEnableOutline(false);
+        }
+
         /** Sets the message; empty = no lines. */
         public void setText(String text)
         {

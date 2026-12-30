@@ -192,17 +192,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         addChild(pieBox);
 
         // positions
-        positionsHeader.setColumns(List.of(
-                col("col.item", InvestmentTable.need("col.item", "Gemstones"), Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
-                col("margin", InvestmentTable.need("margin", InvestmentUi.tr("isolated")), Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
-                col("col.lev", InvestmentTable.need("col.lev", "10x"), Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
-                col("size", InvestmentTable.need("size", "+20000"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
-                col("col.entry", InvestmentTable.need("col.entry", "1'000.00"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
-                col("price", InvestmentTable.need("price", "1'000.00"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
-                col("pl", InvestmentTable.need("pl", "+113.95 (+1.4 %)"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
-                col("col.liq_price", InvestmentTable.need("col.liq_price", "-1'349.26 *"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
-                col("col.tpsl", InvestmentTable.need("col.tpsl", "2 TP, SL"), Alignment.LEFT, Comparator.comparing(PositionRow::tpsl), "tip.tpsl"),
-                Column.<PositionRow>fixed("", buttonsWidth("trade", "close"), Alignment.CENTER, null)));
+        positionColumns();
         positionsHeader.setSort(6, false); // P/L, largest first (mockup "P/L ▼")
         positionsHeader.setOnSortChanged(this::refillPositions);
         footnote.setTextColor(InvestmentUi.TEXT_DIM);
@@ -653,8 +643,25 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         return (int) ((getTextWidth(InvestmentUi.tr(a)) + getTextWidth(InvestmentUi.tr(b))) * InvestmentUi.FONT) + 14;
     }
 
+    /** The positions table; built again with the rows, the item column follows their names. */
+    private void positionColumns()
+    {
+        InvestmentTable.columns(positionsHeader, List.of(
+                col("col.item", InvestmentTable.needNames(positionRows.stream().map(PositionRow::name)), Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
+                col("margin", InvestmentTable.need("margin", InvestmentUi.tr("isolated")), Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
+                col("col.lev", InvestmentTable.need("col.lev", "10x"), Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
+                col("size", InvestmentTable.need("size", "+20000"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
+                col("col.entry", InvestmentTable.need("col.entry", "1'000.00"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
+                col("price", InvestmentTable.need("price", "1'000.00"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
+                col("pl", InvestmentTable.need("pl", "+113.95 (+1.4 %)"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
+                col("col.liq_price", InvestmentTable.need("col.liq_price", "-1'349.26 *"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
+                col("col.tpsl", InvestmentTable.need("col.tpsl", "2 TP, SL"), Alignment.LEFT, Comparator.comparing(PositionRow::tpsl), "tip.tpsl"),
+                Column.<PositionRow>fixed("", buttonsWidth("trade", "close"), Alignment.CENTER, null)));
+    }
+
     private void refillPositions()
     {
+        positionColumns();
         InvestmentTable.refill(positionsHeader, positionsList, positionRows, r -> List.of(
                 InvestmentIndices.isIndex(r.item())
                         ? InvestmentTable.itemCell(r.item(), () -> InvestmentIndices.positionTooltip(r.item(), shownSnapshot)) // legs of the index

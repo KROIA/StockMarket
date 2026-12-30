@@ -115,6 +115,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     public void registerTests() {
         addTest("layout_full_hd_scale_2_and_3", this::test_layout);
         addTest("german_button_texts_fit", this::test_germanButtonTexts); // SM-550
+        addTest("german_order_row_columns_do_not_touch", this::test_germanOrderRow); // SM-550
         addTest("removed_market_answers_maintenance", this::test_removedMarketAnswersMaintenance); // SM-533
         addTest("layout_market_closed", this::test_layoutMarketClosed); // SM-367
         addTest("chart_texts_do_not_overlap", this::test_chartTexts); // SM-367
@@ -636,6 +637,36 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             } finally {
                 Gui.close();
             }
+        });
+    }
+
+    /** SM-550: the amount of a pending order starts after the whole German "Verkauf". */
+    private TestResult test_germanOrderRow() {
+        StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
+        if (client == null) return skip("not in a world");
+        return withTemporaryMarket(client, id -> {
+            String problem = LangTextInGameTestSuite.withLanguage("de_de", () -> Gui.onClient(() -> {
+                var panel = new net.kroia.stockmarket.screen.uiElements.PendingOrdersPanel();
+                panel.setBounds(0, 0, 600, 100);
+                panel.updateOrders(List.of(new net.kroia.stockmarket.stockmarket.market.core.order.Order(id,
+                        net.kroia.stockmarket.stockmarket.market.core.order.Order.Type.LIMIT, -3, 100, System.currentTimeMillis(),
+                        Minecraft.getInstance().player.getUUID(), 1)));
+                panel.applyPendingOrders();
+                String sell = Component.translatable("gui.stockmarket.order_row.sell").getString();
+                List<GuiElement> all = new java.util.ArrayList<>(panel.getChilds());
+                for (int i = 0; i < all.size(); i++) all.addAll(all.get(i).getChilds());
+                for (GuiElement e : all) {
+                    if (!(e instanceof Label type) || !sell.equals(type.getText())) continue;
+                    List<GuiElement> row = type.getParent().getChilds();
+                    GuiElement amount = row.get(row.indexOf(type) + 1);
+                    if (type.getTextWidth(sell) > type.getWidth() - 2 * type.getPadding())
+                        return "'" + sell + "' is cut in " + type.getWidth();
+                    return amount.getLeft() >= type.getRight() ? null
+                            : "the amount starts at " + amount.getLeft() + ", '" + sell + "' ends at " + type.getRight();
+                }
+                return "no row with '" + sell + "'";
+            }));
+            return assertTrue(String.valueOf(problem), problem == null);
         });
     }
 
