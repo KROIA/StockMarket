@@ -1554,7 +1554,8 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             if (skip != null) return skip(skip);
             String banner = Gui.onClient(() -> Component.translatable("gui.stockmarket.untrusted_slave.banner_line1").getString());
             TestResult r = assertTrue("untrusted-slave banner shown; trading area: " + describeTradingArea(),
-                    !Gui.findAll(n -> n.visible() && "Label".equals(n.type()) && banner.equals(n.text())).isEmpty());
+                    !Gui.findAll(n -> n.visible() && n.height() > 0
+                            && n.handle() instanceof net.kroia.stockmarket.screen.uiElements.WrappedText w && banner.equals(w.getText())).isEmpty());
             if (!r.passed()) return r;
             return assertNull("no visible '+10' button on an untrusted slave", findPlus10());
         } finally {

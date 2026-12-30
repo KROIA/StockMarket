@@ -18,6 +18,9 @@ public final class WrappedText extends StockMarketGuiElement {
         setEnableOutline(false);
     }
 
+    /** @return the whole text, without line breaks added by wrapping */
+    public String getText() { return text; }
+
     /**
      * Wraps the text to {@code width} and sets the bounds; the parent must already be attached to its screen.
      *
