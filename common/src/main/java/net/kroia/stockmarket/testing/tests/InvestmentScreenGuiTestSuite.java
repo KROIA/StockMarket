@@ -627,6 +627,15 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             v.getPositionsList().getParent().setBounds(0, 0, 620, 200);
             List<GuiElement> all = new java.util.ArrayList<>(v.getPositionsList().getChilds());
             for (int i = 0; i < all.size(); i++) all.addAll(all.get(i).getChilds());
+            Label liquidation = null, takeProfit = null;
+            for (GuiElement e : all) {
+                if (e instanceof Label l && l.getText().endsWith(" *")) liquidation = l;
+                if (e instanceof Label l && "1 TP".equals(l.getText())) takeProfit = l;
+            }
+            // "15.44" and "1 TP" ran together to "15.441 TP"
+            if (liquidation == null || takeProfit == null) return "no liquidation or take profit cell";
+            if (takeProfit.getX() - liquidation.getX() - liquidation.getWidth() < 4) return "liquidation price touches the take profit";
+            if (!liquidation.getText().equals(liquidation.getDisplayedText())) return "cut: " + liquidation.getDisplayedText();
             for (GuiElement e : all)
                 if (e instanceof Label l && name.equals(l.getText())) return l.getDisplayedText();
             return "no row";

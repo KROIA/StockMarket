@@ -23,6 +23,8 @@ final class InvestmentTable
     /** Row height of the lists. */
     static final int ROW = 12;
 
+    /** Space between a cell's text and the edge its text is aligned to, as in {@link SortableListHeader}. */
+    private static final int CELL_PADDING = 3;
     /** Column titles, to see whether a header's words fit (the header widget does not give them out). */
     private static final java.util.Map<SortableListHeader.Column<?>, String> TITLES = new java.util.WeakHashMap<>();
 
@@ -201,7 +203,13 @@ final class InvestmentTable
         protected void layoutChanged()
         {
             for (int k = 0; k < cells.size() && k < header.getColumns().size(); k++)
-                cells.get(k).setBounds(header.getColumnX(k), 0, header.getColumnWidth(k), getHeight());
+            {
+                // the header pads its titles, so the texts below do too: otherwise a right-aligned number runs into the next column
+                int pad = cells.get(k) instanceof Label ? CELL_PADDING : 0;
+                boolean right = pad > 0 && ((Label) cells.get(k)).getAlignment() == Alignment.RIGHT;
+                cells.get(k).setBounds(header.getColumnX(k) + (right ? 0 : pad), 0,
+                        Math.max(0, header.getColumnWidth(k) - pad), getHeight());
+            }
         }
     }
 
