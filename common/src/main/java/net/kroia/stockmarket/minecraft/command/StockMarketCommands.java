@@ -6,6 +6,7 @@ import net.kroia.modutilities.networking.client_server.arrs.RequestNotSentExcept
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -556,6 +557,19 @@ public class StockMarketCommands {
                                 })
                         )
                 )
+                // /stockmarket stuckmoney list                          - SM-542: money locked without an order (changes nothing)
+                // /stockmarket stuckmoney release <account> <item>      - watch it for a minute, then ask to confirm
+                // /stockmarket stuckmoney confirm <account> <item>
+                .then(Commands.literal("stuckmoney")
+                        .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_MANAGE)) // SM-266: admin flag checked in runAsAdmin
+                        .then(Commands.literal("list")
+                                .executes(context -> {
+                                    CommandSourceStack source = context.getSource();
+                                    stuckMoney(source, check -> check.list(reply(source)));
+                                    return Command.SINGLE_SUCCESS;
+                                }))
+                        .then(stuckMoneySlot("release"))
+                        .then(stuckMoneySlot("confirm")))
                 // /stockmarket open <market>  /  /stockmarket close <market>
                 // Manual trading-hours override: forces the market open/closed until its next
                 // scheduled transition. Brigadier always prefers an exact literal match over
@@ -686,6 +700,72 @@ public class StockMarketCommands {
                 && BACKEND_INSTANCES.MARKET_MANAGER.getSync() == null;
     }
 
+
+    private static Consumer<Component> reply(CommandSourceStack source) {
+        return message -> source.sendSuccess(() -> message, false);
+    }
+
+    /** SM-542: only on the master (no request leads there, so no slave can ask), only for StockMarket admins. */
+    private static void stuckMoney(CommandSourceStack source,
+                                   Consumer<net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease> action) {
+        if (!isMaster()) {
+            source.sendFailure(Component.translatable("message.stockmarket.command_master_only"));
+            return;
+        }
+        // "/execute as <entity>" keeps the op level but has no admin flag to check, only the console has none
+        if (source.getPlayer() == null && source.getEntity() != null) {
+            source.sendFailure(Component.translatable("message.stockmarket.command_admin_only"));
+            return;
+        }
+        runAsAdmin(source, () -> action.accept(
+                BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getStuckMoneyRelease()));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> stuckMoneySlot(String step) {
+        return Commands.literal(step).then(Commands.argument("account", IntegerArgumentType.integer(0))
+                .suggests((context, builder) -> forAdmins(context.getSource(), builder,
+                        () -> getStuckMoneySuggestion(builder, null)))
+                .then(Commands.argument("item", StringArgumentType.string())
+                        .suggests((context, builder) -> forAdmins(context.getSource(), builder,
+                                () -> getStuckMoneySuggestion(builder, IntegerArgumentType.getInteger(context, "account"))))
+                        .executes(context -> {
+                            CommandSourceStack source = context.getSource();
+                            int account = IntegerArgumentType.getInteger(context, "account");
+                            String itemArg = StringArgumentType.getString(context, "item");
+                            stuckMoney(source, check -> {
+                                var admin = check.adminOf(source);
+                                // only the trading currency can be released
+                                ItemID currency = BACKEND_INSTANCES.MARKET_MANAGER.getSync().getTradingCurrencyID();
+                                if (!itemArg.equals(currency.getName()) && !itemArg.equals(String.valueOf(currency.getShort()))) {
+                                    source.sendFailure(Component.translatable("commands.stockmarket.stuckmoney.money_only"));
+                                    return;
+                                }
+                                var slot = new net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease.Slot(account,
+                                        net.kroia.banksystem.util.ItemIDManager.resolveAlias(currency));
+                                if (step.equals("release"))
+                                    check.release(admin, slot, reply(source));
+                                else
+                                    check.confirm(admin, slot, reply(source));
+                            });
+                            return Command.SINGLE_SUCCESS;
+                        })));
+    }
+
+    /** SM-542: the accounts with releasable money, or (with an account) the currency item. */
+    private static CompletableFuture<Suggestions> getStuckMoneySuggestion(SuggestionsBuilder builder, @Nullable Integer account) {
+        // NeoForge asks for console completions off the server thread
+        return net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager.onServerThread(() -> {
+            if (isMaster()) {
+                if (account != null)
+                    builder.suggest("\"" + BACKEND_INSTANCES.MARKET_MANAGER.getSync().getTradingCurrencyID().getName() + "\"");
+                else if (!BACKEND_INSTANCES.DATA_MANAGER.isTradingDataBlocked())
+                    for (var row : BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getStuckMoneyRelease().read(null))
+                        if (row.status() == net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoney.Status.STUCK)
+                            builder.suggest(row.slot().account());
+            }
+            return builder.build();
+        });
+    }
 
     /**
      * Captures the executing player's main-hand ItemStack as a new market preset.
