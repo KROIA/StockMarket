@@ -330,15 +330,18 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
 
         long currentMarketPrice = serverMarket.getCurrentMarketPrice();
         long toLockAmount = 0;
+        // SM-537: lock from the raw values the Order stores, so rounding can't make them differ
+        long rawVolume = toRawAmount(input.volume);
+        long rawPrice = toRawAmount(input.price);
         if(input.volume > 0)
         {
             // Buy, check money balance
             switch(input.type)
             {
                 case Order.Type.LIMIT:
-                    // Correct cost: real volume * real price * scaleFactor = raw cost
+                    // Correct cost: rawVolume * rawPrice / scaleFactor = raw cost
                     // Use ceil to ensure lock amount always covers the full order cost
-                    toLockAmount = (long)Math.ceil(input.volume * input.price * getItemFractionScaleFactor());
+                    toLockAmount = (long)Math.ceil((double)rawVolume * rawPrice / getItemFractionScaleFactor());
                     if(moneyBank.getBalance() < toLockAmount) {
                         response.status = Status.NOT_ENOUGH_MONEY;
                         future.complete(response);
@@ -348,7 +351,7 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
                 case Order.Type.MARKET:
                     // Correct cost: rawVolume * rawPrice / scaleFactor = raw cost
                     // Use ceil to ensure lock amount always covers the full order cost
-                    toLockAmount = (long)Math.ceil((double)toRawAmount(input.volume) * currentMarketPrice / getItemFractionScaleFactor());
+                    toLockAmount = (long)Math.ceil((double)rawVolume * currentMarketPrice / getItemFractionScaleFactor());
                     if(moneyBank.getBalance() < toLockAmount) {
                         response.status = Status.NOT_ENOUGH_MONEY;
                         future.complete(response);
@@ -363,7 +366,7 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
             {
                 case Order.Type.LIMIT:
                 case Order.Type.MARKET:
-                    toLockAmount = toRawAmount(-input.volume);
+                    toLockAmount = -Math.max(rawVolume, -Long.MAX_VALUE);
                     if(itemBank.getBalance() < toLockAmount) {
                         response.status = Status.NOT_ENOUGH_ITEM;
                         future.complete(response);
@@ -385,10 +388,6 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
                 future.complete(response);
                 return future;
             }
-            // Stash the actual reservation on the Order — market buys have startPrice=0
-            // so the "targetVolume * startPrice / SF" formula in unlockRemainingFunds
-            // cannot back-compute this. Set BEFORE Order is created below via a two-step
-            // pattern (create then set), since the Order construction happens later.
         }
         else
         {
@@ -404,12 +403,10 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         }
 
         long time = System.currentTimeMillis();
-        Order order = new Order(input.itemID, input.type, toRawAmount(input.volume), toRawAmount(input.price), time,
+        Order order = new Order(input.itemID, input.type, rawVolume, rawPrice, time,
                 playerSender, bankAccount.getAccountNumber());
-        // Buy orders: record the actual money reservation on the Order so the
-        // cancel-remainder refund path can back-compute the unlock amount for market
-        // buys (whose startPrice is 0). Sell orders don't need this — unlock uses
-        // -remainingVolume directly.
+        // Buy orders: the order keeps its own money lock, it limits what it may spend from the
+        // locked balance. Sell orders lock exactly -targetVolume.
         if (input.volume > 0) {
             order.setOriginalLockedMoney(toLockAmount);
         }
@@ -417,7 +414,7 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         if(!serverMarket.putOrder(order))
         {
             if(input.volume > 0) {
-                BankStatus unlockStatus = moneyBank.unlockAmount(toLockAmount);
+                BankStatus unlockStatus = moneyBank.unlockAmount(Math.min(toLockAmount, moneyBank.getLockedBalance()));
                 if(unlockStatus != BankStatus.SUCCESS)
                 {
                     warn("Trying to unlock "+toLockAmount+" of "+ moneyItemID + " for bank: " +moneyBank +
@@ -430,7 +427,7 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
             }
             else
             {
-                BankStatus unlockStatus = itemBank.unlockAmount(toLockAmount);
+                BankStatus unlockStatus = itemBank.unlockAmount(Math.min(toLockAmount, itemBank.getLockedBalance()));
                 if(unlockStatus != BankStatus.SUCCESS)
                 {
                     warn("Trying to unlock "+toLockAmount+" of "+ input.itemID + " for bank: " +itemBank +

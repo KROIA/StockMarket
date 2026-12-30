@@ -124,8 +124,8 @@ public class MatchingEngine
                     continue;
                 }
 
-                long buyerFunds = other.moneyBank.getTotalBalance();
-                long maxAffordable = affordableVolume(buyerFunds, price);
+                long reserved = buyOrder.getOpenMoneyReservation(); // before edit()
+                long maxAffordable = affordableVolume(spendableFunds(other.moneyBank, reserved), price);
                 if (maxAffordable < fillPotential)
                 {
                     fillPotential = maxAffordable;
@@ -139,7 +139,7 @@ public class MatchingEngine
                 // Update counterparty order: receives items (+fillPotential), pays money (-cost)
                 buyOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::deposit, fillPotential);
-                settle(other.moneyBank::withdrawLockedPrefered, cost);
+                payBuy(other.moneyBank, cost, reserved);
                 // Flow: the resting buyer received +fillPotential items on THIS market → demand.
                 market.addPlayerItemFlow(fillPotential);
 
@@ -1056,13 +1056,14 @@ public class MatchingEngine
                     continue;
                 }
 
-                long buyerFunds = other.moneyBank.getTotalBalance();
-                long maxAffordable = affordableVolume(buyerFunds, buyOrder.getStartPrice());
-                if (maxAffordable < fillPotential)
+                long reserved = buyOrder.getOpenMoneyReservation(); // before edit()
+                long maxAffordable = affordableVolume(spendableFunds(other.moneyBank, reserved), buyOrder.getStartPrice());
+                // SM-537: cancel only after the fill is settled, the cancel releases the rest of the lock
+                boolean buyerShort = maxAffordable < fillPotential;
+                if (buyerShort)
                 {
                     fillPotential = maxAffordable;    // partial – buyer is broke
                     buyOrdersToRemove.add(buyOrder);
-                    orderCanceled(buyOrder);          // cancel remainder of buy order
                 }
 
                 // cost = rawVolume * rawPrice / scaleFactor (both inputs are raw-scaled)
@@ -1071,7 +1072,7 @@ public class MatchingEngine
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(buyOrder, fillPotential);
                 settle(other.itemBank::deposit, fillPotential);
-                settle(other.moneyBank::withdrawLockedPrefered, cost);
+                payBuy(other.moneyBank, cost, reserved);
                 orderVolume += fillPotential;
                 itemDelta   -= fillPotential;
                 moneyDelta  += cost;
@@ -1082,6 +1083,8 @@ public class MatchingEngine
                     buyOrdersToRemove.add(buyOrder);
                     orderConsumed(buyOrder);
                 }
+                else if (buyerShort)
+                    orderCanceled(buyOrder);          // cancel remainder of buy order
             }
             else
             {
@@ -1143,8 +1146,14 @@ public class MatchingEngine
     private void processBuy(Order order, long orderVolume, @Nullable IServerBank itemBank, @Nullable IServerBank moneyBank, long maximalAcceptedPrice)
     {
         long availableFunds = Long.MAX_VALUE;
+        long ownReserved = 0;   // SM-537: taken before the walk books the cost on the order
         if(moneyBank != null) {
-            availableFunds = moneyBank.getTotalBalance();
+            if (order.getType() == Order.Type.INTER_MARKET)
+                availableFunds = moneyBank.getTotalBalance();
+            else {
+                ownReserved = order.getOpenMoneyReservation();
+                availableFunds = spendableFunds(moneyBank, ownReserved);
+            }
             long maxAffordable = (currentMarketPrice > 0)
                     ? affordableVolume(availableFunds, currentMarketPrice)
                     : orderVolume;
@@ -1214,11 +1223,12 @@ public class MatchingEngine
 
                 // Cap fill to what the seller actually has in stock
                 long sellerStock = other.itemBank.getTotalBalance();
-                if (sellerStock < -fillPotential)
+                // SM-537: cancel only after the fill is settled, the cancel unlocks the rest of the items
+                boolean sellerShort = sellerStock < -fillPotential;
+                if (sellerShort)
                 {
                     fillPotential = -sellerStock;              // partial – seller is out of stock
                     sellOrdersToRemove.add(sellOrder);
-                    orderCanceled(sellOrder);                 // cancel remainder of sell order
                 }
 
                 // Cap fill to what the buyer can still afford
@@ -1230,6 +1240,8 @@ public class MatchingEngine
 
                 if (fillPotential >= 0)
                 {
+                    if (sellerShort)
+                        orderCanceled(sellOrder);
                     buyEarlyReturn = true;   // buyer is broke: stop, the ask stays ahead
                     break;
                 }
@@ -1252,6 +1264,8 @@ public class MatchingEngine
                     sellOrdersToRemove.add(sellOrder);
                     orderConsumed(sellOrder);
                 }
+                else if (sellerShort)
+                    orderCanceled(sellOrder);                 // cancel remainder of sell order
             }
             else
             {
@@ -1293,7 +1307,7 @@ public class MatchingEngine
 
         if (buyEarlyReturn)
         {
-            commitBuy(itemBank, moneyBank, itemDelta, moneyDelta, order);
+            commitBuy(itemBank, moneyBank, itemDelta, moneyDelta, order, ownReserved);
             return;
         }
 
@@ -1307,7 +1321,7 @@ public class MatchingEngine
         moneyDelta  = result[2];
         walkReachedLimit = walkReachedStop && orderVolume > 0;
 
-        commitBuy(itemBank, moneyBank, itemDelta, moneyDelta, order);
+        commitBuy(itemBank, moneyBank, itemDelta, moneyDelta, order, ownReserved);
     }
     private void processBotBuy(Order order, long orderVolume, long maximalAcceptedPrice)
     {
@@ -1488,28 +1502,14 @@ public class MatchingEngine
 
     /**
      * Commit a completed (or partially completed) BUY and fire orderConsumed.
-     * <p>#93: an INTER_MARKET buy leg has no money reservation of its own (it spends the
-     * proceeds of the sell leg, which land in the free balance), so it pays from the free
-     * balance first. Taking locked money would eat the reservation of the player's own resting
-     * limit buys. Locked money is only used for a shortfall of the free balance.</p>
+     *
+     * @param ownReserved what was left of this order's own money lock before the walk, see {@link #payBuy}
      */
     private void commitBuy(@Nullable IServerBank itemBank, @Nullable IServerBank moneyBank,
-                           long itemDelta, long moneyDelta, Order order)
+                           long itemDelta, long moneyDelta, Order order, long ownReserved)
     {
         if(moneyBank != null)
-        {
-            long cost = -moneyDelta;  // moneyDelta is negative → withdraw positive
-            if (order.getType() == Order.Type.INTER_MARKET && cost > 0)
-            {
-                long fromFree = Math.min(cost, Math.max(0, moneyBank.getBalance()));
-                if (fromFree > 0)
-                    settle(moneyBank::withdraw, fromFree);
-                if (cost > fromFree)
-                    settle(moneyBank::withdrawLockedPrefered, cost - fromFree);
-            }
-            else
-                settle(moneyBank::withdrawLockedPrefered, cost);
-        }
+            payBuy(moneyBank, -moneyDelta, ownReserved);  // moneyDelta is negative → withdraw positive
         if(itemBank != null)
             settle(itemBank::deposit, itemDelta);
         trackPlayerFill(order, itemDelta);
@@ -1520,6 +1520,31 @@ public class MatchingEngine
             if(order.isMarketOrder())
                 orderCanceled(order);
         }
+    }
+
+    /**
+     * SM-537: money a buy may spend: the free balance plus what is left of its own lock.
+     * The rest of the locked balance belongs to other orders and payments.
+     */
+    private static long spendableFunds(IServerBank moneyBank, long ownReserved)
+    {
+        return saturatedAdd(Math.max(0, moneyBank.getBalance()),
+                Math.max(0, Math.min(ownReserved, moneyBank.getLockedBalance())));
+    }
+
+    /**
+     * SM-537: pays a buy fill. At most {@code ownReserved} comes from the locked balance, the rest
+     * from the free balance. Locked money of others is only used if the free balance is too small.
+     * <p>#93: an INTER_MARKET buy leg has no lock of its own ({@code ownReserved} = 0): it spends the
+     * proceeds of the sell leg, which are in the free balance.</p>
+     */
+    private static void payBuy(IServerBank moneyBank, long cost, long ownReserved)
+    {
+        long fromFree = Math.min(Math.max(0, cost - ownReserved), Math.max(0, moneyBank.getBalance()));
+        if (fromFree > 0)
+            settle(moneyBank::withdraw, fromFree);
+        if (cost > fromFree)
+            settle(moneyBank::withdrawLockedPrefered, cost - fromFree);
     }
 
     /** Looks up item + money bank for a counterparty order. Returns null if unavailable. */

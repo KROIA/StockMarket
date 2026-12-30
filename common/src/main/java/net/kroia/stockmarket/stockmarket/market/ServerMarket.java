@@ -1308,19 +1308,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
                 warn("Cannot unlock money for cancelled buy order: money bank not found for account " + order.getBankAccountNr());
                 return;
             }
-            // Prefer the stashed CreateOrderRequest reservation. For MARKET buy orders
-            // the "targetVolume * startPrice / SF" formula yields 0 (startPrice is 0),
-            // which caused the pre-fix partial-fill money leak. The stash is populated
-            // in CreateOrderRequest after the successful lockAmount call; falls back to
-            // the price formula for legacy orders (e.g. deserialized from NBT) that
-            // pre-date this field or bot-placed orders where the stash isn't set.
-            long stashed = order.getOriginalLockedMoney();
-            long totalLocked = stashed > 0
-                    ? stashed
-                    : (long)Math.ceil((double)order.getTargetVolume() * order.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
-            // transferredMoney is negative for buy orders (money spent); absolute value = already withdrawn from locked
-            long alreadySpent = -order.getTransferredMoney();
-            long toUnlock = totalLocked - alreadySpent;
+            long toUnlock = clampToLocked(order.getOpenMoneyReservation(), moneyBank, order);
             if (toUnlock <= 0) return;
             BankStatus status = moneyBank.unlockAmount(toUnlock);
             if (status != BankStatus.SUCCESS) {
@@ -1334,7 +1322,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
                 warn("Cannot unlock items for cancelled sell order: item bank not found for account " + order.getBankAccountNr());
                 return;
             }
-            long toUnlock = -order.getRemainingVolume();
+            long toUnlock = clampToLocked(-order.getRemainingVolume(), itemBank, order);
             if (toUnlock <= 0) return;
             BankStatus status = itemBank.unlockAmount(toUnlock);
             if (status != BankStatus.SUCCESS) {
@@ -1342,6 +1330,18 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
                         + order.getBankAccountNr() + ": " + status);
             }
         }
+    }
+
+    /**
+     * SM-537: unlockAmount refuses the whole amount if less is locked, so release what is there.
+     */
+    private long clampToLocked(long amount, IServerBank bank, Order order)
+    {
+        long locked = bank.getLockedBalance();
+        if (amount <= locked) return amount;
+        warn("Cancelled order on account " + order.getBankAccountNr() + " should unlock " + amount
+                + " but only " + locked + " is locked; unlocking " + locked);
+        return locked;
     }
 
     private void onPriceChanged(long newPrice)
