@@ -862,7 +862,8 @@ public final class InvestmentManager implements IInvestmentFillListener
     /**
      * Sets or removes the stop loss of a position (design section 4.1). The trigger must lie strictly between the
      * liquidation price and the current price; when the price reaches it, the engine closes the whole position with a
-     * market order. Cleared when the position is flat.
+     * market order. Cleared when the position is flat. A trigger already past the price is accepted (SM-498), but only
+     * on an open market (SM-538): a closed one would close the position at the frozen price without an order.
      *
      * @param price raw trigger price; 0 = off
      */
@@ -893,7 +894,9 @@ public final class InvestmentManager implements IInvestmentFillListener
             ServerMarket m = market(itemID);
             if (m == null) return Result.NO_MARKET;
             // SM-498: a trigger already past the price (above it for a long, below for a short) is accepted; the next step closes the position
-            if (!InvestmentMath.stopLossTriggered(s.size, price, m.getCurrentMarketPrice())
+            boolean triggered = InvestmentMath.stopLossTriggered(s.size, price, m.getCurrentMarketPrice());
+            if (triggered && closedBook(m)) return Result.MARKET_CLOSED; // SM-538
+            if (!triggered
                     && !InvestmentMath.stopLossValid(s.size, price, liquidationPriceOf(a, itemID, s), m.getCurrentMarketPrice()))
                 return Result.INVALID_PRICE;
         }
