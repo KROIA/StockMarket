@@ -697,10 +697,13 @@ public class CreateIndexTab extends StockMarketGuiElement {
             shortTag.setBounds(c[2] + 98, 0, c[3] - c[2] - 98, h);
             market.setBounds(c[3], 0, c[4] - c[3], h);
             price.setBounds(c[4], 0, c[5] - c[4], h);
-            int bx = c[5] + 4, bw = Math.max(40, (getWidth() - bx - 22) / 2);
+            // the two buttons share the space by their texts, "Create from preset" is the longer one
+            int bx = c[5] + 4, both = Math.max(80, getWidth() - bx - 22);
+            int preset = getTextWidth(IndexClient.tr("create.row.from_preset")) + 8, own = getTextWidth(IndexClient.tr("create.row.manual")) + 8;
+            int bw = both * preset / (preset + own);
             remove.setBounds(getWidth() - 20, 0, 20, h);
             fromPreset.setBounds(bx, 0, bw - 2, h);
-            manual.setBounds(bx + bw, 0, bw - 2, h);
+            manual.setBounds(bx + bw, 0, both - bw - 2, h);
         }
 
         private boolean wasHover;
