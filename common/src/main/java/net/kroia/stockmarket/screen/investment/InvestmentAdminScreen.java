@@ -153,14 +153,14 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                 Column.<MoneyRow>fixed("", 36, GuiElement.Alignment.CENTER, null)));
         moneyHeader.setOnSortChanged(this::refillMoney);
         positionsHeader.setColumns(List.of(
-                col("col.item", 1.6f, GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
-                col("margin", 0.9f, GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
-                col("col.lev", 0.5f, GuiElement.Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
-                col("size", 0.8f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
-                col("col.entry", 0.9f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
-                col("price", 0.9f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
-                col("pl", 1.6f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
-                col("col.liq_price", 1f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
+                col("col.item", InvestmentTable.need("col.item", "Gemstones"), GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
+                col("margin", InvestmentTable.need("margin", InvestmentUi.tr("isolated")), GuiElement.Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
+                col("col.lev", InvestmentTable.need("col.lev", "10x"), GuiElement.Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
+                col("size", InvestmentTable.need("size", "+20000"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
+                col("col.entry", InvestmentTable.need("col.entry", "1'000.00"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
+                col("price", InvestmentTable.need("price", "1'000.00"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
+                col("pl", InvestmentTable.need("pl", "+113.95 (+1.4 %)"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
+                col("col.liq_price", InvestmentTable.need("col.liq_price", "-1'349.26 *"), GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
                 Column.<PositionRow>fixed("", (int) ((Math.max(positionsHeader.getTextWidth(InvestmentUi.tr("admin.lock_item")), positionsHeader.getTextWidth(InvestmentUi.tr("admin.unlock_item")))
                         + positionsHeader.getTextWidth(InvestmentUi.tr("close"))) * InvestmentUi.FONT) + 14, GuiElement.Alignment.CENTER, null)));
         positionsHeader.setSort(6, false);
@@ -224,8 +224,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
 
     private static <T> Column<T> col(String key, float weight, GuiElement.Alignment alignment, Comparator<T> comparator, @Nullable String tip)
     {
-        Column<T> c = Column.flexible(InvestmentUi.tr(key), weight, alignment, comparator);
-        return tip == null ? c : c.tooltip(InvestmentUi.tr(tip));
+        return InvestmentTable.col(key, weight, alignment, comparator, tip);
     }
 
     /**

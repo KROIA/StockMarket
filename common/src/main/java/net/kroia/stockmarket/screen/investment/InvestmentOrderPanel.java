@@ -53,7 +53,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     private final Label levLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("leverage")), "lev");
     private final List<Button> levButtons = new ArrayList<>();
     private List<Integer> levValues = List.of();
-    private final Label fixedHint = InvestmentUi.label(InvestmentUi.tr("hint.fixed"));
+    private final Hint fixedHint = new Hint();
     private final Label balLabel = InvestmentUi.label("");
     private final Label balValue = InvestmentUi.value();
     private final Button addBtn, removeBtn;
@@ -434,6 +434,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             levButtons.get(k).setInteractive(!fixed && !locked);
         }
         fixedHint.setText(InvestmentUi.tr(fixed ? "hint.fixed" : "hint.until_first_order"));
+        if (fixedHint.heightFor(Math.max(0, getWidth() - 2 * padding)) != fixedHint.getHeight()) layoutChanged();
 
         if (isolated)
         {
@@ -447,7 +448,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             balValue.setText(s == null ? "--" : InvestmentUi.tr("value_free", InvestmentUi.money(s.mainBalance() + s.crossUnrealized()),
                     InvestmentUi.money(s.crossAvailable()))); // SM-496: equity of the cross pool, shrinks towards 0 near liquidation
         }
-        if (balLaidOutIsolated != isolated)
+        if (balLaidOutIsolated != isolated || balTwoRows != balanceWraps(getWidth() - 2 * padding))
         {
             balLaidOutIsolated = isolated;
             layoutChanged(); // cross: no Add / Remove, the value gets the whole row
@@ -680,6 +681,16 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         }
     }
 
+    private boolean balTwoRows;
+
+    /** Whether the isolated balance row (name, value, Add, Remove) is too long for one row of width {@code w}. */
+    private boolean balanceWraps(int w)
+    {
+        int btnW = Math.max(w / 6, Math.max(addBtn.getTextWidth(addBtn.getText()), removeBtn.getTextWidth(removeBtn.getText())) + 8);
+        int keyW = Math.max(w * 2 / 7, balLabel.getTextWidth(balLabel.getText()) + 2 * balLabel.getPadding() + 2);
+        return isolated && keyW + balValue.getTextWidth(balValue.getText()) + 2 * balValue.getPadding() + 2 * btnW + 2 * GAP > w;
+    }
+
     // ── layout ───────────────────────────────────────────────────────────────
 
     @Override
@@ -700,13 +711,24 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         levLabel.setBounds(p, y, keyW, ROW);
         rowAt(p + keyW, y, w - keyW, ROW, levButtons.toArray(new GuiElement[0]));
         y += ROW + GAP;
-        fixedHint.setBounds(p, y, w, 9);
-        y += 9 + GAP;
-        balLabel.setBounds(p, y, keyW, ROW);
+        int fixedH = fixedHint.heightFor(w);
+        fixedHint.setBounds(p, y, w, fixedH);
+        y += fixedH + GAP;
         int btnW = Math.max(w / 6, Math.max(addBtn.getTextWidth(addBtn.getText()), removeBtn.getTextWidth(removeBtn.getText())) + 8);
-        balValue.setBounds(p + keyW, y, isolated ? w - keyW - 2 * btnW - 2 * GAP : w - keyW, ROW);
-        addBtn.setBounds(balValue.getRight() + GAP, y, btnW, ROW);
-        removeBtn.setBounds(addBtn.getRight() + GAP, y, btnW, ROW);
+        int balKeyW = Math.max(keyW, balLabel.getTextWidth(balLabel.getText()) + 2 * balLabel.getPadding() + 2);
+        balTwoRows = balanceWraps(w);
+        balLabel.setBounds(p, y, balKeyW, ROW);
+        balValue.setBounds(p + balKeyW, y, isolated && !balTwoRows ? w - balKeyW - 2 * btnW - 2 * GAP : w - balKeyW, ROW);
+        if (balTwoRows) // no room for name, value and both buttons: the buttons get their own row
+        {
+            y += ROW + GAP;
+            rowAt(p + keyW, y, w - keyW, ROW, addBtn, removeBtn);
+        }
+        else
+        {
+            addBtn.setBounds(balValue.getRight() + GAP, y, btnW, ROW);
+            removeBtn.setBounds(addBtn.getRight() + GAP, y, btnW, ROW);
+        }
         y += ROW + GAP;
         y = row(y, ROW, marketBtn, limitBtn);
         if (limitMode)
@@ -729,8 +751,9 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         tpAmountBox.setBounds(tpPriceBox.getRight() + GAP, y, btnX - GAP - (tpPriceBox.getRight() + GAP), ROW);
         tpAddBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + GAP;
-        slCheck.setBounds(p, y, keyW, ROW);
-        slPriceBox.setBounds(p + keyW, y, btnX - GAP - (p + keyW), ROW);
+        int slW = Math.max(keyW, slCheck.getTextWidth(slCheck.getText()) + ROW + 8); // text + box
+        slCheck.setBounds(p, y, slW, ROW);
+        slPriceBox.setBounds(p + slW, y, btnX - GAP - (p + slW), ROW);
         slSetBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + 2 * GAP;
         int keyW2 = w / 2;

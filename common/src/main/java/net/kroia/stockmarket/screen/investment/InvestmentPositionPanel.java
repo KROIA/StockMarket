@@ -61,7 +61,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
     private final GuiElement positionTab = new Tab();
     private final Label headLabel = InvestmentUi.label("");
     private final Label emptyLabel = InvestmentUi.label("");
-    private final Label emptyHint = InvestmentUi.label(InvestmentUi.tr("hint.until_first_order"));
+    private final InvestmentOrderPanel.Hint emptyHint = new InvestmentOrderPanel.Hint(); // wraps: left of the TP/SL list
     private final Label[] keys = new Label[10];
     private final Label[] values = new Label[10];
     private final Button closeBtn, addBtn, removeBtn;
@@ -109,14 +109,16 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
                 () -> view.openDialog(InvestmentTransferDialog.Mode.MOVE_MARGIN, true)), "add");
         removeBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("remove_margin"),
                 () -> view.openDialog(InvestmentTransferDialog.Mode.MOVE_MARGIN, false)), "rem");
+        emptyHint.setText(InvestmentUi.tr("hint.until_first_order"));
+        emptyHint.setTextFontScale(InvestmentUi.FONT);
         emptyHint.setTextColor(InvestmentUi.TEXT_DIM);
         dragHint.setTextColor(InvestmentUi.TEXT_DIM);
         dragHint.setTextFontScale(0.6f);
         tpslHeader.setColumns(List.of(
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.kind"), 1.2f, Alignment.LEFT, Comparator.comparing(OrderRow::kind)).tooltip(InvestmentUi.tr("tip.kind")),
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.price"), 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::price)).tooltip(InvestmentUi.tr("tip.orders_price")),
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.amount"), 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::amount)).tooltip(InvestmentUi.tr("tip.amount")),
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.est_pl"), 1.4f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::third)).tooltip(InvestmentUi.tr("tip.est_pl")),
+                InvestmentTable.<OrderRow>col("col.kind", 1.2f, Alignment.LEFT, Comparator.comparing(OrderRow::kind), "tip.kind"),
+                InvestmentTable.<OrderRow>col("col.price", 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::price), "tip.orders_price"),
+                InvestmentTable.<OrderRow>col("col.amount", 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::amount), "tip.amount"),
+                InvestmentTable.<OrderRow>col("col.est_pl", 1.4f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::third), "tip.est_pl"),
                 SortableListHeader.Column.<OrderRow>fixed("", 14, Alignment.CENTER, null)));
         tpslHeader.setOnSortChanged(this::refillLists);
         for (GuiElement e : new GuiElement[]{headLabel, emptyLabel, emptyHint, closeBtn, addBtn, removeBtn, tpslTitle,
@@ -125,22 +127,22 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
 
         // Pending orders tab
         pendingHeader.setColumns(List.of(
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.kind"), 1.2f, Alignment.LEFT, Comparator.comparing(OrderRow::kind)).tooltip(InvestmentUi.tr("tip.kind")),
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.price"), 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::price)).tooltip(InvestmentUi.tr("tip.orders_price")),
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.amount"), 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::amount)).tooltip(InvestmentUi.tr("tip.amount")),
-                SortableListHeader.Column.<OrderRow>flexible(InvestmentUi.tr("col.reserved"), 1.2f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::third)).tooltip(InvestmentUi.tr("tip.reserved")),
+                InvestmentTable.<OrderRow>col("col.kind", 1.2f, Alignment.LEFT, Comparator.comparing(OrderRow::kind), "tip.kind"),
+                InvestmentTable.<OrderRow>col("col.price", 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::price), "tip.orders_price"),
+                InvestmentTable.<OrderRow>col("col.amount", 1f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::amount), "tip.amount"),
+                InvestmentTable.<OrderRow>col("col.reserved", 1.2f, Alignment.RIGHT, Comparator.comparingLong(OrderRow::third), "tip.reserved"),
                 SortableListHeader.Column.<OrderRow>fixed("", 14, Alignment.CENTER, null)));
         pendingHeader.setOnSortChanged(this::refillLists);
         pendingTab.addChild(pendingHeader);
         pendingTab.addChild(pendingList);
 
         fillsHeader.setColumns(List.of(
-                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.time"), 1.2f, Alignment.LEFT, Comparator.comparingLong(FillRow::time)),
-                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.side"), 0.7f, Alignment.LEFT, Comparator.comparingLong(FillRow::volume)).tooltip(InvestmentUi.tr("tip.side")),
-                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.amount"), 1f, Alignment.RIGHT, Comparator.comparingLong(r -> Math.abs(r.volume()))).tooltip(InvestmentUi.tr("tip.amount")),
-                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.price"), 1f, Alignment.RIGHT, Comparator.comparingLong(FillRow::price)),
-                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.realized"), 1.2f, Alignment.RIGHT, Comparator.comparingLong(FillRow::realized)).tooltip(InvestmentUi.tr("tip.fill_realized")),
-                SortableListHeader.Column.<FillRow>flexible(InvestmentUi.tr("col.by"), 1.1f, Alignment.LEFT, Comparator.comparing(FillRow::cause))));
+                InvestmentTable.<FillRow>col("col.time", 1.2f, Alignment.LEFT, Comparator.comparingLong(FillRow::time), null),
+                InvestmentTable.<FillRow>col("col.side", 0.7f, Alignment.LEFT, Comparator.comparingLong(FillRow::volume), "tip.side"),
+                InvestmentTable.<FillRow>col("col.amount", 1f, Alignment.RIGHT, Comparator.comparingLong(r -> Math.abs(r.volume())), "tip.amount"),
+                InvestmentTable.<FillRow>col("col.price", 1f, Alignment.RIGHT, Comparator.comparingLong(FillRow::price), null),
+                InvestmentTable.<FillRow>col("col.realized", 1.2f, Alignment.RIGHT, Comparator.comparingLong(FillRow::realized), "tip.fill_realized"),
+                InvestmentTable.<FillRow>col("col.by", 1.1f, Alignment.LEFT, Comparator.comparing(FillRow::cause), null)));
         fillsHeader.setSort(0, false); // newest first
         fillsHeader.setOnSortChanged(this::refillFills);
         fillsTab.addChild(fillsHeader);
@@ -381,9 +383,9 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
     {
         headLabel.setBounds(p, p, w, ROW);
         emptyLabel.setBounds(p, p, w, ROW);
-        emptyHint.setBounds(p, p + ROW, w, ROW);
         // the numbers take the left half, the take profit / stop loss list the rest of the panel's width
         int numW = w * 11 / 20;
+        emptyHint.setBounds(p, p + ROW, numW, emptyHint.heightFor(numW));
         int pairW = (numW - 4) / 2;
         int keyW = pairW * 2 / 5, valW = pairW - keyW;
         int y0 = p + ROW + 2;

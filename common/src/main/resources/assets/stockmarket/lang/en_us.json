@@ -539,7 +539,7 @@
   "gui.stockmarket.untrusted_slave.management_blocked": "The Management window is not available on an untrusted slave server. Ask an admin to run /banksystem trust <slaveID> to enable it.",
 
   "gui.stockmarket.plugin_performance_bar.overload": "Plugins exceed the 50 ms tick budget — server load too high",
-  "gui.stockmarket.plugin_performance_bar.label_dynamic": "Plugin budget: %s / %s ms",
+  "gui.stockmarket.plugin_performance_bar.label_dynamic": "Free for plugins: %s / %s ms",
   "gui.stockmarket.plugin_performance_bar.pass_update": "Update",
   "gui.stockmarket.plugin_performance_bar.pass_finalize": "Finalize",
   "gui.stockmarket.plugin_performance_bar.tooltip_time": "Time: %s",

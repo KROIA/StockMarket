@@ -169,6 +169,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         for (int k = 0; k < keys.length; k++)
         {
             accountKeys[k] = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr(keys[k])), tips[k]);
+            accountKeys[k].setEllipsisEnabled(true);
             accountValues[k] = InvestmentUi.value();
             accountBox.addChild(accountKeys[k]);
             accountBox.addChild(accountValues[k]);
@@ -192,15 +193,15 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
         // positions
         positionsHeader.setColumns(List.of(
-                col("col.item", 1.6f, Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
-                col("margin", 0.9f, Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
-                col("col.lev", 0.5f, Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
-                col("size", 0.8f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
-                col("col.entry", 0.9f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
-                col("price", 0.9f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
-                col("pl", 1.6f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
-                col("col.liq_price", 1f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
-                col("col.tpsl", 1.3f, Alignment.LEFT, Comparator.comparing(PositionRow::tpsl), "tip.tpsl"),
+                col("col.item", InvestmentTable.need("col.item", "Gemstones"), Alignment.LEFT, Comparator.comparing(PositionRow::name), null),
+                col("margin", InvestmentTable.need("margin", InvestmentUi.tr("isolated")), Alignment.LEFT, Comparator.comparing(PositionRow::isolated), "tip.mode"),
+                col("col.lev", InvestmentTable.need("col.lev", "10x"), Alignment.RIGHT, Comparator.comparingInt(PositionRow::leverage), "tip.lev"),
+                col("size", InvestmentTable.need("size", "+20000"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::size), "tip.size"),
+                col("col.entry", InvestmentTable.need("col.entry", "1'000.00"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::entry), "tip.entry"),
+                col("price", InvestmentTable.need("price", "1'000.00"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
+                col("pl", InvestmentTable.need("pl", "+113.95 (+1.4 %)"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
+                col("col.liq_price", InvestmentTable.need("col.liq_price", "-1'349.26 *"), Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
+                col("col.tpsl", InvestmentTable.need("col.tpsl", "2 TP, SL"), Alignment.LEFT, Comparator.comparing(PositionRow::tpsl), "tip.tpsl"),
                 Column.<PositionRow>fixed("", buttonsWidth("trade", "close"), Alignment.CENTER, null)));
         positionsHeader.setSort(6, false); // P/L, largest first (mockup "P/L ▼")
         positionsHeader.setOnSortChanged(this::refillPositions);
@@ -266,19 +267,21 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         {
             totalKeys[k] = InvestmentUi.label(InvestmentUi.tr(totals[k], ""));
             if (totalTips[k] != null) InvestmentUi.tip(totalKeys[k], totalTips[k]);
+            totalKeys[k].setEllipsisEnabled(true);
+            if (totalTips[k] == null) net.kroia.stockmarket.screen.uiElements.UiTexts.shorten(totalKeys[k]);
             totalValues[k] = InvestmentUi.value();
             statsBox.addChild(totalKeys[k]);
             statsBox.addChild(totalValues[k]);
         }
         statsHeader.setColumns(List.of(
                 Column.<StatRow>fixed("", 12, Alignment.CENTER, null),
-                col("col.item", 1.5f, Alignment.LEFT, Comparator.comparing(StatRow::name), null),
-                col("col.trades", 0.7f, Alignment.RIGHT, Comparator.comparingInt(StatRow::trades), "tip.closed_positions"),
-                col("col.won", 0.5f, Alignment.RIGHT, Comparator.comparingInt(StatRow::won), null),
-                col("col.realized", 1.1f, Alignment.RIGHT, Comparator.comparingLong(StatRow::realized), "tip.realized"),
-                col("col.open", 1f, Alignment.RIGHT, Comparator.comparingLong(StatRow::open), "tip.open"),
-                col("col.profit", 1.1f, Alignment.RIGHT, Comparator.comparingLong(StatRow::profit), "tip.profit"),
-                col("col.avg_trade", 0.9f, Alignment.RIGHT, Comparator.comparingDouble((StatRow r) -> Double.isNaN(r.average()) ? -1e9 : r.average()), "tip.avg_trade")));
+                col("col.item", InvestmentTable.need("col.item", "Gemstones"), Alignment.LEFT, Comparator.comparing(StatRow::name), null),
+                col("col.trades", InvestmentTable.need("col.trades", "99"), Alignment.RIGHT, Comparator.comparingInt(StatRow::trades), "tip.closed_positions"),
+                col("col.won", InvestmentTable.need("col.won", "99"), Alignment.RIGHT, Comparator.comparingInt(StatRow::won), null),
+                col("col.realized", InvestmentTable.need("col.realized", "+1'000.00"), Alignment.RIGHT, Comparator.comparingLong(StatRow::realized), "tip.realized"),
+                col("col.open", InvestmentTable.need("col.open", "+1'000.00"), Alignment.RIGHT, Comparator.comparingLong(StatRow::open), "tip.open"),
+                col("col.profit", InvestmentTable.need("col.profit", "+1'000.00"), Alignment.RIGHT, Comparator.comparingLong(StatRow::profit), "tip.profit"),
+                col("col.avg_trade", InvestmentTable.need("col.avg_trade", "+22.3 %"), Alignment.RIGHT, Comparator.comparingDouble((StatRow r) -> Double.isNaN(r.average()) ? -1e9 : r.average()), "tip.avg_trade")));
         statsHeader.setSort(6, false); // mockup "Profit ▼"
         statsHeader.setOnSortChanged(this::refillStats);
         statsBox.addChild(statsHeader);
@@ -288,8 +291,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
     private static <T> Column<T> col(String key, float weight, Alignment alignment, Comparator<T> comparator, @Nullable String tip)
     {
-        Column<T> c = Column.flexible(InvestmentUi.tr(key), weight, alignment, comparator);
-        return tip == null ? c : c.tooltip(InvestmentUi.tr(tip));
+        return InvestmentTable.col(key, weight, alignment, comparator, tip);
     }
 
     private static Label tabTitle(String widest)
@@ -456,6 +458,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         accountValues[3].setText(InvestmentUi.money(InvestmentTradeView.equity(s)));
         accountValues[4].setText(InvestmentUi.money(s.crossRequired()));
         accountValues[5].setText(InvestmentUi.money(s.crossAvailable()));
+        layoutAccount(); // the values' widths decide how much the names get
         eventsTitle.setText(s.unreadEvents() > 0 ? InvestmentUi.tr("tab.events_unread", s.unreadEvents()) : InvestmentUi.tr("tab.events"));
         eventsTitle.setTextColor(s.unreadEvents() > 0 ? InvestmentUi.TEXT_UNREAD : 0xFFFFFFFF);
 
@@ -597,6 +600,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         }
         statsHeader.setPinnedRow(totalRow);
         statRows = rows;
+        layoutStats();
         refillStats();
     }
 
@@ -819,11 +823,14 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     {
         int w = accountBox.getWidth() - 2 * P;
         accountTitle.setBounds(P, P, w, KEY_ROW);
+        int valueW = 0; // as wide as the widest value, the names get the rest
+        for (Label v : accountValues) valueW = Math.max(valueW, v.getTextWidth(v.getText()) + 2 * v.getPadding() + 2);
+        valueW = Math.min(valueW, w / 2);
         for (int k = 0; k < accountKeys.length; k++)
         {
             int y = accountTitle.getBottom() + 2 + k * KEY_ROW;
-            accountKeys[k].setBounds(P, y, w * 3 / 5, KEY_ROW);
-            accountValues[k].setBounds(P + w * 3 / 5, y, w - w * 3 / 5, KEY_ROW);
+            accountKeys[k].setBounds(P, y, w - valueW, KEY_ROW);
+            accountValues[k].setBounds(P + w - valueW, y, valueW, KEY_ROW);
         }
         int y = accountValues[accountValues.length - 1].getBottom() + P;
         depositBtn.setBounds(P, y, (w - S) / 2, BTN_H);
@@ -854,11 +861,15 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         int chartH = Math.max(40, Math.min((h - KEY_ROW) * 62 / 100, h - KEY_ROW - 1 - S - totalsH - P));
         chart.setBounds(P, statsTitle.getBottom() + 1, w, chartH);
         int y = chart.getBottom() + S;
-        int totalsW = Math.max(120, w * 32 / 100);
+        int need = 0;
+        for (int k = 0; k < totalKeys.length; k++)
+            need = Math.max(need, totalKeys[k].getTextWidth(totalKeys[k].getText()) + totalValues[k].getTextWidth(totalValues[k].getText()) + 8);
+        int totalsW = Math.max(Math.max(120, w * 32 / 100), Math.min(need, w * 42 / 100));
         for (int k = 0; k < totalKeys.length; k++)
         {
-            totalKeys[k].setBounds(P, y + k * KEY_ROW, totalsW / 2, KEY_ROW);
-            totalValues[k].setBounds(P + totalsW / 2, y + k * KEY_ROW, totalsW - totalsW / 2, KEY_ROW);
+            int valueW = Math.min(totalsW * 2 / 3, totalValues[k].getTextWidth(totalValues[k].getText()) + 2 * totalValues[k].getPadding() + 2);
+            totalKeys[k].setBounds(P, y + k * KEY_ROW, totalsW - valueW, KEY_ROW);
+            totalValues[k].setBounds(P + totalsW - valueW, y + k * KEY_ROW, valueW, KEY_ROW);
         }
         int listX = P + totalsW + 2 * S;
         InvestmentTable.place(statsHeader, statsList, listX, y, P + w - listX, h - y - P);

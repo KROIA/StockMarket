@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen;
 
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.banking.BankPermission;
 import net.kroia.banksystem.banking.clientdata.BankAccountData;
@@ -147,9 +148,9 @@ public class TradeScreen extends StockMarketGuiScreen {
      * width of the (hidden) {@code tradingPanel} so the long text fits inside
      * the narrow buy/sell button column without horizontal overflow.
      */
-    private final Label untrustedSlaveBanner1;
-    private final Label untrustedSlaveBanner2;
-    private final Label untrustedSlaveBanner3;
+    private final WrappedText untrustedSlaveBanner1;
+    private final WrappedText untrustedSlaveBanner2;
+    private final WrappedText untrustedSlaveBanner3;
     private @Nullable UUID activeOrdersStreamID = null;
     /** SM-551: true once the active-orders stream answered. */
     private boolean ordersReceived = false;
@@ -389,20 +390,17 @@ public class TradeScreen extends StockMarketGuiScreen {
         // label (red, centered). T-125 splits the message into three stacked
         // labels because ModUtilities' Label is single-line only and the long
         // trust-explanation would otherwise overflow the narrow trading panel.
-        untrustedSlaveBanner1 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE1.getString());
-        untrustedSlaveBanner1.setAlignment(Label.Alignment.CENTER);
+        untrustedSlaveBanner1 = new WrappedText(Texts.UNTRUSTED_SLAVE_BANNER_LINE1.getString());
         untrustedSlaveBanner1.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner1.setTextFontScale(0.7f);
         untrustedSlaveBanner1.setEnabled(isUntrustedSlave());
 
-        untrustedSlaveBanner2 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE2.getString());
-        untrustedSlaveBanner2.setAlignment(Label.Alignment.CENTER);
+        untrustedSlaveBanner2 = new WrappedText(Texts.UNTRUSTED_SLAVE_BANNER_LINE2.getString());
         untrustedSlaveBanner2.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner2.setTextFontScale(0.7f);
         untrustedSlaveBanner2.setEnabled(isUntrustedSlave());
 
-        untrustedSlaveBanner3 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE3.getString());
-        untrustedSlaveBanner3.setAlignment(Label.Alignment.CENTER);
+        untrustedSlaveBanner3 = new WrappedText(Texts.UNTRUSTED_SLAVE_BANNER_LINE3.getString());
         untrustedSlaveBanner3.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner3.setTextFontScale(0.7f);
         untrustedSlaveBanner3.setEnabled(isUntrustedSlave());
@@ -1396,12 +1394,18 @@ public class TradeScreen extends StockMarketGuiScreen {
         // Mode toggle buttons in the SECOND row of the right panel (shifted down
         // by one row to sit below the full-width account selector).
         int modeRowY = accountRowY + modeButtonHeight + spacing;
+        int newsWanted = Math.max(40, newsButton.getTextWidth(newsButton.getText()) + 8);
+        int pairModeWidth = modeButtonWidth;
+        if (2 * (modeButtonWidth + spacing) + newsWanted > rightPanelWidth) // short of room: only what the words need
+        {
+            modeButtonWidth = moneyModeButton.getTextWidth(moneyModeButton.getText()) + 8;
+            pairModeWidth = pairModeButton.getTextWidth(pairModeButton.getText()) + 8;
+        }
         moneyModeButton.setBounds(rightPanelX, modeRowY, modeButtonWidth, modeButtonHeight);
-        pairModeButton.setBounds(rightPanelX + modeButtonWidth + spacing, modeRowY, modeButtonWidth, modeButtonHeight);
+        pairModeButton.setBounds(rightPanelX + modeButtonWidth + spacing, modeRowY, pairModeWidth, modeButtonHeight);
         // News button right-aligned in the same (mode-button) row
         // as wide as the translated word, but never into the mode buttons
-        int newsButtonWidth = Math.min(rightPanelWidth - 2 * (modeButtonWidth + spacing),
-                Math.max(40, newsButton.getTextWidth(newsButton.getText()) + 8));
+        int newsButtonWidth = Math.min(rightPanelWidth - modeButtonWidth - pairModeWidth - 2 * spacing, newsWanted);
         newsButton.setBounds(rightPanelX + rightPanelWidth - newsButtonWidth, modeRowY, newsButtonWidth, modeButtonHeight);
 
         // T-155: shared Commodities/Companies group row, directly below the mode
@@ -1457,15 +1461,15 @@ public class TradeScreen extends StockMarketGuiScreen {
         // text overflows the narrow trading-panel width otherwise. Only visible
         // when isUntrustedSlave() was true at construction (enable flag is set
         // once and never toggled at runtime).
-        int bannerLineHeight = 12; // matches textFontScale=0.7f visible height
         int bannerX = tradingPanel.getLeft();
         int bannerW = tradingPanel.getWidth();
         // MU-167: start below the market-closed/maintenance label so the two never overlap
         // (that label can show in any state; the banner still ends well inside the panel).
         int bannerY = marketClosedLabel.getBottom() + spacing;
-        untrustedSlaveBanner1.setBounds(bannerX, bannerY, bannerW, bannerLineHeight);
-        untrustedSlaveBanner2.setBounds(bannerX, bannerY + bannerLineHeight, bannerW, bannerLineHeight);
-        untrustedSlaveBanner3.setBounds(bannerX, bannerY + 2 * bannerLineHeight, bannerW, bannerLineHeight);
+        // word-wrapped, so each sentence takes as many rows as the narrow panel needs
+        bannerY += untrustedSlaveBanner1.place(bannerX, bannerY, bannerW);
+        bannerY += untrustedSlaveBanner2.place(bannerX, bannerY, bannerW);
+        untrustedSlaveBanner3.place(bannerX, bannerY, bannerW);
         // Bottom-left: pending orders tab element (below chart + OB volume)
         ordersTabElement.setBounds(padding, candlestickChart.getBottom() + spacing,
                 tradingPanel.getLeft() - spacing - padding,

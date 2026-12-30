@@ -701,7 +701,7 @@
   "gui.stockmarket.untrusted_slave.tooltip": "未受信任的从服务器 — 操作已禁用。\n请在管理员执行 /banksystem trust <slaveID> 后重新连接。",
   "gui.stockmarket.untrusted_slave.management_blocked": "未受信任的从服务器上无法使用管理窗口。请联系管理员执行 /banksystem trust <slaveID> 以启用。",
   "gui.stockmarket.plugin_performance_bar.overload": "插件超出 50 毫秒的单刻预算 — 服务器负载过高",
-  "gui.stockmarket.plugin_performance_bar.label_dynamic": "插件预算：%s / %s 毫秒",
+  "gui.stockmarket.plugin_performance_bar.label_dynamic": "插件可用：%s / %s 毫秒",
   "gui.stockmarket.plugin_performance_bar.pass_update": "更新",
   "gui.stockmarket.plugin_performance_bar.pass_finalize": "收尾",
   "gui.stockmarket.plugin_performance_bar.tooltip_time": "耗时：%s",

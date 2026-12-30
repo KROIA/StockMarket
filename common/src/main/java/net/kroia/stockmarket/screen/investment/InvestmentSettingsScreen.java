@@ -408,24 +408,24 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         private final Label colValue = InvestmentUi.label(InvestmentUi.tr("settings.col.value"));
 
         private final Label allowedLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("settings.allowed")), "set_allowed");
-        private final CheckBox allowedDefault = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("settings.use_default")), "set_use_default");
+        private final CheckBox allowedDefault = InvestmentUi.tip(new CheckBox(""), "set_use_default"); // the column header names it
         private final CheckBox allowedBox = InvestmentUi.tip(new CheckBox(""), "set_allowed");
         private final Label allowedHint = InvestmentUi.label("");
 
         private final Label leverageLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("settings.leverage_list")), "set_leverage_list");
-        private final CheckBox leverageDefault = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("settings.use_default")), "set_use_default");
+        private final CheckBox leverageDefault = InvestmentUi.tip(new CheckBox(""), "set_use_default"); // the column header names it
         private final TextBox leverageBox = InvestmentUi.tip(new TextBox(), "set_leverage_list");
         private final Label leverageHint = InvestmentUi.label("");
 
         private final Label oiLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("settings.max_oi_items")), "set_max_oi_items");
-        private final CheckBox oiDefault = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("settings.use_default")), "set_use_default");
+        private final CheckBox oiDefault = InvestmentUi.tip(new CheckBox(""), "set_use_default"); // the column header names it
         private final TextBox oiBox = InvestmentUi.tip(new TextBox(), "set_max_oi_items");
         private final Label oiHint = InvestmentUi.label("");
 
         private final Label rightNow = heading(InvestmentUi.tr("settings.right_now"));
         private final Label[] statKeys = new Label[6];
         private final Label[] statValues = new Label[6];
-        private final Label pluginHint = InvestmentUi.label(InvestmentUi.tr("settings.cascade_hint"));
+        private final WrappedText pluginHint = new WrappedText(InvestmentUi.tr("settings.cascade_hint"));
         private final Button pluginButton = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("settings.plugin_button"),
                 () -> net.kroia.modutilities.gui.client.ClientCompat.setScreen(new PluginManagementScreen(InvestmentSettingsScreen.this))), "set_plugin");
 
@@ -458,7 +458,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
                 addChild(statKeys[i]);
                 addChild(statValues[i]);
             }
-            pluginHint.setTextColor(InvestmentUi.TEXT_DIM);
+            pluginHint.setTextColor(InvestmentUi.TEXT_DIM); pluginHint.setTextFontScale(InvestmentUi.FONT);
             for (Label l : new Label[]{allowedLabel, leverageLabel, oiLabel}) tableCell(l);
             for (GuiElement e : new GuiElement[]{icon, name, bookInfo, colSetting, colUseDefault, colValue,
                     allowedLabel, allowedDefault, allowedBox, allowedHint, leverageLabel, leverageDefault, leverageBox, leverageHint,
@@ -623,8 +623,8 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
                 y += 12;
             }
             y += 6;
-            pluginHint.setBounds(p, y, w, 10);
-            pluginButton.setBounds(p, y + 12, Math.min(w, 120), 14);
+            int hintH = pluginHint.place(p, y, w);
+            pluginButton.setBounds(p, y + hintH + 2, Math.min(w, 120), 14);
         }
 
         private void place(GuiElement label, GuiElement useDefault, GuiElement value, GuiElement hint, int y,

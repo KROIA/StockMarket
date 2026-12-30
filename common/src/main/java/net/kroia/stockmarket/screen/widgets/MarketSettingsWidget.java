@@ -441,8 +441,14 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         virtualOrderbookEnabledCheckBox.setBounds(padding, fadedNetFlowLabel.getBottom() + padding, width, elementHeight);
 
         // Clear and Reset side by side directly beneath the checkbox, split by the width their texts need.
+        clearVirtualOrderbookButton.setTextFontScale(1f);
+        resetVirtualOrderbookButton.setTextFontScale(1f);
         int clearText = clearVirtualOrderbookButton.getTextWidth(clearVirtualOrderbookButton.getText());
         int resetText = resetVirtualOrderbookButton.getTextWidth(resetVirtualOrderbookButton.getText());
+        // both texts in full: a smaller font when the row is a few pixels short
+        float textScale = Math.min(1f, (width - spacing - 6f) / Math.max(1, clearText + resetText));
+        clearVirtualOrderbookButton.setTextFontScale(textScale);
+        resetVirtualOrderbookButton.setTextFontScale(textScale);
         int clearResetLeftW = (width - spacing) * clearText / Math.max(1, clearText + resetText);
         int clearResetRightW = width - clearResetLeftW - spacing;
         clearVirtualOrderbookButton.setBounds(padding, virtualOrderbookEnabledCheckBox.getBottom() + padding, clearResetLeftW, elementHeight);

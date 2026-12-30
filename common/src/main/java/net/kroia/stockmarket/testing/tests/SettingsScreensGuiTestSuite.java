@@ -167,7 +167,8 @@ public class SettingsScreensGuiTestSuite extends TestSuite {
         try {
             ModSettingsScreen screen = openSettings();
             setPort(screen, String.valueOf(changed));
-            Gui.onClient(() -> screen.getSettings().setSearch("debug logging"));
+            Gui.onClient(() -> screen.getSettings().setSearch(Component.translatable(
+                    "gui.stockmarket.mod_settings_screen.setting.Utilities.LOGGING_ENABLE_DEBUG").getString()));
             if (!wait(() -> !shown(screen, PORT)))
                 return fail("a row that does not match the search is still shown");
             TestResult r = assertTrue("the matching row is shown", Gui.onClient(() ->

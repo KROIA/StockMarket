@@ -570,9 +570,11 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
 
             // Name label (registry ID shown as tooltip on hover)
             nameLabel = new Label(data.getName());
-            if (data.getPluginTypeID() != null) {
-                nameLabel.setHoverTooltipSupplier(data::getPluginTypeID);
-            }
+            nameLabel.setEllipsisEnabled(true); // a long name ends in "..." and the tooltip has it in full
+            nameLabel.setHoverTooltipSupplier(() -> {
+                String id = data.getPluginTypeID() != null ? data.getPluginTypeID() : "";
+                return nameLabel.getDisplayedText().equals(nameLabel.getText()) ? id : nameLabel.getText() + "\n" + id;
+            });
 
             // Description labels (split on newlines for multiline support)
             String desc = PluginRegistry.displayDescription(data.getPluginTypeID(), data.getDescription()); // SM-377

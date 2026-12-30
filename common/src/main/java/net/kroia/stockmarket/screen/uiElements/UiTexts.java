@@ -49,7 +49,7 @@ public final class UiTexts {
     public static int widthFor(Label label, int min, String... keys) {
         for (String key : keys)
             min = Math.max(min, label.getTextWidth(Component.translatable("gui." + StockMarketMod.MOD_ID + "." + key).getString())
-                    + 2 * label.getPadding() + 2);
+                    + 2 * label.getPadding() + 8); // 8: a gap to the next column
         return min;
     }
 

@@ -280,7 +280,7 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
 
         // 20 label+field rows (SM-437: 4 cascade settings + 2 open interest rows), 1 button row with Apply +
         // Apply-to-all + Reset side by side, and the Defaults button in its own row
-        setHeight((defaultsButton != null ? 22 : 21) * (defaultElementHeight + spacing) + padding);
+        setHeight(22 * (defaultElementHeight + spacing) + padding);
     }
 
     private static Label rightLabel(Component text) {
@@ -559,8 +559,9 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         int buttonW = (w - 2 * padding - 2 * spacing) / 3;
         applyButton.setBounds(padding, y, buttonW, eh);
         applyAllButton.setBounds(applyButton.getRight() + spacing, y, buttonW, eh);
-        resetVolumeButton.setBounds(applyAllButton.getRight() + spacing, y, buttonW, eh);
         if (defaultsButton != null) defaultsButton.setBounds(padding, applyButton.getBottom() + spacing, buttonW, eh);
+        // second row, two buttons wide: its text does not fit a third of the row
+        resetVolumeButton.setBounds(padding + buttonW + spacing, applyButton.getBottom() + spacing, 2 * buttonW + spacing, eh);
     }
 
     @Override

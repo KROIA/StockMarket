@@ -15,6 +15,7 @@ import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.screen.uiElements.ApplyButton;
+import net.kroia.stockmarket.screen.uiElements.UiTexts;
 import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.CloseButton;
@@ -972,8 +973,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
         private final String presetKey;
         /** False while the constructor fills the controls, so showing a row does not count as an edit (SM-552). */
         private final boolean built;
-        /** True while the row is too narrow for the full checkbox labels (SM-365): the tooltips then name them. */
-        private boolean checkboxesCut = false;
 
         PresetEntryWidget(ItemStack stack, MarketPreset preset, MarketPreset current) {
             super();
@@ -987,7 +986,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
             String itemTooltip = ClientPlayerUtilities.getItemDisplayText(stack);
             itemView.setHoverTooltipSupplier(() -> itemTooltip);
 
-            nameLabel = new Label(stack.getHoverName().getString());
+            nameLabel = UiTexts.shorten(new Label(stack.getHoverName().getString()));
 
             priceLabel = new Label(Texts.PRICE.getString());
             priceLabel.setAlignment(Label.Alignment.RIGHT);
@@ -1018,8 +1017,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
             orderbookEnabledCheckBox = new CheckBox(Component.translatable(
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled").getString(),
                     this::onOrderbookEnabledChanged);
-            orderbookEnabledCheckBox.setHoverTooltipSupplier(() -> checkboxTooltip(orderbookEnabledCheckBox,
-                    "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled.tooltip"));
+            orderbookEnabledCheckBox.setHoverTooltipSupplier(() ->
+                    Component.translatable("gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled.tooltip").getString());
 
             autosubscribeCheckBox = new CheckBox(Component.translatable(
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe").getString(),
@@ -1028,8 +1027,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
             // setChecked fires the change listener → writeBack() reads both boxes.
             orderbookEnabledCheckBox.setChecked(current.isOrderbookEnabled());
             autosubscribeCheckBox.setChecked(!current.isIgnorePluginAutosubscribe());
-            autosubscribeCheckBox.setHoverTooltipSupplier(() -> checkboxTooltip(autosubscribeCheckBox,
-                    "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe.tooltip"));
+            autosubscribeCheckBox.setHoverTooltipSupplier(() ->
+                    Component.translatable("gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe.tooltip").getString());
 
             removeButton = new Button("x", () -> removePresetFromCategory(originalPreset));
             GuiColors.setButtonColor(removeButton, GuiColors.DANGER);
@@ -1101,9 +1100,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
         @Override
         protected void layoutChanged() {
             int w = getWidth() - 2 * padding;
-            int h = getHeight();
             int iconSize = 16;
-            int fieldHeight = h - 2;
+            int fieldHeight = 22;
             int removeBtnSize = 16;
 
             // SM-365: every width comes from its text's font width in the active language, so the
@@ -1122,18 +1120,12 @@ public class PresetEditorTab extends StockMarketGuiElement {
 
             int reservedFixed = iconSize + priceLabelWidth + priceFieldWidth + abundanceLabelWidth
                     + abundanceFieldWidth + maxOrderLabelWidth + maxOrderFieldWidth + removeBtnSize + 10 * spacing;
-            int minNameWidth = 40;
             int nameLabelWidth = w - reservedFixed - orderbookCheckboxWidth - autosubCheckboxWidth;
-            checkboxesCut = nameLabelWidth < minNameWidth;
-            if (checkboxesCut) {
-                // Too narrow for both full checkbox labels: they share what is left in proportion
-                // and their tooltips start with the full label.
-                nameLabelWidth = minNameWidth;
-                int needed = orderbookCheckboxWidth + autosubCheckboxWidth;
-                int checkboxTotal = Math.max(2 * boxOnly, w - reservedFixed - nameLabelWidth);
-                orderbookCheckboxWidth = Math.max(boxOnly, checkboxTotal * orderbookCheckboxWidth / needed);
-                autosubCheckboxWidth = Math.max(boxOnly, checkboxTotal - orderbookCheckboxWidth);
-            }
+            // Too narrow for both checkbox labels: they get a second line (the list reads the new height).
+            boolean twoLines = nameLabelWidth < 40;
+            if (twoLines) nameLabelWidth = Math.max(0, w - reservedFixed);
+            int h = fieldHeight + 2; // height of the first line
+            setHeight(twoLines ? h + fieldHeight : h);
 
             itemView.setBounds(padding, (h - iconSize) / 2, iconSize, iconSize);
             nameLabel.setBounds(itemView.getRight() + spacing, 1, nameLabelWidth, fieldHeight);
@@ -1152,13 +1144,14 @@ public class PresetEditorTab extends StockMarketGuiElement {
             maxOrderLabel.setBounds(abundanceTextBox.getRight() + spacing, 1, maxOrderLabelWidth, fieldHeight);
             maxOrderTextBox.setBounds(maxOrderLabel.getRight() + spacing, 1, maxOrderFieldWidth, fieldHeight);
 
-            orderbookEnabledCheckBox.setBounds(maxOrderTextBox.getRight() + spacing, 1,
-                    orderbookCheckboxWidth, fieldHeight);
-
-            autosubscribeCheckBox.setBounds(orderbookEnabledCheckBox.getRight() + spacing, 1,
+            int checkboxX = twoLines ? nameLabel.getLeft() : maxOrderTextBox.getRight() + spacing;
+            int checkboxY = twoLines ? h : 1;
+            orderbookEnabledCheckBox.setBounds(checkboxX, checkboxY, orderbookCheckboxWidth, fieldHeight);
+            autosubscribeCheckBox.setBounds(orderbookEnabledCheckBox.getRight() + spacing, checkboxY,
                     autosubCheckboxWidth, fieldHeight);
 
-            removeButton.setBounds(autosubscribeCheckBox.getRight() + spacing, (h - removeBtnSize) / 2, removeBtnSize, removeBtnSize);
+            removeButton.setBounds((twoLines ? maxOrderTextBox : autosubscribeCheckBox).getRight() + spacing,
+                    (h - removeBtnSize) / 2, removeBtnSize, removeBtnSize);
         }
 
         /** Width that shows {@code text} in full in a Label: font width plus its padding and 2 px. */
@@ -1166,11 +1159,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
             return getTextWidth(text) + 4;
         }
 
-        /** Checkbox tooltip: the full label first when {@link #checkboxesCut} cut it, then the description. */
-        private String checkboxTooltip(CheckBox box, String descriptionKey) {
-            String description = Component.translatable(descriptionKey).getString();
-            return checkboxesCut ? box.getText() + "\n" + description : description;
-        }
     }
 
     // ---- Utility ----
