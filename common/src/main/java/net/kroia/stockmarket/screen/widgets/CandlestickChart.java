@@ -723,6 +723,9 @@ public class CandlestickChart extends StockMarketGuiElement {
         return Math.max(canvasRect.y, Math.min(yPos - textHeight / 2, canvasRect.y + canvasRect.height - textHeight));
     }
 
+    /** SM-539: upper bound of the price grid lines; a normal chart draws about a dozen. */
+    private static final int MAX_GRID_LINES = 64;
+
     /** SM-367: height of the time axis under the volume bars: one row for the time, one for the date. */
     private int timeAxisHeight() {
         return 2 * getTextHeight() + 4;
@@ -756,7 +759,9 @@ public class CandlestickChart extends StockMarketGuiElement {
         lastPriceLabelTop = Integer.MAX_VALUE;
         int badgeTop = currentPriceBadgeTop();
         scissorPause();
-        for (double price = firstLine; price <= topPrice; price += niceStep) {
+        // SM-539: the line count is bounded; for a huge price and a small step "price += niceStep" never grows
+        int lines = 0;
+        for (double price = firstLine; price <= topPrice && lines < MAX_GRID_LINES; price += niceStep, lines++) {
             renderHorizontalValueLabel(price, badgeTop);
         }
         scissorResume();
@@ -783,7 +788,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         volumeScissorRect.y = volumeRect.y + 1;
         volumeScissorRect.width = volumeRect.width - 1;
         volumeScissorRect.height = volumeRect.height - 1;
-        for (double price = firstLine; price <= topPrice; price += niceStep) {
+        for (double price = firstLine; price <= topPrice && lines > 0; price += niceStep, lines--) {
             renderHorizontalValueLine(price);
         }
     }
@@ -1123,12 +1128,46 @@ public class CandlestickChart extends StockMarketGuiElement {
                 && (delta == ClientMarket.candleTimeDeltasFor(false)[0] || delta == ClientMarket.candleTimeDeltasFor(true)[0]);
     }
 
+    // SM-539: limits of a stored or sent view. No real chart gets near them.
+    private static final double MAX_VIEW_CANDLES = 1e7, MAX_VIEW_X = 1e9, MAX_VIEW_PRICE = 1e15,
+            MIN_VIEW_HEIGHT = 1e-3;
+
+    /**
+     * SM-539: checks a view from a client, a script or a saved world. Every number must be finite, the ranges
+     * positive and of a sensible size.
+     *
+     * @param tag a view in the format of {@link #serializeViewport()}
+     * @return a copy with only the known keys, or null if the chart must not use the view
+     */
+    public static @Nullable CompoundTag checkedViewport(@Nullable CompoundTag tag) {
+        if (tag == null) return null;
+        double x = NbtCompat.getDouble(tag, "viewX"), y = NbtCompat.getDouble(tag, "viewY");
+        double w = NbtCompat.getDouble(tag, "viewW"), h = NbtCompat.getDouble(tag, "viewH");
+        double zoom = NbtCompat.getDouble(tag, "zoom");
+        // every comparison is false for NaN, so NaN is refused too
+        if (!(Math.abs(x) <= MAX_VIEW_X && Math.abs(y) <= MAX_VIEW_PRICE && w > 0 && w <= MAX_VIEW_CANDLES
+                && h >= MIN_VIEW_HEIGHT && h <= 2 * MAX_VIEW_PRICE && zoom > 0 && zoom <= MAX_VIEW_CANDLES))
+            return null;
+        CompoundTag checked = new CompoundTag();
+        checked.putDouble("viewX", x);
+        checked.putDouble("viewY", y);
+        checked.putDouble("viewW", w);
+        checked.putDouble("viewH", h);
+        checked.putDouble("zoom", zoom);
+        if (tag.contains("candleDeltaMs")) checked.putLong("candleDeltaMs", NbtCompat.getLong(tag, "candleDeltaMs"));
+        if (tag.contains("candleTimeIdx")) checked.putInt("candleTimeIdx", NbtCompat.getInt(tag, "candleTimeIdx"));
+        if (tag.contains("autoScaleY")) checked.putBoolean("autoScaleY", NbtCompat.getBoolean(tag, "autoScaleY"));
+        return checked;
+    }
+
     /**
      * Restores viewport state from a CompoundTag previously created by
      * {@link #serializeViewport()}. Skips auto-centering after applying.
+     * SM-539: a view {@link #checkedViewport} refuses is ignored.
      */
     protected void deserializeViewport(CompoundTag tag) {
-        if (tag == null || tag.isEmpty()) return;
+        tag = checkedViewport(tag);
+        if (tag == null) return;
         chartviewRect.x = NbtCompat.getDouble(tag, "viewX");
         chartviewRect.y = NbtCompat.getDouble(tag, "viewY");
         // T-180: a missing/0 width would draw a zero-width chart until the next scroll. Only the

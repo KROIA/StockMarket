@@ -244,7 +244,9 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
     }
 
     @Override
-    public void applyView(CompoundTag view) {
+    public void applyView(CompoundTag script) {
+        CompoundTag view = CandlestickChart.checkedViewport(script); // SM-539
+        if (view == null) return;
         onServerThread(() -> {
             view.putBoolean("autoScaleY", autoScaleY);
             pendingViewport = view;
@@ -398,8 +400,11 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
      * Applies viewport state from an external source (e.g. the DisplayChartScreen
      * writing back after the player closes it). Updates both the live chart and
      * the pending state for persistence across rebuilds.
+     * <p>
+     * SM-539: a view {@link CandlestickChart#checkedViewport} refuses changes nothing (null still drops the view).
      */
     public void applyViewport(CompoundTag viewport) {
+        if (viewport != null && (viewport = CandlestickChart.checkedViewport(viewport)) == null) return;
         // SM-420: the view tag carries the auto-scale flag (written by the chart); the field stays authoritative
         if (viewport != null && viewport.contains("autoScaleY"))
             autoScaleY = NbtCompat.getBoolean(viewport, "autoScaleY");
@@ -491,7 +496,8 @@ public class StockMarketDisplayBlockEntity extends AbstractDisplayBlockEntity im
             secondItemID = null;
         }
         // No "viewport" means no stored view (mirrors saveCustomData), e.g. after a market change (SM-364)
-        CompoundTag view = tag.contains("viewport") ? NbtCompat.getCompound(tag, "viewport") : null;
+        // SM-539: a bad view saved by an older version is dropped
+        CompoundTag view = tag.contains("viewport") ? CandlestickChart.checkedViewport(NbtCompat.getCompound(tag, "viewport")) : null;
         // SM-379: worlds from before SM-364 can hold the untouched default view (price range 0-500) of a chart
         // that never got data; drop exactly that one so the chart fits its market. A view a player set stays.
         pendingViewport = view != null && CandlestickChart.isUntouchedDefaultViewport(view) ? null : view;

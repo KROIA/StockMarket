@@ -46,6 +46,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -109,6 +110,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         addTest("layout_market_closed", this::test_layoutMarketClosed); // SM-367
         addTest("chart_texts_do_not_overlap", this::test_chartTexts); // SM-367
         addTest("chart_widens_to_new_price", this::test_chartWidensToNewPrice); // SM-368
+        addTest("chart_ignores_undrawable_view", this::test_chartIgnoresUndrawableView); // SM-539
         addTest("new_market_chart_has_no_zero_candle", this::test_newMarketChartHasNoZeroCandle); // SM-386
         addTest("pair_rate_shows_item_names", this::test_pairRateNames); // SM-368
         addTest("plus10_button_raises_quantity", this::test_plus10);
@@ -718,6 +720,51 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     }
 
     /**
+     * SM-539: a view with extreme values (saved in a world or sent to the display) is ignored and the chart keeps
+     * drawing. A normal view still loads. Each bad view is checked and undone in one client task, so no frame is
+     * drawn with it even if the chart takes it (that frame would hang the game).
+     */
+    private TestResult test_chartIgnoresUndrawableView() {
+        try {
+            LoadableChart chart = Gui.onClient(LoadableChart::new);
+            ChartScreen screen = Gui.onClient(() -> new ChartScreen(false, 157.95, chart));
+            Gui.open(screen);
+            Gui.waitTicks(10);
+            String problem = Gui.onClient(() -> {
+                CompoundTag before = chart.state();
+                for (CompoundTag bad : PortSmokeTestSuite.undrawableViewports()) {
+                    chart.load(bad);
+                    if (!before.equals(chart.state())) {
+                        chart.load(before);
+                        return "took the view " + bad;
+                    }
+                }
+                return null;
+            });
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(5);
+            if (Gui.onClient(() -> chart.getDrawnTextBoxes().isEmpty())) return fail("the chart drew nothing");
+            CompoundTag wanted = Gui.onClient(() -> {
+                CompoundTag tag = chart.state();
+                tag.putDouble("viewY", 100);
+                tag.putDouble("viewH", 100);
+                chart.load(tag);
+                return tag;
+            });
+            Gui.waitTicks(5);
+            return assertEquals("a normal view after loading and drawing", wanted, Gui.onClient(chart::state));
+        } finally {
+            Gui.close();
+        }
+    }
+
+    /** SM-539: a chart whose stored view a test can load and read. */
+    private static final class LoadableChart extends CandlestickChart {
+        void load(CompoundTag tag) { deserializeViewport(tag); }
+        CompoundTag state() { return serializeViewport(); }
+    }
+
+    /**
      * SM-386: the trade screen chart of a market with no stored prices yet (created just now, {@link #noHistoryItem()})
      * has no candle at price 0. The history answer for such a market used to hold one candle at price 0: the chart
      * fitted its range to 0..0 and then drew a spike from 0 up to the price. Now, once the price is in view, every
@@ -913,14 +960,19 @@ public class TradeScreenGuiTestSuite extends TestSuite {
      * {@code mini} gives the chart the news mini chart's size, otherwise the trade screen's.
      */
     static final class ChartScreen extends StockMarketGuiScreen {
-        final CandlestickChart chart = new CandlestickChart();
+        final CandlestickChart chart;
         /** The chart's candles; a test may move the price (client thread). */
         final PriceHistoryData data;
         private final boolean mini;
 
         /** @param currentPrice the live price (close of the newest candle) */
         ChartScreen(boolean mini, double currentPrice) {
+            this(mini, currentPrice, new CandlestickChart());
+        }
+
+        ChartScreen(boolean mini, double currentPrice, CandlestickChart chart) {
             super(Component.literal("Chart test"));
+            this.chart = chart;
             this.mini = mini;
             addElement(chart);
             long start = LocalDate.of(2026, 11, 24).atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();

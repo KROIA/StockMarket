@@ -65,6 +65,7 @@ public class PortSmokeTestSuite extends TestSuite {
         addTest("display_client_market_change_drops_viewport", this::test_displayClientMarketChangeDropsViewport); // SM-364
         addTest("display_market_change_regroups", this::test_displayMarketChangeRegroups); // SM-360
         addTest("display_load_drops_untouched_default_view", this::test_displayLoadDropsUntouchedDefaultView); // SM-379
+        addTest("display_refuses_undrawable_view", this::test_displayRefusesUndrawableView); // SM-539
     }
 
     // ── Recipes ──
@@ -398,6 +399,68 @@ public class PortSmokeTestSuite extends TestSuite {
         copy.loadWithComponents(withView, level.registryAccess()); // mc<=1.21.5
         //copy.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), withView)); // mc>=1.21.6
         return savedViewport(copy, level.registryAccess());
+    }
+
+    /**
+     * SM-539: {@link #testViewport()} with one value each that freezes or crashes a client. Also used by the chart test.
+     */
+    static List<CompoundTag> undrawableViewports() {
+        List<CompoundTag> bad = new ArrayList<>();
+        Object[][] values = {{"viewY", 1e18, "viewH", 128.0}, {"viewY", Double.NaN}, {"viewY", Double.POSITIVE_INFINITY},
+                {"viewY", Double.NEGATIVE_INFINITY}, {"viewH", Double.NaN}, {"viewH", Double.POSITIVE_INFINITY},
+                {"viewH", -5.0}, {"viewH", 0.0}, {"viewW", Double.NaN}, {"viewW", Double.POSITIVE_INFINITY},
+                {"viewW", -5.0}, {"viewW", 0.0}, {"viewX", Double.NaN}, {"viewX", 1e18}, {"zoom", Double.NaN},
+                {"zoom", Double.NEGATIVE_INFINITY}};
+        for (Object[] value : values) {
+            CompoundTag tag = testViewport();
+            for (int i = 0; i < value.length; i += 2)
+                tag.putDouble((String) value[i], (Double) value[i + 1]);
+            bad.add(tag);
+        }
+        return bad;
+    }
+
+    /**
+     * SM-539, server side: the block keeps its view when a client packet ({@code applyViewport}) or a script
+     * ({@code applyView}) sends one a chart cannot draw, drops such a view saved in a world, and stores no unknown keys.
+     */
+    private TestResult test_displayRefusesUndrawableView() {
+        MinecraftServer server = getServer();
+        if (server == null) return skip("no server");
+        ServerLevel level = server.overworld();
+        BlockPos pos = displayRow(level)[0];
+        BlockState before = level.getBlockState(pos);
+        BlockState display = StockMarketBlocks.STOCKMARKET_DISPLAY_BLOCK.get().defaultBlockState()
+                .setValue(HorizontalDirectionalBlock.FACING, Direction.NORTH);
+        try {
+            level.setBlock(pos, display, Block.UPDATE_ALL);
+            StockMarketDisplayBlockEntity ctrl = display(level, pos);
+            TestResult r = assertTrue("1x1 display must be its own controller", ctrl != null && ctrl.isController());
+            if (!r.passed()) return r;
+            ctrl.setConfig(StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, ItemID.of(new ItemStack(Items.DIAMOND)));
+            CompoundTag view = testViewport();
+            CompoundTag withJunk = view.copy();
+            withJunk.putString("junk", "x".repeat(1000));
+            ctrl.applyViewport(withJunk);
+            r = assertEquals("view stored without unknown keys", view, savedViewport(ctrl, level.registryAccess()));
+            if (!r.passed()) return r;
+            CompoundTag tag = ctrl.saveWithoutMetadata(level.registryAccess());
+            for (CompoundTag bad : undrawableViewports()) {
+                ctrl.applyViewport(bad.copy());
+                r = assertEquals("view after applyViewport " + bad, view, savedViewport(ctrl, level.registryAccess()));
+                if (!r.passed()) return r;
+                r = assertNull("view loaded from a world holding " + bad, loadedViewport(tag, bad, pos, display, level));
+                if (!r.passed()) return r;
+            }
+            for (CompoundTag bad : undrawableViewports())
+                ctrl.applyView(bad);
+            pumpUntil(() -> !view.equals(savedViewport(ctrl, level.registryAccess())), 500); // applyView may be queued
+            r = assertEquals("view after applyView with bad values", view, savedViewport(ctrl, level.registryAccess()));
+            if (!r.passed()) return r;
+            return pass("views a chart cannot draw are refused and dropped on load");
+        } finally {
+            level.setBlock(pos, before, Block.UPDATE_ALL);
+        }
     }
 
     /**

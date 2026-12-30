@@ -81,6 +81,7 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         addTest("setting_off_refuses", () -> guard(this::settingOff));
         addTest("set_view_tag_and_validation", () -> guard(this::viewTag));
         addTest("set_view_keeps_timeframe", () -> guard(this::keepsTimeframe));
+        addTest("set_view_refuses_extreme_values", () -> guard(this::extremeViews)); // SM-539
         addTest("market_and_pair_rules", () -> guard(this::marketRules));
         addTest("index_key_roundtrip", () -> guard(this::indexKeyRoundtrip)); // SM-500
         addTest("auto_scale_and_get_view", () -> guard(this::autoScaleAndGetView));
@@ -176,6 +177,27 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         if (!ok(await(logic.setView(10, 0, -5, 5, null))) || NbtCompat.getDouble(host.view, "viewY") != -5)
             return fail("negative price refused for an index");
         return pass("tag format, refusals and negative index prices ok");
+    }
+
+    /** SM-539: numbers that froze the game of every player near the display are refused with a Lua error. */
+    private TestResult extremeViews() throws Exception {
+        StubHost host = new StubHost();
+        host.market = net.kroia.stockmarket.investment.IndexTrading.key(1); // an index may use negative prices
+        DisplayViewLogic logic = new DisplayViewLogic(host);
+        double inf = Double.POSITIVE_INFINITY, nan = Double.NaN;
+        double[][] bad = {{10, 0, 1e18, 1e18 + 128}, {10, 0, -1e18, 0}, {10, 0, 0, 1e18}, {1e18, 0, 1, 2},
+                {10, 1e18, 1, 2}, {10, 0, 1, 1 + 1e-9}, {nan, 0, 1, 2}, {inf, 0, 1, 2}, {-10, 0, 1, 2}, {0, 0, 1, 2},
+                {10, nan, 1, 2}, {10, inf, 1, 2}, {10, 0, nan, 2}, {10, 0, 1, nan}, {10, 0, -inf, 2}, {10, 0, 1, inf},
+                {10, 0, 2, 1}};
+        for (double[] v : bad) {
+            Object[] r = await(logic.setView(v[0], v[1], v[2], v[3], null));
+            if (r.length != 2 || r[0] != null || host.views != 0)
+                return fail("accepted: " + java.util.Arrays.toString(v));
+        }
+        if (!isError(await(logic.setView(10, 0, 1e18, 1e18 + 128, null)), "view out of range"))
+            return fail("expected nil, view out of range");
+        return ok(await(logic.setView(10, 0, 1, 2, null))) && host.views == 1
+                ? pass("extreme views refused, a normal one still applies") : fail("normal view refused afterwards");
     }
 
     private TestResult keepsTimeframe() throws Exception {
