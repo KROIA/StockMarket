@@ -12,7 +12,11 @@ import net.kroia.stockmarket.data.filter.EqualityFilter;
 import net.kroia.stockmarket.data.filter.UUIDFilter;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.stockmarket.networking.request.TransactionHistoryRequest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -43,6 +47,8 @@ public class OrderRecordManagerTestSuite extends TestSuite {
         addTest("singleton_create", this::test_singleton_create);
         addTest("uuidStoredAsTwoLongs", this::test_uuidStoredAsTwoLongs);
         addTest("save_coalescesQueuedRecords", this::test_save_coalescesQueuedRecords);
+        addTest("transactionHistory_namesNobody", this::test_transactionHistory_namesNobody); // SM-540
+        addTest("transactionHistory_boundedNewestFirst", this::test_transactionHistory_boundedNewestFirst); // SM-540
     }
 
     @Override
@@ -250,5 +256,64 @@ public class OrderRecordManagerTestSuite extends TestSuite {
             manager.removeHistory(Optional.empty(), Optional.empty(), Optional.of(new UUIDFilter(batchedUser)), Optional.empty());
             manager.removeHistory(Optional.empty(), Optional.empty(), Optional.of(new UUIDFilter(laterUser)), Optional.empty());
         }
+    }
+
+    // SM-540: a market ID no real market uses
+    private static final short HISTORY_MARKET = (short) -31540;
+
+    /** SM-540: another player asks for a market's trades and learns no account, player, group or order ID. */
+    private TestResult test_transactionHistory_namesNobody() {
+        UUID seller = UUID.randomUUID();
+        return withHistory(List.of(
+                new OrderRecordStruct(HISTORY_MARKET, 4711, seller, 0, -5, 100, 1000, null, 99L),
+                new OrderRecordStruct(HISTORY_MARKET, 4711, seller, 0, 7, 101, 1001, UUID.randomUUID())), () -> {
+            List<OrderRecordStruct> rows = transactionHistory(100);
+            return assertEquals("rows another player gets", List.of(
+                    new OrderRecordStruct(HISTORY_MARKET, 0, new UUID(0, 0), 0, 7, 101, 1001),
+                    new OrderRecordStruct(HISTORY_MARKET, 0, new UUID(0, 0), 0, -5, 100, 1000)), rows);
+        });
+    }
+
+    /** SM-540: any maxResults answers with 1 to 100 rows, the newest ones, newest first. */
+    private TestResult test_transactionHistory_boundedNewestFirst() {
+        List<OrderRecordStruct> records = new ArrayList<>();
+        for (int time = 1; time <= 150; time++)
+            records.add(new OrderRecordStruct(HISTORY_MARKET, 1, UUID.randomUUID(), 0, 1, 100, time));
+        return withHistory(records, () -> {
+            for (int max : new int[]{-1, 0, 100, Integer.MAX_VALUE}) {
+                List<OrderRecordStruct> rows = transactionHistory(max);
+                int expected = max <= 0 ? 1 : 100;
+                if (rows.size() != expected)
+                    return fail("maxResults " + max + ": " + rows.size() + " rows, expected " + expected);
+                for (int i = 0; i < rows.size(); i++)
+                    if (rows.get(i).time() != 150 - i)
+                        return fail("maxResults " + max + ": row " + i + " has time " + rows.get(i).time());
+            }
+            return pass("at most 100 rows, the newest first");
+        });
+    }
+
+    private interface HistoryBody { TestResult run() throws Exception; }
+
+    /** Runs {@code body} with exactly {@code records} stored for {@link #HISTORY_MARKET}. */
+    private TestResult withHistory(List<OrderRecordStruct> records, HistoryBody body) {
+        Optional<EqualityFilter> market = Optional.of(new EqualityFilter(HISTORY_MARKET));
+        try {
+            manager.removeHistory(Optional.empty(), Optional.empty(), Optional.empty(), market).get(10, TimeUnit.SECONDS);
+            manager.save(records).get(10, TimeUnit.SECONDS);
+            try {
+                return body.run();
+            } finally {
+                manager.removeHistory(Optional.empty(), Optional.empty(), Optional.empty(), market).get(10, TimeUnit.SECONDS);
+            }
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        }
+    }
+
+    private List<OrderRecordStruct> transactionHistory(int maxResults) throws Exception {
+        return backend.NETWORKING.TRANSACTION_HISTORY_REQUEST.handleOnMasterServer(
+                new TransactionHistoryRequest.InputData(new ItemID(HISTORY_MARKET), maxResults), "", UUID.randomUUID())
+                .get(10, TimeUnit.SECONDS).records();
     }
 }
