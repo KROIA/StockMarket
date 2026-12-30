@@ -252,10 +252,16 @@ public final class AdminFlagSync {
         }));
     }
 
+    /** BS-378: false while the user list may be unread; migrating it then would mark an empty list as done. */
+    public static boolean canMigrate() {
+        return masterManager() != null && !migrating && BACKEND_INSTANCES.DATA_MANAGER != null
+                && !BACKEND_INSTANCES.DATA_MANAGER.isMarketsBlocked();
+    }
+
     /** Master only: one-time push of every flagged admin to LuckPerms. Safe to call repeatedly. */
     public static void migrateIfNeeded() {
         ServerMarketManager manager = masterManager();
-        if (manager == null || migrating || BACKEND_INSTANCES.DATA_MANAGER == null)
+        if (!canMigrate())
             return;
         Path marker = BACKEND_INSTANCES.DATA_MANAGER.getAbsoluteSavePath(MIGRATION_MARKER);
         if (!shouldMigrate(isEnabled(), LuckPermsBridge.isAvailable(), Files.exists(marker)))

@@ -3,19 +3,21 @@ package net.kroia.stockmarket.pluginsystem.screen;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.kroia.modutilities.gui.client.ClientCompat;
-import net.kroia.modutilities.gui.client.GuiScreen;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.networking.client_server.streaming.StreamSystem;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.networking.stream.PluginRuntimeDataStream;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
-import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsDialogScreen;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.screen.widgets.OrderbookVolumeHistogram;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.banksystem.util.ItemID;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.Nullable;
 
@@ -24,6 +26,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 /**
  * Base GUI element for plugin-specific UI.
@@ -60,6 +64,9 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
     private UUID runtimeStreamID = null;
     private PluginSyncData pluginSyncData = null;
     private @Nullable ItemID activeMarketID = null;
+    /** SM-550: the form as last shown or saved ({@link #markFormSaved()}), and the market it belongs to. */
+    private byte @Nullable [] savedForm = null;
+    private @Nullable ItemID savedFormMarket = null;
 
     /**
      * Returns whether this plugin GUI element needs a dedicated full screen
@@ -104,6 +111,7 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
         this.pluginSyncData = data;
         Map<ItemID, TSettings> settingsMap = decodeAllSettings(data.getCustomSettings());
         onPluginSyncDataReceived(data, settingsMap);
+        markFormSaved();
     }
 
     /**
@@ -134,6 +142,7 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
     public final void setActiveMarket(@Nullable ItemID marketID) {
         this.activeMarketID = marketID;
         onActiveMarketChanged(marketID);
+        markFormSaved();
     }
 
     /**
@@ -215,30 +224,172 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
      * @param settings the typed custom settings to send
      */
     protected final void sendCustomSettings(ItemID marketID, TSettings settings) {
+        sendForm(marketID, settings);
+    }
+
+    /** As {@link #sendCustomSettings}; completes on the client thread with true once the server confirmed. */
+    private CompletableFuture<Boolean> sendForm(ItemID marketID, TSettings settings) {
+        CompletableFuture<Boolean> done = new CompletableFuture<>();
         StreamCodec<ByteBuf, TSettings> codec = customSettingsCodec();
         UUID id = getPluginInstanceID();
         if (codec == null || id == null || settings == null || marketID == null) {
             StockMarketMod.LOGGER.warn("[PluginGuiElement] sendCustomSettings aborted: codec={}, id={}, market={}, settings={}",
                     codec != null ? "ok" : "null", id != null ? id : "null", marketID != null ? marketID : "null", settings != null ? "ok" : "null");
-            return;
+            done.complete(false);
+            return done;
         }
+        byte[] formAtSend = encodeForm(); // edits made while the request runs stay unsaved
         ByteBuf buf = Unpooled.buffer();
         try {
             codec.encode(buf, settings);
             byte[] bytes = new byte[buf.readableBytes()];
             buf.readBytes(bytes);
-            getPluginManager().requestUpdateCustomSettings(id, marketID, bytes).thenAccept(response -> {
-                if (response.success() && response.confirmedPayload() != null) {
+            getPluginManager().requestUpdateCustomSettings(id, marketID, bytes).whenComplete((response, error) -> {
+                if (error == null && response != null && response.success() && response.confirmedPayload() != null) {
                     TSettings confirmed = decodeSettings(response.confirmedPayload());
                     onCustomSettingsResponse(true, response.marketID(), confirmed);
+                    Minecraft.getInstance().execute(() -> {
+                        if (marketID.equals(formMarket())) {
+                            savedForm = formAtSend;
+                            savedFormMarket = marketID;
+                        }
+                        done.complete(true);
+                    });
                 } else {
                     StockMarketMod.LOGGER.warn("[PluginGuiElement] Custom settings update failed for plugin {} market {}", id, marketID);
+                    Minecraft.getInstance().execute(() -> {
+                        ScreenNotice.show(Component.translatable("gui." + StockMarketMod.MOD_ID + ".plugin_gui.save_failed")); // SM-550
+                        done.complete(false);
+                    });
                     onCustomSettingsResponse(false, marketID, null);
                 }
             });
         } finally {
             buf.release();
         }
+        return done;
+    }
+
+    // ── Unsaved changes (SM-550) ─────────────────────────────────────────
+
+    /**
+     * The values the form holds now, or null if this element has no form with a Save button. Override it to get
+     * the "Save / Discard" question before edits are dropped; {@link #showSettings} must show such a value again.
+     */
+    protected @Nullable TSettings readForm() {
+        return null;
+    }
+
+    /** The market the form edits: the active market, or the one a custom screen has selected itself. */
+    protected @Nullable ItemID formMarket() {
+        return activeMarketID;
+    }
+
+    /** Takes what the form shows now as saved. Call after filling it with the server's values. */
+    protected final void markFormSaved() {
+        savedForm = encodeForm();
+        savedFormMarket = formMarket();
+    }
+
+    private byte @Nullable [] encodeForm() {
+        StreamCodec<ByteBuf, TSettings> codec = customSettingsCodec();
+        TSettings form = codec == null ? null : readForm();
+        if (form == null) return null;
+        ByteBuf buf = Unpooled.buffer();
+        try {
+            codec.encode(buf, form);
+            byte[] bytes = new byte[buf.readableBytes()];
+            buf.readBytes(bytes);
+            return bytes;
+        } finally {
+            buf.release();
+        }
+    }
+
+    /** @return true if the form differs from what was last shown from the server or saved */
+    public boolean hasUnsavedChanges() {
+        return formChanged();
+    }
+
+    /** The {@link #readForm()} part of {@link #hasUnsavedChanges()}. */
+    protected final boolean formChanged() {
+        ItemID market = formMarket();
+        return market != null && savedForm != null && market.equals(savedFormMarket)
+                && !Arrays.equals(savedForm, encodeForm());
+    }
+
+    /** Changes the shown values as typing would, without saving (GUI tests). */
+    public final void editForm(java.util.function.UnaryOperator<TSettings> change) {
+        showSettings(change.apply(readForm()));
+    }
+
+    /** Puts the last saved values back into the form. */
+    public void discardChanges() {
+        discardForm();
+    }
+
+    private void discardForm() {
+        if (formChanged()) showSettings(decodeSettings(savedForm));
+    }
+
+    /** Saves the form; completes on the client thread with true once the server confirmed. */
+    public CompletableFuture<Boolean> saveChanges() {
+        return saveForm();
+    }
+
+    private CompletableFuture<Boolean> saveForm() {
+        if (!formChanged()) return CompletableFuture.completedFuture(true);
+        return sendForm(formMarket(), readForm());
+    }
+
+    /** Shows the unsaved edits of {@code old}, an element of the same plugin that is being replaced, again. */
+    public void takeEditsFrom(PluginGuiElement<TSettings, TRuntimeData> old) {
+        if (old.formChanged() && old.formMarket().equals(formMarket()))
+            showSettings(old.readForm());
+    }
+
+    /**
+     * Runs {@code then}, which would drop the edits of these forms. With unsaved edits it asks first: "Save"
+     * continues only once the server confirmed every save, "Discard" puts the saved values back and continues,
+     * Esc stays on {@code screen}.
+     */
+    public static void guardUnsaved(Screen screen, List<? extends PluginGuiElement<?, ?>> forms, Runnable then) {
+        List<? extends PluginGuiElement<?, ?>> dirty =
+                forms.stream().filter(PluginGuiElement::hasUnsavedChanges).toList();
+        if (dirty.isEmpty()) {
+            then.run();
+            return;
+        }
+        ask(screen, () -> dirty.forEach(PluginGuiElement::discardChanges),
+                () -> dirty.stream().map(PluginGuiElement::saveChanges).toList(), then);
+    }
+
+    /**
+     * {@link #guardUnsaved} for the {@link #readForm()} values only, for a step that replaces just them (another
+     * market): edits in other parts of the element are neither discarded nor saved.
+     */
+    protected final void guardForm(Screen screen, Runnable then) {
+        if (!formChanged()) {
+            then.run();
+            return;
+        }
+        ask(screen, this::discardForm, () -> List.of(saveForm()), then);
+    }
+
+    private static void ask(Screen screen, Runnable discard,
+                            Supplier<List<CompletableFuture<Boolean>>> save, Runnable then) {
+        ClientCompat.setScreen(QuestionScreen.unsavedChanges(screen,
+                () -> {
+                    discard.run();
+                    then.run();
+                },
+                () -> {
+                    List<CompletableFuture<Boolean>> saves = save.get();
+                    CompletableFuture.allOf(saves.toArray(CompletableFuture[]::new)).thenRun(() -> {
+                        if (saves.stream().allMatch(CompletableFuture::join) && ClientCompat.screen() == screen)
+                            then.run();
+                    });
+                }));
     }
 
     /**
@@ -266,12 +417,10 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
     protected final void confirmApplyToAllMarkets(TSettings settings) {
         if (pluginSyncData == null || settings == null) return;
         int count = pluginSyncData.getSubscribedMarkets().size();
-        List<String> lines = Arrays.asList(Component.translatable(
-                "gui." + StockMarketMod.MOD_ID + ".plugin_gui.apply_all_confirm_message",
-                pluginSyncData.getName(), String.valueOf(count)).getString().split("\n"));
-        GuiScreen.setScreen(NewsDialogScreen.confirmDialog(ClientCompat.screen(),
-                ApplyAllTexts.CONFIRM_TITLE, lines, ApplyAllTexts.APPLY_ALL,
-                () -> sendCustomSettingsToAllMarkets(settings)));
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(), ApplyAllTexts.CONFIRM_TITLE.getString(),
+                Component.translatable("gui." + StockMarketMod.MOD_ID + ".plugin_gui.apply_all_confirm_message",
+                        pluginSyncData.getName(), String.valueOf(count)).getString(),
+                ApplyAllTexts.APPLY_ALL.getString(), () -> sendCustomSettingsToAllMarkets(settings)));
     }
 
     /**
@@ -321,8 +470,6 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
     public static void setSettingTooltip(Component tooltip, GuiElement... elements) {
         for (GuiElement element : elements) {
             element.setHoverTooltipSupplier(tooltip::getString);
-            element.setHoverTooltipFontScale(hoverToolTipFontSize);
-            element.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
         }
     }
 

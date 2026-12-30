@@ -40,8 +40,8 @@ public class CandlestickChart extends StockMarketGuiElement {
     public static final int colorZeroLine       = UI_Colors.candlestickChart_zeroLine;
     public static final int colorCurrentPrice   = UI_Colors.candlestickChart_currentPriceLine;
     /** SM-367: date line under a time label, shown where the day changes. */
-    public static final SimpleDateFormat dateFormat  = new SimpleDateFormat("dd. MMM", Locale.getDefault());
-    public static final SimpleDateFormat timeFormat  = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    public static final SimpleDateFormat dateFormat  = new SimpleDateFormat("dd.MM.", Locale.ROOT); // SM-550: numbers only
+    public static final SimpleDateFormat timeFormat  = new SimpleDateFormat("HH:mm", Locale.ROOT);
     /** Top of the current-price badge while it is not shown. */
     private static final int NO_BADGE = Integer.MIN_VALUE;
     /** Minimum horizontal gap between two time labels. */
@@ -227,6 +227,15 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     /** @return the lowest price the view may start at */
     private double minViewY() { return allowNegative ? -1e15 : 0; }
+
+    /** SM-550 (R11): the line naming the chart's mouse and key controls; off on charts nobody operates. */
+    private boolean keyHintVisible = true;
+
+    /** @param visible false on wall displays and embedded price charts */
+    public void setKeyHintVisible(boolean visible) { keyHintVisible = visible; }
+
+    /** @return true if the chart names its controls */
+    public boolean isKeyHintVisible() { return keyHintVisible; }
 
     public void addOverlay(Overlay overlay) { overlays.add(overlay); }
 
@@ -531,6 +540,18 @@ public class CandlestickChart extends StockMarketGuiElement {
         disableScissor();
 
         renderLoadingOlderIndicator();
+        renderKeyHint();
+    }
+
+    /** SM-550: at the right of the time-range buttons; left out if the chart is too narrow for it. */
+    private void renderKeyHint() {
+        if (!keyHintVisible || candleTimeSelectButtons.isEmpty()) return;
+        Button last = candleTimeSelectButtons.get(candleTimeSelectButtons.size() - 1);
+        String hint = Component.translatable("gui.stockmarket.chart.key_hint").getString();
+        int x = canvasRect.x + canvasRect.width - getTextWidth(hint) - 4;
+        if (x < last.getRight() + spacing) return;
+        drawText(hint, x, last.getTop() + (last.getHeight() - getTextHeight()) / 2,
+                net.kroia.modutilities.gui.GuiColors.SECONDARY_TEXT);
     }
 
     /**
@@ -723,6 +744,9 @@ public class CandlestickChart extends StockMarketGuiElement {
         return Math.max(canvasRect.y, Math.min(yPos - textHeight / 2, canvasRect.y + canvasRect.height - textHeight));
     }
 
+    /** SM-539: upper bound of the price grid lines; a normal chart draws about a dozen. */
+    private static final int MAX_GRID_LINES = 64;
+
     /** SM-367: height of the time axis under the volume bars: one row for the time, one for the date. */
     private int timeAxisHeight() {
         return 2 * getTextHeight() + 4;
@@ -756,7 +780,9 @@ public class CandlestickChart extends StockMarketGuiElement {
         lastPriceLabelTop = Integer.MAX_VALUE;
         int badgeTop = currentPriceBadgeTop();
         scissorPause();
-        for (double price = firstLine; price <= topPrice; price += niceStep) {
+        // SM-539: the line count is bounded; for a huge price and a small step "price += niceStep" never grows
+        int lines = 0;
+        for (double price = firstLine; price <= topPrice && lines < MAX_GRID_LINES; price += niceStep, lines++) {
             renderHorizontalValueLabel(price, badgeTop);
         }
         scissorResume();
@@ -783,7 +809,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         volumeScissorRect.y = volumeRect.y + 1;
         volumeScissorRect.width = volumeRect.width - 1;
         volumeScissorRect.height = volumeRect.height - 1;
-        for (double price = firstLine; price <= topPrice; price += niceStep) {
+        for (double price = firstLine; price <= topPrice && lines > 0; price += niceStep, lines--) {
             renderHorizontalValueLine(price);
         }
     }
@@ -793,7 +819,7 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     /**
      * Draws the time axis under the volume bars. SM-367: every label shows the time ("HH:mm", or the in-game hour)
-     * and, on a second row, the date ("dd. MMM", or "Day N") where the day changes from the label before it. Labels
+     * and, on a second row, the date ("dd.MM.", or "Day N") where the day changes from the label before it. Labels
      * are picked from the newest visible candle backwards; one that would overlap the label to its right is left out,
      * so the newest candle always has a label and nothing collides on narrow charts.
      */
@@ -927,6 +953,11 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     // ── Input handling ──
 
+    /** SM-544: the smallest range vertical zoom reaches: 0.1, or 0.1 % of the price for cheap items and pair rates. */
+    private double minZoomHeight() {
+        return Math.max(MIN_VIEW_HEIGHT, Math.min(0.1, Math.abs(data.getCurrentMarketRealPrice()) * 0.001));
+    }
+
     @Override
     protected boolean mouseScrolledOverElement(double delta) {
         if (data == null)
@@ -969,14 +1000,15 @@ public class CandlestickChart extends StockMarketGuiElement {
         if (!autoScaleY && !isKeyPressed(InputConstants.KEY_LEFT_SHIFT)) {
             autoWidenVertical = false; // SM-368: the user picked the range now
             double newHeight = chartviewRect.height * zoomFactor;
-            if (newHeight < Long.MAX_VALUE && newHeight > 0.1) {
+            double minHeight = minZoomHeight();
+            if (newHeight < MAX_VIEW_HEIGHT && newHeight > minHeight) {
                 chartviewRect.height = newHeight;
 
                 // Shift the rect so the point under the mouse stays fixed
                 double mouseNormY = (mouseWorldY - chartviewRect.y) / (chartviewRect.height / zoomFactor);
-                chartviewRect.y = Math.max(minViewY(), mouseWorldY - mouseNormY * chartviewRect.height);
+                chartviewRect.y = Math.min(MAX_VIEW_PRICE, Math.max(minViewY(), mouseWorldY - mouseNormY * chartviewRect.height));
             } else {
-                chartviewRect.height = Math.max(Math.min(newHeight, Long.MAX_VALUE), 0.1);
+                chartviewRect.height = Math.max(Math.min(newHeight, MAX_VIEW_HEIGHT), minHeight);
             }
             consumed = true;
         }
@@ -1048,7 +1080,7 @@ public class CandlestickChart extends StockMarketGuiElement {
             // Subtract because dragging right should move the view left
             chartviewRect.x -= worldDeltaX;
             if (!autoScaleY) // SM-420: Y pan disabled while auto-scaling
-                chartviewRect.y = Math.max(minViewY(), chartviewRect.y - worldDeltaY);
+                chartviewRect.y = Math.min(MAX_VIEW_PRICE, Math.max(minViewY(), chartviewRect.y - worldDeltaY));
             if (dy != 0 && !autoScaleY)
                 autoWidenVertical = false; // SM-368: the user picked the range now
 
@@ -1123,12 +1155,47 @@ public class CandlestickChart extends StockMarketGuiElement {
                 && (delta == ClientMarket.candleTimeDeltasFor(false)[0] || delta == ClientMarket.candleTimeDeltasFor(true)[0]);
     }
 
+    // SM-539: limits of a stored or sent view. The chart itself must never leave them.
+    // MIN_VIEW_HEIGHT: an item/item rate has steps of 1e-6, so the smallest fitted range is about 1.2e-6.
+    private static final double MAX_VIEW_CANDLES = 1e7, MAX_VIEW_X = 1e9, MAX_VIEW_PRICE = 1e15,
+            MAX_VIEW_HEIGHT = 2 * MAX_VIEW_PRICE, MIN_VIEW_HEIGHT = 1e-7;
+
+    /**
+     * SM-539: checks a view from a client, a script or a saved world. Every number must be finite, the ranges
+     * positive and of a sensible size.
+     *
+     * @param tag a view in the format of {@link #serializeViewport()}
+     * @return a copy with only the known keys, or null if the chart must not use the view
+     */
+    public static @Nullable CompoundTag checkedViewport(@Nullable CompoundTag tag) {
+        if (tag == null) return null;
+        double x = NbtCompat.getDouble(tag, "viewX"), y = NbtCompat.getDouble(tag, "viewY");
+        double w = NbtCompat.getDouble(tag, "viewW"), h = NbtCompat.getDouble(tag, "viewH");
+        double zoom = NbtCompat.getDouble(tag, "zoom");
+        // every comparison is false for NaN, so NaN is refused too
+        if (!(Math.abs(x) <= MAX_VIEW_X && Math.abs(y) <= MAX_VIEW_PRICE && w > 0 && w <= MAX_VIEW_CANDLES
+                && h >= MIN_VIEW_HEIGHT && h <= MAX_VIEW_HEIGHT && zoom > 0 && zoom <= MAX_VIEW_CANDLES))
+            return null;
+        CompoundTag checked = new CompoundTag();
+        checked.putDouble("viewX", x);
+        checked.putDouble("viewY", y);
+        checked.putDouble("viewW", w);
+        checked.putDouble("viewH", h);
+        checked.putDouble("zoom", zoom);
+        if (tag.contains("candleDeltaMs")) checked.putLong("candleDeltaMs", NbtCompat.getLong(tag, "candleDeltaMs"));
+        if (tag.contains("candleTimeIdx")) checked.putInt("candleTimeIdx", NbtCompat.getInt(tag, "candleTimeIdx"));
+        if (tag.contains("autoScaleY")) checked.putBoolean("autoScaleY", NbtCompat.getBoolean(tag, "autoScaleY"));
+        return checked;
+    }
+
     /**
      * Restores viewport state from a CompoundTag previously created by
      * {@link #serializeViewport()}. Skips auto-centering after applying.
+     * SM-539: a view {@link #checkedViewport} refuses is ignored.
      */
     protected void deserializeViewport(CompoundTag tag) {
-        if (tag == null || tag.isEmpty()) return;
+        tag = checkedViewport(tag);
+        if (tag == null) return;
         chartviewRect.x = NbtCompat.getDouble(tag, "viewX");
         chartviewRect.y = NbtCompat.getDouble(tag, "viewY");
         // T-180: a missing/0 width would draw a zero-width chart until the next scroll. Only the
@@ -1231,8 +1298,8 @@ public class CandlestickChart extends StockMarketGuiElement {
         double minPrice = data.toRealPrice(data.getMinPrice(firstIndexInclusive, lastIndexInclusive));
         double priceDifference = maxPrice - minPrice;
         // SM-386: a flat range (one candle, or a price that never moved) gets 10% of the price around it instead
-        // of a zero-height view
-        double margin = (priceDifference > 0 ? priceDifference : Math.max(maxPrice, 1)) * 0.1;
+        // of a zero-height view (SM-544: also below a price of 1, a pair rate can be 0.001)
+        double margin = (priceDifference > 0 ? priceDifference : maxPrice != 0 ? Math.abs(maxPrice) : 1) * 0.1;
         chartviewRect.y = Math.max(minViewY(), minPrice - margin);
         chartviewRect.height = (maxPrice + margin) - chartviewRect.y;
         autoWidenVertical = true;
@@ -1243,14 +1310,7 @@ public class CandlestickChart extends StockMarketGuiElement {
             int lastIndex = data.getCandles().size();
             int firstIndex = lastIndex - (lastVisibleCandleIndex - firstVisibleCandleIndex);
 
-            double maxPrice = data.toRealPrice(data.getMaxPrice(firstIndex, lastIndex));
-            double minPrice = data.toRealPrice(data.getMinPrice(firstIndex, lastIndex));
-
-            double priceDifference = maxPrice - minPrice;
-
-            chartviewRect.y = Math.max(minViewY(), minPrice - priceDifference * 0.1);
-            chartviewRect.height = Math.max((maxPrice + priceDifference * 0.1) - chartviewRect.y, 0.1);
-            autoWidenVertical = true;
+            applyVerticalFitToRange(firstIndex, lastIndex);
             if (chartviewRect.width > lastIndex) {
                 chartviewRect.width = lastIndex;
             }
@@ -1356,8 +1416,12 @@ public class CandlestickChart extends StockMarketGuiElement {
         return (int) map(time, in1, in2, canvasRect.x + 1, canvasRect.x + canvasRect.width - 1);
     }
 
+    private static final double MAX_PIXEL_OFFSET = 1e6;
+
     public int toCanvasSpaceY(double price) {
-        return (canvasRect.y + 1) - (int) (((price - (chartviewRect.y + chartviewRect.height)) * (canvasRect.height - 2)) / (chartviewRect.height));
+        double offset = ((price - (chartviewRect.y + chartviewRect.height)) * (canvasRect.height - 2)) / (chartviewRect.height);
+        // SM-544: a price far outside a very small range would overflow the int and land on the wrong side
+        return (canvasRect.y + 1) - (int) Math.max(-MAX_PIXEL_OFFSET, Math.min(MAX_PIXEL_OFFSET, offset));
     }
 
     public double fromCanvasSpaceX(int time) {

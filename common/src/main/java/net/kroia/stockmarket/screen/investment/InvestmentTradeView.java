@@ -600,7 +600,13 @@ public class InvestmentTradeView extends StockMarketGuiElement
                                                  int leverage, long price, long orderId)
     {
         return handle(key, BACKEND_INSTANCES.NETWORKING.INDEX_TRADE_REQUEST.sendRequestToServer(
-                new IndexTradeRequest.InputData(accountNr, IndexTrading.indexIdOf(key), kind, amount, isolated, leverage, price, orderId)));
+                new IndexTradeRequest.InputData(accountNr, IndexTrading.indexIdOf(key), kind, amount, isolated, leverage, price, orderId)))
+                .thenApply(r -> {
+                    // SM-538: "the market is closed" would not tell that one of the index's markets is meant
+                    if (kind == IndexTradeRequest.Kind.SET_STOP_LOSS && r == Result.MARKET_CLOSED)
+                        InvestmentUi.showMessage(InvestmentUi.resultText("index_market_closed"));
+                    return r;
+                });
     }
 
     /** Common answer handling: remember the result, learn close-only, show the reason, fetch a fresh snapshot. */
@@ -646,7 +652,11 @@ public class InvestmentTradeView extends StockMarketGuiElement
                     Math.min(attachTpAmount > 0 ? attachTpAmount : Math.abs(i.size()), Math.abs(i.size())),
                     attachTpPrice, i.isolated(), i.leverage());
         if (attachSlPrice != 0)
-            limit(InvestmentLimitOrderRequest.Action.SET_STOP_LOSS, 0, 0, attachSlPrice, i.isolated(), i.leverage());
+            limit(InvestmentLimitOrderRequest.Action.SET_STOP_LOSS, 0, 0, attachSlPrice, i.isolated(), i.leverage()).thenAccept(r -> {
+                // SM-538: the entry is filled already, so say that the position is unprotected, not only why
+                if (r != Result.SUCCESS)
+                    InvestmentUi.showMessage(InvestmentUi.noStopLossText(InvestmentUi.activeMessage()));
+            });
     }
 
     // ── chart tags (take profits, limit entries, stop loss) ─────────────────

@@ -6,6 +6,8 @@ import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.stockmarket.networking.packet.MarketChangedPacket;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.elements.base.ListView;
@@ -29,8 +31,8 @@ import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
@@ -52,22 +54,19 @@ public class ManagementScreen extends StockMarketGuiScreen {
         private static final Component TITLE = Component.translatable(PREFIX +"title");
 
 
-        public static final Component NEW_MARKET_TITLE = Component.translatable(PREFIX + "new_market_title");
-        public static final Component NEW_CUSTOM_MARKET_BUTTON = Component.translatable(PREFIX + "new_custom_market");
-        public static final Component NEW_MARKET_BY_CATEGORY = Component.translatable(PREFIX + "new_market_by_category");
         public static final Component SELECTED_MARKET_TITLE = Component.translatable(PREFIX + "selected_market_title");
         public static final Component REMOVE_MARKET_BUTTON = Component.translatable(PREFIX + "remove_market");
 
         public static final Component ASK_TITLE = Component.translatable(PREFIX + "ask_remove_title");
         public static final Component ASK_MSG = Component.translatable(PREFIX + "ask_remove_message");
+        public static final Component DELETE = Component.translatable(PREFIX + "remove_market");
+        public static final Component MAINTENANCE_ALL_QUESTION = Component.translatable(PREFIX + "maintenance_all.question");
+        public static final Component END_MAINTENANCE_ALL_QUESTION = Component.translatable(PREFIX + "end_maintenance_all.question");
         public static final Component MARKET_SETTINGS = Component.translatable(PREFIX + "market_settings");
         public static final Component MAINTENANCE = Component.translatable(PREFIX + "maintenance");
         /** Shared with MarketSettingsWidget's maintenance checkbox. */
         public static final Component MAINTENANCE_TOOLTIP = Component.translatable("gui." + StockMarketMod.MOD_ID + ".market_settings_widget.maintenance.tooltip");
-        public static final Component TOOLTIP_NEW_CUSTOM_MARKET = Component.translatable(PREFIX + "new_custom_market.tooltip");
-        public static final Component TOOLTIP_NEW_MARKET_BY_CATEGORY = Component.translatable(PREFIX + "new_market_by_category.tooltip");
         public static final Component TOOLTIP_REMOVE_SELECTED_TRADING_PAIR = Component.translatable(PREFIX + "remove_selected_trading_pair.tooltip");
-        //public static final Component TOOLTIP_SELECTED_TRADING_PAIR = Component.translatable(PREFIX + "selected_trading_pair.tooltip");
 
         // "Broken market" placeholder texts: shown when a market's ItemID can no
         // longer be resolved to an ItemStack (dangling registry entry, e.g. caused
@@ -79,19 +78,10 @@ public class ManagementScreen extends StockMarketGuiScreen {
         public static final Component BROKEN_MARKET_TOOLTIP_LINE2 = Component.translatable(PREFIX + "broken_market.tooltip_line2");
 
 
-        public static final Component GENERAL_TITLE = Component.translatable(PREFIX + "general.title");
         public static final Component GENERAL_MAINTENANCE_ALL_MARKETS = Component.translatable(PREFIX + "general.maintenance_all_markets");
         public static final Component GENERAL_MAINTENANCE_ALL_MARKETS_TOOLTIP = Component.translatable(PREFIX + "general.maintenance_all_markets.tooltip");
         public static final Component GENERAL_END_MAINTENANCE_ALL_MARKETS = Component.translatable(PREFIX + "general.end_maintenance_all_markets");
         public static final Component GENERAL_END_MAINTENANCE_ALL_MARKETS_TOOLTIP = Component.translatable(PREFIX + "general.end_maintenance_all_markets.tooltip");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART = Component.translatable(PREFIX + "general.reset_all_markets_price_chart");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART_TOOLTIP = Component.translatable(PREFIX + "general.reset_all_markets_price_chart.tooltip");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART_POPUP_ASK = Component.translatable(PREFIX + "general.reset_all_markets_price_chart_popup_ask");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART_POPUP_MSG = Component.translatable(PREFIX + "general.reset_all_markets_price_chart_popup_msg");
-        public static final Component GENERAL_DELETE_ALL_MARKETS = Component.translatable(PREFIX + "general.delete_all_markets");
-        public static final Component GENERAL_DELETE_ALL_MARKETS_TOOLTIP = Component.translatable(PREFIX + "general.delete_all_markets.tooltip");
-        public static final Component GENERAL_DELETE_ALL_MARKETS_POPUP_ASK = Component.translatable(PREFIX + "general.delete_all_markets_popup_ask");
-        public static final Component GENERAL_DELETE_ALL_MARKETS_POPUP_MSG = Component.translatable(PREFIX + "general.delete_all_markets_popup_msg");
 
         public static final Component PLUGINS_TITLE = Component.translatable(PREFIX + "plugins.title");
         public static final Component PLUGINS_ENABLED = Component.translatable(PREFIX + "plugins.enabled");
@@ -109,10 +99,10 @@ public class ManagementScreen extends StockMarketGuiScreen {
     public static final int elementHeight = 20;
 
     // Tab names
-    private static final String TAB_OVERVIEW = Component.translatable("gui.stockmarket.management_screen.tab_overview").getString();
-    private static final String TAB_CREATE_MARKETS = Component.translatable("gui.stockmarket.create_market_tab.title").getString();
-    private static final String TAB_CREATE_INDEX = Component.translatable("gui.stockmarket.index_admin.tab_create_index").getString();
-    private static final String TAB_PRESETS = Component.translatable("gui.stockmarket.management_screen.tab_presets").getString();
+    private final String TAB_OVERVIEW = Component.translatable("gui.stockmarket.management_screen.tab_overview").getString();
+    private final String TAB_CREATE_MARKETS = Component.translatable("gui.stockmarket.create_market_tab.title").getString();
+    private final String TAB_CREATE_INDEX = Component.translatable("gui.stockmarket.index_admin.tab_create_index").getString();
+    private final String TAB_PRESETS = Component.translatable("gui.stockmarket.management_screen.tab_presets").getString();
 
     // ---- Inner widget classes (used inside OverviewTab) ----
 
@@ -148,34 +138,22 @@ public class ManagementScreen extends StockMarketGuiScreen {
 
 
             removeTradingPairButton = new Button(Texts.REMOVE_MARKET_BUTTON.getString(), this::onRemoveTradingPairButtonClicked);
-            removeTradingPairButton.setBackgroundColor(0xFFe8711c);
-            removeTradingPairButton.setHoverColor(0xFFe04c12);
-            removeTradingPairButton.setPressedColor(0xFFe04c12);
-            removeTradingPairButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
+            GuiColors.setButtonColor(removeTradingPairButton, GuiColors.DANGER);
             removeTradingPairButton.setHoverTooltipSupplier(Texts.TOOLTIP_REMOVE_SELECTED_TRADING_PAIR::getString);
-            removeTradingPairButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             currentItemView = new ItemView();
-            currentItemView.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
-            currentItemView.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             marketSettingsButton = new Button(Texts.MARKET_SETTINGS.getString(), this::onMarketSettingsButtonClicked);
 
             maintenanceCheckBox = new CheckBox(Texts.MAINTENANCE.getString(),this::onMaintenanceCheckBoxChanged);
             maintenanceCheckBox.setTextAlignment(GuiElement.Alignment.CENTER);
             maintenanceCheckBox.setHoverTooltipSupplier(Texts.MAINTENANCE_TOOLTIP::getString);
-            maintenanceCheckBox.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
-            maintenanceCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             endMaintenanceAllMarketsButton = new Button(Texts.GENERAL_END_MAINTENANCE_ALL_MARKETS.getString(), this::onEndMaintenanceAllMarkets);
             endMaintenanceAllMarketsButton.setHoverTooltipSupplier(Texts.GENERAL_END_MAINTENANCE_ALL_MARKETS_TOOLTIP::getString);
-            endMaintenanceAllMarketsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
-            endMaintenanceAllMarketsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             maintenanceAllMarketsButton = new Button(Texts.GENERAL_MAINTENANCE_ALL_MARKETS.getString(), this::onMaintenanceAllMarkets);
             maintenanceAllMarketsButton.setHoverTooltipSupplier(Texts.GENERAL_MAINTENANCE_ALL_MARKETS_TOOLTIP::getString);
-            maintenanceAllMarketsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
-            maintenanceAllMarketsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             this.addChild(selectedMarketLabel);
             this.addChild(removeTradingPairButton);
@@ -185,7 +163,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
             this.addChild(endMaintenanceAllMarketsButton);
             this.addChild(maintenanceAllMarketsButton);
 
-            this.setHeight(5*(elementHeight+spacing));
+            this.setHeight(6*(elementHeight+spacing));
 
             // T-125: per-element disable from T-123 is intentionally removed —
             // an untrusted slave now cannot open the ManagementScreen at all
@@ -234,8 +212,12 @@ public class ManagementScreen extends StockMarketGuiScreen {
             int btnY = hasSelection
                     ? marketSettingsButton.getBottom() + spacing
                     : currentItemView.getBottom() + spacing;
-            endMaintenanceAllMarketsButton.setBounds(padding, btnY, btnW, elementHeight);
-            maintenanceAllMarketsButton.setBounds(endMaintenanceAllMarketsButton.getRight() + spacing, btnY, btnW, elementHeight);
+            // SM-550: side by side only while both labels fit, else one below the other
+            boolean stacked = Math.max(endMaintenanceAllMarketsButton.getTextWidth(endMaintenanceAllMarketsButton.getText()),
+                    maintenanceAllMarketsButton.getTextWidth(maintenanceAllMarketsButton.getText())) + 4 > btnW;
+            endMaintenanceAllMarketsButton.setBounds(padding, btnY, stacked ? width : btnW, elementHeight);
+            maintenanceAllMarketsButton.setBounds(stacked ? padding : endMaintenanceAllMarketsButton.getRight() + spacing,
+                    stacked ? btnY + elementHeight + spacing : btnY, stacked ? width : btnW, elementHeight);
         }
         /**
          * SM-465: shows an index as the selection. Delete retires it, the checkbox is its own maintenance switch and
@@ -291,8 +273,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
             // SM-465 (I13): a market that is a leg of indices gets the warning that lists them
             IndexClient.onMain(IndexClient.list(marketID), contained -> {
                 if (contained != null && !contained.isEmpty())
-                    setScreen(new MarketDeleteWarningDialog(parentScreen, marketID, contained, () -> setScreen(new ManagementScreen())));
-                else setScreen(new ConfirmDeletePopup(parentScreen, marketID));
+                    setScreen(new MarketDeleteWarningDialog(parentScreen, marketID, contained, () -> parentScreen.onMarketRemoved(marketID)));
+                else parentScreen.askDeleteMarket(marketID);
             });
         }
         private void onMarketSettingsButtonClicked()
@@ -321,6 +303,9 @@ public class ManagementScreen extends StockMarketGuiScreen {
             // whenComplete: also after a failed request (no answer; it may have been applied) the tiles
             // re-read the real state from the server. Nothing is undone or resent.
             currentMarket.setMaintenanceAsync(maintenance).whenComplete((success, error) -> {
+                if (error != null || !Boolean.TRUE.equals(success)) // SM-550: tell the admin
+                    Minecraft.getInstance().execute(() -> ScreenNotice.show(
+                            Component.translatable(Texts.PREFIX + "maintenance_failed")));
                 if (error != null || Boolean.TRUE.equals(success)) {
                     Minecraft.getInstance().execute(() -> overviewTab.refreshMarketStates());
                 } else {
@@ -354,10 +339,19 @@ public class ManagementScreen extends StockMarketGuiScreen {
             }
         }
         private void onEndMaintenanceAllMarkets() {
-            setAllMarketsMaintenance(false);
+            askAllMarketsMaintenance(false);
         }
         private void onMaintenanceAllMarkets() {
-            setAllMarketsMaintenance(true);
+            askAllMarketsMaintenance(true);
+        }
+        /** SM-550: both "all markets" buttons ask first. */
+        private void askAllMarketsMaintenance(boolean maintenance) {
+            String action = (maintenance ? Texts.GENERAL_MAINTENANCE_ALL_MARKETS : Texts.GENERAL_END_MAINTENANCE_ALL_MARKETS).getString();
+            QuestionScreen question = new QuestionScreen(parentScreen, action,
+                    (maintenance ? Texts.MAINTENANCE_ALL_QUESTION : Texts.END_MAINTENANCE_ALL_QUESTION).getString(),
+                    action, () -> { setAllMarketsMaintenance(maintenance); parentScreen.resync(); })
+                    .onCancel(parentScreen::resync);
+            setScreen(maintenance ? question.danger() : question);
         }
     }
 
@@ -456,7 +450,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
 
             candlestickChart = new CandlestickChart();
 
-            searchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
+            searchLabel = new Label(Component.translatable("gui.stockmarket.search").getString());
             searchLabel.setAlignment(Label.Alignment.RIGHT);
 
             searchField = new TextBox();
@@ -491,8 +485,6 @@ public class ManagementScreen extends StockMarketGuiScreen {
                     () -> setScreen(new NewsScreen(parent)));
             newsButton.setHeight(elementHeight);
             newsButton.setHoverTooltipSupplier(Texts.NEWS_TOOLTIP::getString);
-            newsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            newsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
             listView.addChild(newsButton);
 
             // SM-450: market statistics (open interest, flow, bank result over time), for those who may open the
@@ -503,8 +495,6 @@ public class ManagementScreen extends StockMarketGuiScreen {
                         () -> InvestmentMarketStatsScreen.open(parent));
                 statsButton.setHeight(elementHeight);
                 statsButton.setHoverTooltipSupplier(() -> Component.translatable("gui.stockmarket.investment.tip.stats_open").getString());
-                statsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-                statsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
                 listView.addChild(statsButton);
             }
 
@@ -518,8 +508,6 @@ public class ManagementScreen extends StockMarketGuiScreen {
                         () -> ModSettingsScreen.open(parent));
                 modSettingsButton.setHeight(elementHeight);
                 modSettingsButton.setHoverTooltipSupplier(Texts.MOD_SETTINGS_TOOLTIP::getString);
-                modSettingsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-                modSettingsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
                 listView.addChild(modSettingsButton);
             }
 
@@ -624,6 +612,12 @@ public class ManagementScreen extends StockMarketGuiScreen {
             itemsTitle.setText(IndexClient.tr("overview.items", items));
             sharesTitle.setText(IndexClient.tr("overview.shares", shares));
             indicesTitle.setText(IndexClient.tr("overview.indices", indexCount));
+        }
+
+        private boolean isMarketListStale() {
+            List<ItemID> available = getAvailableMarkets();
+            return allMarketItems.size() != available.stream().filter(StockMarketGuiElement::isMarketVisible).count()
+                    || !allMarketItems.stream().allMatch(view -> available.contains(view.marketID));
         }
 
         public void refreshMarketList() {
@@ -792,6 +786,8 @@ public class ManagementScreen extends StockMarketGuiScreen {
     // ---- ManagementScreen fields ----
 
     private final TabElement tabElement;
+    private final Label titleLabel = new Label(Texts.TITLE.getString());
+    private final CloseButton closeButton = new CloseButton(this::onClose);
     private final OverviewTab overviewTab;
     private final CreateMarketTab createMarketTab;
     private final CreateIndexTab createIndexTab;
@@ -829,7 +825,17 @@ public class ManagementScreen extends StockMarketGuiScreen {
     public ManagementScreen() {
         super(Texts.TITLE);
 
-        tabElement = new TabElement();
+        tabElement = new TabElement() {
+            /** SM-550: leaving the preset editor with unsaved edits asks first. */
+            @Override
+            public void selectTab(int index) {
+                if (getSelectedTabElement() == presetEditorTab && presetEditorTab != null
+                        && index != getSelectedTab() && presetEditorTab.isUnsaved())
+                    askUnsavedPresets(() -> super.selectTab(index));
+                else
+                    super.selectTab(index);
+            }
+        };
 
         // Overview tab -- wraps existing chart/selector/widgets
         overviewTab = new OverviewTab(this);
@@ -855,7 +861,28 @@ public class ManagementScreen extends StockMarketGuiScreen {
         // T-125: the T-123 red info banner has been removed. See the
         // openScreen() entry guard: untrusted slaves never reach construction.
 
+        addElement(titleLabel);
+        addElement(closeButton);
         addElement(tabElement);
+    }
+
+    /**
+     * SM-550: asks before the market is deleted. Stays on this screen; the lists follow the server's answer.
+     */
+    private void askDeleteMarket(ItemID marketID) {
+        setScreen(new QuestionScreen(this, Texts.ASK_TITLE.getString(), Texts.ASK_MSG.getString(), Texts.DELETE.getString(),
+                () -> getMarketManager().requestDeleteMarket(marketID).thenAccept(success -> Minecraft.getInstance().execute(() -> {
+                    if (success) onMarketRemoved(marketID);
+                })))
+                .danger().onCancel(this::resync));
+    }
+
+    /** A question window is not told about market changes, so this screen reloads when it comes back. */
+    private void resync() {
+        if (selectedMarketID != null && !getAvailableMarkets().contains(selectedMarketID))
+            onMarketRemoved(selectedMarketID);
+        else if (overviewTab.isMarketListStale())
+            overviewTab.refreshMarketList(); // only then: a rebuild loses the scroll position
     }
 
     /**
@@ -890,6 +917,25 @@ public class ManagementScreen extends StockMarketGuiScreen {
     @Override
     public void onClose()
     {
+        // SM-550: unsaved preset edits are asked about first
+        if (presetEditorTab.isUnsaved()) {
+            askUnsavedPresets(this::leave);
+            return;
+        }
+        leave();
+    }
+
+    /** SM-550: "Unsaved changes" of the preset editor; {@code then} runs after discard or a confirmed save. */
+    private void askUnsavedPresets(Runnable then) {
+        setScreen(QuestionScreen.unsavedChanges(this,
+                () -> { presetEditorTab.discard(); then.run(); },
+                () -> presetEditorTab.save(saved -> {
+                    if (saved && net.kroia.modutilities.gui.client.ClientCompat.screen() == this) then.run();
+                })));
+    }
+
+    private void leave()
+    {
         ClientMarket currentMarket = StockMarketGuiElement.getSelectedMarket();
         if(currentMarket != null)
         {
@@ -908,10 +954,12 @@ public class ManagementScreen extends StockMarketGuiScreen {
         int p = StockMarketGuiElement.padding;
         int w = getWidth() - 2 * p;
         int h = getHeight() - 2 * p;
+        int row = StockMarketGuiElement.defaultElementHeight;
+        int s = StockMarketGuiElement.spacing;
 
-        // T-125: banner reserve removed alongside the banner Label itself.
-        // TabElement fills the full available area.
-        tabElement.setBounds(p, p, w, h);
+        titleLabel.setBounds(p, p, w - row - s, row);
+        closeButton.setBounds(p + w - row, p, row, row);
+        tabElement.setBounds(p, p + row + s, w, h - row - s);
     }
 
     /**
@@ -1057,102 +1105,5 @@ public class ManagementScreen extends StockMarketGuiScreen {
                 Texts.BROKEN_MARKET_TOOLTIP_LINE1,
                 Texts.BROKEN_MARKET_TOOLTIP_LINE2)));
         return placeholder;
-    }
-
-    /**
-     * Confirmation popup shown before deleting a market.
-     * Displays the market name, a warning message, and Yes/No buttons.
-     * On confirm, sends the delete request to the server and returns to a fresh ManagementScreen.
-     */
-    private static class ConfirmDeletePopup extends StockMarketGuiScreen {
-        private final ManagementScreen parentScreen;
-        private final ItemID marketID;
-
-        private final Label titleLabel;
-        private final Label msgLabel;
-        private final Button confirmButton;
-        private final Button cancelButton;
-
-        ConfirmDeletePopup(ManagementScreen parent, ItemID marketID) {
-            super(Texts.ASK_TITLE, parent);
-            this.parentScreen = parent;
-            this.marketID = marketID;
-
-            titleLabel = new Label(Texts.ASK_TITLE.getString());
-            titleLabel.setAlignment(Label.Alignment.CENTER);
-
-            msgLabel = new Label(Texts.ASK_MSG.getString());
-            msgLabel.setAlignment(Label.Alignment.CENTER);
-
-            confirmButton = new Button(CommonComponents.GUI_YES.getString(), this::onConfirm);
-            confirmButton.setBackgroundColor(0xFFe8711c);
-            confirmButton.setHoverColor(0xFFe04c12);
-            confirmButton.setPressedColor(0xFFe04c12);
-
-            cancelButton = new Button(CommonComponents.GUI_NO.getString(), this::onCancel);
-
-            addElement(titleLabel);
-            addElement(msgLabel);
-            addElement(confirmButton);
-            addElement(cancelButton);
-        }
-
-        @Override
-        protected void updateLayout(Gui gui) {
-            int p = StockMarketGuiElement.padding;
-            int s = StockMarketGuiElement.spacing;
-            int eh = StockMarketGuiElement.defaultElementHeight;
-
-            int panelW = (int)(getWidth() * 0.4);
-            int panelH = 4 * eh + 5 * s;
-            int panelX = (getWidth() - panelW) / 2;
-            int panelY = (getHeight() - panelH) / 2;
-
-            titleLabel.setBounds(panelX, panelY, panelW, eh);
-            msgLabel.setBounds(panelX, titleLabel.getBottom() + s, panelW, eh * 2);
-
-            int btnW = (panelW - s) / 2;
-            int btnY = msgLabel.getBottom() + s;
-            confirmButton.setBounds(panelX, btnY, btnW, eh);
-            cancelButton.setBounds(confirmButton.getRight() + s, btnY, btnW, eh);
-        }
-
-        private void onConfirm() {
-            getMarketManager().requestDeleteMarket(marketID).thenAccept(success -> {
-                Minecraft.getInstance().execute(() -> {
-                    if (success) {
-                        // Unsubscribe from price updates and deselect
-                        ClientMarket market = getMarket(marketID);
-                        if (market != null) {
-                            market.unsubscribeFromMarketPriceUpdate();
-                        }
-                        StockMarketGuiElement.selectMarket(null);
-                    }
-                    // Return to a fresh ManagementScreen so the market list is refreshed
-                    setScreen(new ManagementScreen());
-                });
-            });
-        }
-
-        private void onCancel() {
-            setScreen(parentScreen);
-        }
-
-        /**
-         * {@inheritDoc}
-         * While this popup is displayed it is the screen receiving market-removed
-         * notifications — forward them to the covered ManagementScreen so its
-         * selection/grid stay consistent when e.g. another admin deletes a market.
-         */
-        @Override
-        public void onMarketRemoved(ItemID removedMarketID) {
-            parentScreen.onMarketRemoved(removedMarketID);
-        }
-
-        /** SM-304/SM-310: forwarded to the covered ManagementScreen, like {@link #onMarketRemoved}. */
-        @Override
-        public void onMarketsChanged(MarketChangedPacket.Kind kind, @Nullable ItemID marketID) {
-            parentScreen.onMarketsChanged(kind, marketID);
-        }
     }
 }

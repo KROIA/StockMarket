@@ -23,6 +23,62 @@ final class InvestmentTable
     /** Row height of the lists. */
     static final int ROW = 12;
 
+    /** Column titles, to see whether a header's words fit (the header widget does not give them out). */
+    private static final java.util.Map<SortableListHeader.Column<?>, String> TITLES = new java.util.WeakHashMap<>();
+
+    /** A flexible column whose title {@link #place} keeps readable. */
+    static <T> SortableListHeader.Column<T> col(String key, float weight, GuiElement.Alignment alignment,
+                                               java.util.Comparator<T> comparator, String tip)
+    {
+        String title = InvestmentUi.tr(key);
+        SortableListHeader.Column<T> c = SortableListHeader.Column.flexible(title, weight, alignment, comparator);
+        TITLES.put(c, title);
+        return tip == null ? c : c.tooltip(InvestmentUi.tr(tip));
+    }
+
+    /**
+     * @param sample a typical cell text of the column
+     * @return the weight that shares a table's width by what each column needs: its title or a typical value
+     */
+    static float need(String key, String sample)
+    {
+        Label probe = InvestmentUi.label("");
+        return Math.max(probe.getTextWidth(InvestmentUi.tr(key)) + 8, probe.getTextWidth(sample) + 6);
+    }
+
+    /** The header font is the larger one: the rows' size as soon as a title does not fit its column. */
+    private static void fitHeader(SortableListHeader<?> header)
+    {
+        header.setTextFontScale(1f);
+        for (int k = 0; k < header.getColumns().size(); k++)
+        {
+            String title = TITLES.get(header.getColumns().get(k));
+            if (title != null && header.getTextWidth(title) + 8 > header.getColumnWidth(k)) // 8: padding + sort arrow
+            {
+                header.setTextFontScale(InvestmentUi.FONT);
+                break;
+            }
+        }
+    }
+
+    /** Replaces the columns of a header (their widths follow the rows' texts) and keeps its sort order. */
+    static <T> void columns(SortableListHeader<T> header, List<SortableListHeader.Column<T>> columns)
+    {
+        int sorted = header.getSortColumn();
+        boolean ascending = header.isAscending();
+        header.setColumns(columns);
+        header.setSort(sorted, ascending);
+        fitHeader(header);
+    }
+
+    /** @return the weight of an item column ({@link #need}): its title or the widest name, so names are not cut */
+    static float needNames(java.util.stream.Stream<String> names)
+    {
+        Label probe = InvestmentUi.label("");
+        int icon = 18; // icon, gap and the name label's padding
+        return Math.max(need("col.item", "Gemstones"), names.mapToInt(n -> probe.getTextWidth(n) + icon).max().orElse(0));
+    }
+
     /** @return a list view whose rows fill its width */
     static VerticalListView listView()
     {
@@ -57,6 +113,7 @@ final class InvestmentTable
             header.addChild(filler);
         }
         filler.setBounds(hw, 0, w - hw, SortableListHeader.DEFAULT_HEIGHT);
+        fitHeader(header);
         list.setBounds(x, header.getBottom(), w, Math.max(0, h - SortableListHeader.DEFAULT_HEIGHT));
     }
 
@@ -158,10 +215,11 @@ final class InvestmentTable
             icon.setItemStack(InvestmentIndices.stack(id));
             icon.setShowTooltip(!InvestmentIndices.isIndex(id));
             name = InvestmentUi.label(InvestmentIndices.name(id));
+            if (tip == null) net.kroia.stockmarket.screen.uiElements.UiTexts.shorten(name);
+            else name.setEllipsisEnabled(true); // the cell has its own hover text
             if (tip != null)
             {
                 setHoverTooltipSupplier(tip);
-                setHoverTooltipFontScale(net.kroia.stockmarket.util.StockMarketGuiElement.hoverToolTipFontSize);
             }
             addChild(icon);
             addChild(name);

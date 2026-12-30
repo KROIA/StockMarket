@@ -3,6 +3,11 @@ package net.kroia.stockmarket.screen.index;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.ItemView;
@@ -67,8 +72,11 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     private final Label createdValue = new Label("");
     private final Label legNote = new Label("");
     private final Label banner = new Label("");
-    private final Button apply = IndexClient.tip(new Button(IndexClient.tr("settings.apply"), this::onApply), "settings.apply.tooltip");
+    private boolean applyEnabled;
+    private final ApplyButton apply = IndexClient.tipText(new ApplyButton(IndexClient.tr("settings.apply"), () -> onApply(() -> {})),
+            () -> IndexClient.tr(applyEnabled ? "settings.apply.tooltip" : "settings.apply.unchanged"));
     private final Button help = IndexClient.tip(new Button("?", () -> IndexClient.openWiki("index-settings")), "help.tooltip");
+    private final CloseButton closeButton = new CloseButton(this::onClose);
     private final Ticker ticker = new Ticker();
     private final List<ClientMarket> subscribed = new ArrayList<>();
 
@@ -81,29 +89,43 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     public IndexSettingsScreen(StockMarketGuiScreen parent, int indexId) {
         super(Component.literal(IndexClient.tr("settings.title")), parent);
         this.indexId = indexId;
-        title.setAlignment(Label.Alignment.CENTER);
-        banner.setTextColor(0xFFFF6060);
-        legNote.setTextColor(0xFFE8901C);
+        banner.setTextColor(GuiColors.ERROR_TEXT);
+        legNote.setTextColor(GuiColors.WARNING_TEXT);
+        IndexClient.tipText(legNote, () -> legNote.getText().isEmpty() ? "" : IndexClient.tr("settings.leg_closes.tooltip"));
         nameBox.setMaxChars(IndexDefinition.MAX_NAME);
         nameBox.setOnTextChanged(t -> refreshButtons());
+        setApplyEnabled(false); // nothing to save until the index is loaded
         maintenance.setOnStateChanged(on -> { if (!loading) setFlag(IndexAdminRequest.Kind.SET_MAINTENANCE, on); });
         allowed.setOnStateChanged(on -> { if (!loading) setFlag(IndexAdminRequest.Kind.SET_ALLOWED, on); });
         for (var e : List.of(title, chart, depth, oiLabel, oiValue, composition, maintenance, allowed, nameLabel, nameBox, iconLabel, iconView, changeIcon,
-                leverageLabel, leverageValue, hoursLabel, hoursValue, createdLabel, createdValue, legNote, banner, apply, help, ticker))
+                leverageLabel, leverageValue, hoursLabel, hoursValue, createdLabel, createdValue, legNote, banner, apply, help, closeButton, ticker))
             addElement(e);
         for (Label l : List.of(oiLabel, nameLabel, iconLabel, leverageLabel, hoursLabel, createdLabel)) l.setAlignment(Label.Alignment.RIGHT);
         reload();
     }
 
+    private boolean closed;
+
     /** Loads the index list and fills the screen. */
     private void reload() {
+        reload(false);
+    }
+
+    /** @param keepEdits true keeps a typed but unsaved name and icon (SM-550: the switches act beside them) */
+    private void reload(boolean keepEdits) {
         IndexClient.onMain(IndexClient.list(ItemID.INVALID_ID), list -> {
+            if (closed) return; // SM-550: a late answer must not subscribe again
             if (list == null) { banner.setText(IndexClient.tr("no_answer")); return; }
             allIndices = list;
+            String name = keepEdits && info != null && !nameBox.getText().trim().equals(info.def().name) ? nameBox.getText() : null;
+            String icon = keepEdits && info != null && !iconText.equals(info.def().icon) ? iconText : null;
             info = null;
             for (IndexTrading.Info i : list) if (i.def().id == indexId) info = i;
             if (info == null) { onClose(); return; } // retired meanwhile
             fill();
+            if (name != null) nameBox.setText(name);
+            if (icon != null) { iconText = icon; iconView.setItemStack(IndexIcons.stackFor(icon)); }
+            refreshButtons();
         });
     }
 
@@ -113,14 +135,15 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         maintenance.setChecked(d.maintenance);
         allowed.setChecked(d.allowed);
         loading = false;
-        title.setText(IndexClient.tr("settings.title_of", d.name));
+        title.setText(IndexClient.tr("settings.title_of", d.name, d.id));
         nameBox.setText(d.name);
         iconText = d.icon;
         iconView.setItemStack(IndexIcons.stackFor(iconText));
         StringBuilder lev = new StringBuilder();
         for (int l : d.leverages) lev.append(lev.length() == 0 ? "" : ", ").append(l).append('x');
         leverageValue.setText(lev.toString());
-        createdValue.setText(new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date(d.createdMs)) + "  -  ID " + d.id);
+        createdValue.setText(IndexClient.tr("settings.created_value",
+                new SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(new Date(d.createdMs)), d.id));
         boolean legClosed = info.state() != IndexTrading.State.OPEN && !d.maintenance && d.allowed;
         legNote.setText(legClosed ? IndexClient.tr("settings.leg_closes") : "");
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
@@ -173,11 +196,16 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         if (info == null) return;
         String name = nameBox.getText().trim();
         String problem = nameProblem(name);
-        nameBox.setTextColor(problem == null ? 0xFFFFFFFF : 0xFFFF6060);
-        boolean changed = !name.equals(info.def().name) || !iconText.equals(info.def().icon);
-        apply.setClickable(changed && problem == null);
+        nameBox.setTextColor(problem == null ? 0xFFFFFFFF : GuiColors.ERROR_TEXT);
+        setApplyEnabled(isUnsaved() && problem == null);
+        apply.setUnsaved(isUnsaved());
         if (problem != null) banner.setText(problem);
         else if (banner.getText().equals(IndexClient.tr("problem.name_taken"))) banner.setText("");
+    }
+
+    /** @return true while the name or icon differs from the server's (SM-550) */
+    private boolean isUnsaved() {
+        return info != null && (!nameBox.getText().trim().equals(info.def().name) || !iconText.equals(info.def().icon));
     }
 
     private String nameProblem(String name) {
@@ -190,7 +218,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     private void setFlag(IndexAdminRequest.Kind kind, boolean on) {
         IndexClient.onMain(IndexClient.admin(IndexClient.flag(kind, indexId, on)), out -> {
             banner.setText(out != null && out.success() ? "" : out == null ? IndexClient.tr("no_answer") : IndexClient.problemText(out.problem()) + " " + out.message());
-            reload();
+            reload(true);
         });
     }
 
@@ -198,17 +226,38 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         IndexIconEditor.open(this, iconText, text -> { iconText = text; iconView.setItemStack(IndexIcons.stackFor(text)); refreshButtons(); });
     }
 
-    private void onApply() {
-        apply.setClickable(false);
+    private void setApplyEnabled(boolean enabled) {
+        applyEnabled = enabled;
+        apply.setClickable(enabled);
+        apply.setInteractive(enabled); // SM-550: greyed, with the reason
+    }
+
+    /** @param onSaved run after the server stored name and icon; a refusal only shows its message */
+    private void onApply(Runnable onSaved) {
+        setApplyEnabled(false);
         IndexClient.onMain(IndexClient.admin(new IndexAdminRequest.InputData(IndexAdminRequest.Kind.EDIT, indexId, nameBox.getText().trim(),
                 iconText, List.of(), List.of(), false)), out -> {
-            if (out != null && out.success()) { banner.setText(""); reload(); }
+            if (out != null && out.success()) { banner.setText(""); reload(); onSaved.run(); }
             else { banner.setText(out == null ? IndexClient.tr("no_answer") : IndexClient.problemText(out.problem())); refreshButtons(); }
         });
     }
 
     @Override
     public void onClose() {
+        if (!isUnsaved()) {
+            leave();
+            return;
+        }
+        QuestionScreen question = QuestionScreen.unsavedChanges(this, this::leave,
+                () -> onApply(() -> { if (ClientCompat.screen() == this) leave(); }));
+        String problem = nameProblem(nameBox.getText().trim());
+        if (problem != null) question.disableAction(problem);
+        ClientCompat.setScreen(question);
+    }
+
+    /** Closes without asking. */
+    private void leave() {
+        closed = true;
         IndexChart.hide(chart, depth, chartProvider);
         chartProvider = null;
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
@@ -220,14 +269,18 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     protected void updateLayout(Gui gui) {
         int w = getWidth() - 2 * P, h = getHeight() - 2 * P;
         int right = w * 3 / 8, depthW = w / 10, chartW = w - right - depthW - S;
-        title.setBounds(P, P, w - EH - S, EH);
-        help.setBounds(P + w - EH, P, EH, EH);
+        title.setBounds(P, P, w - 2 * (EH + S), EH);
+        help.setBounds(P + w - 2 * EH - S, P, EH, EH);
+        closeButton.setBounds(P + w - EH, P, EH, EH);
         int top = title.getBottom() + S;
         int upperH = Math.max(200, (h - EH - S) * 55 / 100);
         chart.setBounds(P, top, chartW, upperH);
         depth.setBounds(chart.getRight(), top, depthW, upperH);
         int rx = depth.getRight() + S, rw = right;
-        int y = top, lw = rw / 3, fx = rx + lw + S, fw = rw - lw - S;
+        int y = top, lw = rw / 3;
+        for (Label l : List.of(oiLabel, nameLabel, iconLabel, leverageLabel, hoursLabel, createdLabel))
+            lw = Math.max(lw, Math.min(rw / 2, l.getTextWidth(l.getText()) + 2 * l.getPadding() + S));
+        int fx = rx + lw + S, fw = rw - lw - S;
         maintenance.setBounds(rx, y, rw, EH);
         allowed.setBounds(rx, y += EH + S, rw, EH);
         nameLabel.setBounds(rx, y += EH + S, lw, EH);
