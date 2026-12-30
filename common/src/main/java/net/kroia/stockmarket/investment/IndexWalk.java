@@ -1,5 +1,7 @@
 package net.kroia.stockmarket.investment;
 
+import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
+
 /**
  * SM-462: the walk of an index (design section 17.1). Pure arithmetic, no game state, so it is tested offline.
  * <p>
@@ -81,6 +83,8 @@ public final class IndexWalk
         double netMoney = 0, gross = 0; // netMoney: Σ sign(q) × leg money; double keeps the average exact enough
         long endPrice = 0;
         int limiting = -1;
+        MatchingEngine.Rounding[] rounding = new MatchingEngine.Rounding[n]; // SM-554: per leg order, like the execution
+        for (int i = 0; i < n; i++) rounding[i] = new MatchingEngine.Rounding(sideIsAsk(quantities[i], buy));
 
         while (steps < maxSteps)
         {
@@ -106,7 +110,7 @@ public final class IndexWalk
                 for (int i = 0; i < n; i++)
                 {
                     long v = chunk * Math.abs(quantities[i]) * step;
-                    long m = Math.round((double) v * depths[i].prices()[level[i]] / scaleFactor);
+                    long m = rounding[i].cost(depths[i].prices()[level[i]], v);
                     vol[i] += v;
                     money[i] += m;
                     left[i] -= v;
@@ -126,6 +130,8 @@ public final class IndexWalk
             long stepGross = 0;
             double stepPrice = 0;
             boolean enough = true;
+            MatchingEngine.Rounding[] tried = new MatchingEngine.Rounding[n];
+            for (int i = 0; i < n; i++) tried[i] = rounding[i].copy();
             for (int i = 0; i < n && enough; i++)
             {
                 long need = Math.abs(quantities[i]) * step;
@@ -133,7 +139,9 @@ public final class IndexWalk
                 {
                     if (lv[i] >= depths[i].volumes().length) { limiting = i; enough = false; break; }
                     long take = Math.min(need, lf[i]);
-                    stepMoney[i] += Math.round((double) take * depths[i].prices()[lv[i]] / scaleFactor);
+                    stepMoney[i] += tried[i].cost(depths[i].prices()[lv[i]], take);
+                    // SM-554: the step's price is the exact one, the carried fraction must not move it past a limit
+                    stepPrice += Integer.signum(quantities[i]) * (double) depths[i].prices()[lv[i]] * take / step;
                     lf[i] -= take;
                     need -= take;
                     if (lf[i] == 0)
@@ -143,7 +151,6 @@ public final class IndexWalk
                     }
                 }
                 stepGross += stepMoney[i];
-                stepPrice += Integer.signum(quantities[i]) * stepMoney[i] * (double) scaleFactor / step;
             }
             if (!enough) break;
             long stepIndexPrice = Math.round(stepPrice);
@@ -157,6 +164,7 @@ public final class IndexWalk
             }
             gross += stepGross;
             level = lv;
+            rounding = tried;
             left = lf;
             steps++;
             endPrice = stepIndexPrice;

@@ -161,7 +161,6 @@ public class InvestmentMarketList extends StockMarketGuiElement
             setHoverTooltipSupplier(() -> tip.get()
                     + (held ? "\n" + InvestmentUi.tr("market_list.held") : "")
                     + (closeOnly ? "\n" + InvestmentUi.tr("market_list.close_only") : ""));
-            setHoverTooltipFontScale(hoverToolTipFontSize);
         }
 
         @Override

@@ -177,6 +177,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket m = markets.get(marketID);
         if (m == null)
         {
+            if (marketsBlocked()) return null;
             // the number of an item the server refused to register (BS-370)
             if (!marketID.isValid()) {
                 warn("Cannot create market for an invalid item number");
@@ -250,7 +251,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     @Override
     public @Nullable IServerMarket createMarketWithConfig(@NotNull ItemID marketID, @NotNull MarketConfig cfg)
     {
-        if (markets.containsKey(marketID)) {
+        if (markets.containsKey(marketID) || marketsBlocked()) {
             return null;
         }
         if (!marketID.isValid()) { // see createMarket(ItemID)
@@ -308,6 +309,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     {
         ServerMarket market = markets.get(marketID);
         if (market == null) return false;
+        if (investmentsBlocked()) {
+            warn("Refused to delete the market of " + marketID + ": the saved investments could not be read");
+            return false;
+        }
 
         // Close market: cancels and refunds every player order (book and input buffers) and the
         // inter-market orders via callback. SM-269: also when the market already is under
@@ -471,6 +476,20 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         net.minecraft.network.chat.Component notice = wrongItemNotice(playerUUID);
         if (notice != null)
             net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(playerUUID), notice);
+        // BS-378: the user list may be the unreadable part, so server operators get the line too
+        net.minecraft.network.chat.Component failed = BACKEND_INSTANCES.DATA_MANAGER == null
+                ? null : BACKEND_INSTANCES.DATA_MANAGER.loadFailureNotice();
+        if (failed != null && (isStockmarketAdmin(playerUUID) || isOperator(playerUUID)))
+            net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(playerUUID), failed);
+    }
+
+    private static boolean isOperator(UUID playerUUID)
+    {
+        var server = net.kroia.modutilities.UtilitiesPlatform.getServer();
+        var player = server == null ? null : server.getPlayerList().getPlayer(playerUUID);
+        return player != null && net.kroia.modutilities.PermissionCompat.hasPermission(player,
+                net.kroia.stockmarket.util.StockMarketPermissions.NOTIFY,
+                net.kroia.stockmarket.util.StockMarketPermissions.FALLBACK_LEVEL);
     }
 
     /**
@@ -1287,6 +1306,17 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             return;
         }
 
+        // SM-547: less is locked after an admin set the balance below the locked amount. unlockAmount would refuse the
+        // whole amount and the rest would stay locked for good, so release what is there.
+        long locked = itemBank.getLockedBalance();
+        if (toUnlock > locked)
+        {
+            warn("Inter-market order on account " + order.getBankAccountNr() + " should unlock " + toUnlock
+                    + " items but only " + locked + " are locked; unlocking " + locked);
+            toUnlock = locked;
+            if (toUnlock <= 0) return;
+        }
+
         BankStatus status = itemBank.unlockAmount(toUnlock);
         if (status != BankStatus.SUCCESS)
         {
@@ -1406,11 +1436,12 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket market = markets.get(currency);
         if (market == null) return false;
         boolean already = market.isUnderMaintenance() && CURRENCY_MARKET_REASON.equals(market.getMaintenanceReason());
+        // BS-378: before the "already" return, positions that were unreadable then are closed at a later start
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(currency, "now the trading currency");
         if (already) return false;
         warn("The market of " + currency + " is the trading currency: put into maintenance, orders cancelled, positions closed");
         market.setMaintenance(true, CURRENCY_MARKET_REASON); // cancels + refunds player and inter-market orders
-        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
-            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(currency, "now the trading currency");
         return true;
     }
 
@@ -1537,6 +1568,36 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         metaListTag.add(metaTag);
         listTags.put("meta", metaListTag);
         return success;
+    }
+
+    /** BS-378: while true no market may go away or change its item: the unread positions could not follow. */
+    public boolean investmentsBlocked()
+    {
+        return BACKEND_INSTANCES.INVESTMENT_MANAGER != null && BACKEND_INSTANCES.INVESTMENT_MANAGER.isLoadBlocked();
+    }
+
+    /** BS-378: tells an admin whose delete or reopen was refused why; does nothing while the investments are fine. */
+    public void tellRefused(@Nullable UUID player)
+    {
+        if (player != null && investmentsBlocked())
+            net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(player),
+                    net.minecraft.network.chat.Component.translatable("message.stockmarket.investments_unreadable_refused"));
+    }
+
+    /** BS-378: a new market would be lost, and money locked in it would never be released. */
+    private boolean marketsBlocked()
+    {
+        if (BACKEND_INSTANCES.DATA_MANAGER == null || !BACKEND_INSTANCES.DATA_MANAGER.isMarketsBlocked())
+            return false;
+        warn("Cannot create a market: the saved markets or settings could not be read (see the log above)");
+        return true;
+    }
+
+    /** BS-378: drops the loaded markets and inter-market orders without cancelling: their locks stay in the bank. */
+    public void unloadMarkets()
+    {
+        markets.clear();
+        pendingInterMarketOrders.clear();
     }
 
     /** Test helper: the live market instances, to put back after a reload with {@link #test_setMarkets}. */

@@ -4,6 +4,10 @@ import io.netty.buffer.ByteBuf;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.screens.InfoScreen;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.client.GuiScreen;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
@@ -14,6 +18,7 @@ import net.kroia.stockmarket.news.NewsUiFormatting;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
 import net.kroia.stockmarket.pluginsystem.plugins.NewsPlugin;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.stockmarket.screen.uiElements.NewsPictureElement;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
@@ -33,6 +38,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.Locale;
 import java.util.Map;
 
@@ -130,6 +136,8 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         public static final Component TRIGGER = Component.translatable(PREFIX + "trigger");
         public static final Component RELOAD = Component.translatable(PREFIX + "reload");
         public static final Component STOP_ALL = Component.translatable(PREFIX + "stop_all");
+        public static final Component STOP_ALL_TITLE = Component.translatable(PREFIX + "stop_all_confirm_title");
+        public static final Component STOP_ALL_MESSAGE = Component.translatable(PREFIX + "stop_all_confirm_message");
         // SM-411: reset stacked permanent news
         public static final Component RESET_STACKED = Component.translatable(PREFIX + "reset_stacked");
         public static final Component RESET_STACKED_TOOLTIP = Component.translatable(PREFIX + "reset_stacked.tooltip");
@@ -386,8 +394,8 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     static final int COLOR_NEUTRAL_GRAY = 0xFFD4D4D4;
     static final int COLOR_PENDING_ORANGE = 0xFFFFB84D;
     /** Status label colors for successful / failed admin operation responses. */
-    static final int COLOR_STATUS_OK = 0xFFA8F0A8;
-    static final int COLOR_STATUS_ERROR = 0xFFFF9C94;
+    static final int COLOR_STATUS_OK = GuiColors.SUCCESS_TEXT;
+    static final int COLOR_STATUS_ERROR = GuiColors.ERROR_TEXT;
     /** Near-white for secondary text (news body text, market names). */
     static final int COLOR_TEXT_SECONDARY = 0xFFEDEDED;
 
@@ -440,7 +448,9 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     private final CheckBox newsEnabledCheckBox;
     private final Label sensitivityLabel;
     private final TextBox sensitivityTextBox;
-    private final Button applyButton;
+    private final ApplyButton applyButton;
+    /** SM-550: completes when the master answered the scheduler change (true = accepted). */
+    private @Nullable CompletableFuture<Boolean> schedulerSave;
     private final Button applyAllButton;
     private final ItemSelectionView marketSelectionView;
     /** Small price-history chart of the selected market (bottom right, T-085). */
@@ -492,14 +502,12 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         stopAllButton = new Button(Texts.STOP_ALL.getString(), this::onStopAllClicked);
         resetStackedButton = new Button(Texts.RESET_STACKED.getString(), this::onResetStackedClicked);
         resetStackedButton.setHoverTooltipSupplier(Texts.RESET_STACKED_TOOLTIP::getString);
-        resetStackedButton.setHoverTooltipFontScale(hoverToolTipFontSize);
 
         adminStatusLabel = new Label("");
         adminStatusLabel.setTextColor(COLOR_NEUTRAL_GRAY);
         // SM-365: full text on hover while the label shows it truncated
         adminStatusLabel.setHoverTooltipSupplier(
                 () -> adminStatusLabel.getText().equals(statusMessage) ? null : statusMessage);
-        adminStatusLabel.setHoverTooltipFontScale(hoverToolTipFontSize);
 
         eventListView = new VerticalListView();
         LayoutVertical eventLayout = new LayoutVertical(0, spacing, true, false);
@@ -542,7 +550,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         // news-disabled market is excluded from eligibility AND from active impacts).
         // The editor sits at the right window edge — anchor the tooltip's top-RIGHT
         // corner at the mouse so it expands leftwards and cannot clip outside.
-        setupRightAnchoredTooltip(newsEnabledCheckBox, Texts.NEWS_ENABLED_TOOLTIP);
+        setupTooltip(newsEnabledCheckBox, Texts.NEWS_ENABLED_TOOLTIP);
 
         sensitivityLabel = new Label(Texts.SENSITIVITY.getString());
         sensitivityLabel.setAlignment(Label.Alignment.RIGHT);
@@ -550,12 +558,12 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         // Negative sensitivity is allowed (inverts impacts, like a negative weightFactor)
         sensitivityTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, true, 10, 6));
         sensitivityTextBox.setText(NewsPlugin.DEFAULT_SENSITIVITY, 6);
-        setupRightAnchoredTooltip(sensitivityTextBox, Texts.SENSITIVITY_TOOLTIP);
-        setupRightAnchoredTooltip(sensitivityLabel, Texts.SENSITIVITY_TOOLTIP);
+        setupTooltip(sensitivityTextBox, Texts.SENSITIVITY_TOOLTIP);
+        setupTooltip(sensitivityLabel, Texts.SENSITIVITY_TOOLTIP);
 
-        applyButton = new Button(Texts.APPLY.getString(), this::onApplySettings);
+        applyButton = new ApplyButton(Texts.APPLY.getString(), this::onApplySettings);
         applyAllButton = new Button(ApplyAllTexts.APPLY_ALL.getString(), () -> confirmApplyToAllMarkets(readSettings()));
-        setupRightAnchoredTooltip(applyAllButton, ApplyAllTexts.APPLY_ALL_TOOLTIP);
+        setupTooltip(applyAllButton, ApplyAllTexts.APPLY_ALL_TOOLTIP);
 
         // T-086: group the editor controls in an outlined frame so it reads as one
         // unit — Apply commits exactly the checkbox + sensitivity inside the frame.
@@ -588,11 +596,9 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
     }
 
     /** Attaches a right-anchored hover tooltip (expands leftwards, never clips). */
-    private static void setupRightAnchoredTooltip(
+    private static void setupTooltip(
             net.kroia.modutilities.gui.elements.base.GuiElement element, Component tooltip) {
         element.setHoverTooltipSupplier(tooltip::getString);
-        element.setHoverTooltipFontScale(hoverToolTipFontSize);
-        element.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
     }
 
     @Override
@@ -710,7 +716,83 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
      * @param item the selected item stack
      */
     private void onMarketSelected(ItemStack item) {
-        ItemID.getOrRegisterFromItemStackClientSide(item).thenAccept(this::bindSelectedMarket);
+        ItemID.getOrRegisterFromItemStackClientSide(item).thenAccept(this::chooseMarket);
+    }
+
+    /** The user chose another market: its values replace the editor, so unsaved edits are asked about (SM-550). */
+    public void chooseMarket(ItemID marketID) {
+        Runnable bind = () -> {
+            bindSelectedMarket(marketID);
+            markFormSaved();
+        };
+        if (!formChanged())
+            bind.run();
+        else if (!marketID.equals(selectedMarketID))
+            guardForm(ClientCompat.screen(), bind); // the scheduler edits have nothing to do with the market
+    }
+
+    @Override
+    public void takeEditsFrom(PluginGuiElement<NewsPlugin.Settings, NewsPlugin.RuntimeStreamData> old) {
+        super.takeEditsFrom(old);
+        if (old instanceof NewsPluginGuiElement news) schedulerTab.takeEditsFrom(news.schedulerTab);
+    }
+
+    /** Types into the scheduler's minimum box, as a user would (GUI tests). */
+    public void typeSchedulerMin(String text) {
+        schedulerTab.minBox.setText(text);
+        schedulerTab.minEdited = schedulerTab.isEdited(text, schedulerTab.confirmedState.minSecondsBetweenEvents());
+    }
+
+    /** @return what the scheduler's minimum box shows (GUI tests) */
+    public String getSchedulerMinText() {
+        return schedulerTab.minBox.getText();
+    }
+
+    /** @return true if the scheduler tab holds edits (GUI tests) */
+    public boolean hasSchedulerEdits() {
+        return schedulerTab.hasEdits();
+    }
+
+    @Override
+    protected NewsPlugin.Settings readForm() {
+        return readSettings();
+    }
+
+    @Override
+    protected @Nullable ItemID formMarket() {
+        return selectedMarketID;
+    }
+
+    @Override
+    protected void showSettings(NewsPlugin.Settings settings) {
+        newsEnabledCheckBox.setChecked(settings.newsEnabled());
+        sensitivityTextBox.setText(settings.sensitivity(), 6);
+    }
+
+    // The scheduler tab is a second form of this element: it counts, is discarded and is saved with it (SM-550)
+    @Override
+    public boolean hasUnsavedChanges() {
+        return super.hasUnsavedChanges() || schedulerTab.hasEdits();
+    }
+
+    @Override
+    public void discardChanges() {
+        super.discardChanges();
+        if (schedulerTab.hasEdits()) schedulerTab.restoreConfirmedValues();
+    }
+
+    @Override
+    public CompletableFuture<Boolean> saveChanges() {
+        CompletableFuture<Boolean> market = super.saveChanges();
+        if (!schedulerTab.hasEdits()) return market;
+        CompletableFuture<Boolean> scheduler = schedulerSave = new CompletableFuture<>();
+        schedulerTab.onApplyScheduler();
+        return market.thenCombine(scheduler, Boolean::logicalAnd);
+    }
+
+    private void completeSchedulerSave(boolean success) {
+        if (schedulerSave != null) schedulerSave.complete(success);
+        schedulerSave = null;
     }
 
     /**
@@ -772,8 +854,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         if (settings == null) {
             settings = NewsPlugin.Settings.createDefault();
         }
-        newsEnabledCheckBox.setChecked(settings.newsEnabled());
-        sensitivityTextBox.setText(settings.sensitivity(), 6);
+        showSettings(settings);
     }
 
     /**
@@ -808,9 +889,11 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
      * Stop all: hard-stops every active event (T-093 semantics — influence removed in
      * any phase, full cooldowns restarted; audited server-side).
      */
-    private void onStopAllClicked() {
-        sendAdminRequest(new NewsAdminRequest.InputData(
-                NewsAdminRequest.Op.STOP, NewsAdminRequest.STOP_ALL, "", null), false, true);
+    public void onStopAllClicked() {
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(), Texts.STOP_ALL_TITLE.getString(),
+                Texts.STOP_ALL_MESSAGE.getString(), Texts.STOP_ALL.getString(),
+                () -> sendAdminRequest(new NewsAdminRequest.InputData(
+                        NewsAdminRequest.Op.STOP, NewsAdminRequest.STOP_ALL, "", null), false, true)).danger());
     }
 
     /**
@@ -883,9 +966,8 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         Component title = unmet.isEmpty()
                 ? Texts.CONFIRM_TRIGGER_TITLE : Texts.CONFIRM_TRIGGER_REQUIREMENTS_TITLE;
         String eventId = fresh.id();
-        Screen current = net.kroia.modutilities.gui.client.ClientCompat.screen();
-        GuiScreen.setScreen(NewsDialogScreen.confirmDialog(current, title, lines,
-                Texts.CONFIRM_TRIGGER_YES, () -> sendTrigger(eventId)));
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(), title.getString(),
+                String.join("\n", lines), Texts.CONFIRM_TRIGGER_YES.getString(), () -> sendTrigger(eventId)));
     }
 
     /** Sends the TRIGGER op for one definition id (audited server-side). */
@@ -974,6 +1056,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                                 schedulerTab.clearEditedFlags(); // may have been applied: the 500 ms stream shows the real values
                             else
                                 schedulerTab.restoreConfirmedValues(); // not sent: nothing changed
+                            completeSchedulerSave(false);
                         }
                         return;
                     }
@@ -981,7 +1064,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                     // counts the reply carries (the server's message is the English one for commands)
                     String message = input.op() == NewsAdminRequest.Op.LIST && response.success()
                             ? NewsAdminRequest.listStatusText(response).getString()
-                            : response.message();
+                            : refusalText(response.message());
                     boolean truncated = showStatus(message, response.success());
                     if (printLinesToChat) {
                         Minecraft mc = Minecraft.getInstance();
@@ -1008,6 +1091,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                             // the last confirmed values (T-082 contract).
                             schedulerTab.restoreConfirmedValues();
                         }
+                        completeSchedulerSave(response.success());
                     }
                     // T-085: full text in an OK dialog when the one-liner is not the
                     // whole story. Chat-printed responses (Reload) already carry their
@@ -1034,10 +1118,23 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                         if (!printLinesToChat) {
                             dialogLines.addAll(response.lines());
                         }
-                        GuiScreen.setScreen(NewsDialogScreen.okDialog(screenAtSend,
-                                Texts.STATUS_DIALOG_TITLE, dialogLines));
+                        ClientCompat.setScreen(new InfoScreen(screenAtSend,
+                                Texts.STATUS_DIALOG_TITLE.getString(), String.join("\n", dialogLines)));
                     }
                 });
+    }
+
+    /** The server's refusals (English, shared with the commands) in the client's language. */
+    private static String refusalText(String message) {
+        String key = switch (message) {
+            case NewsAdminRequest.NOT_MASTER -> "not_master";
+            case NewsAdminRequest.UNTRUSTED_SLAVE -> "untrusted_slave";
+            case NewsAdminRequest.NOT_ADMIN -> "not_admin";
+            case NewsAdminRequest.NO_PLUGIN -> "no_plugin";
+            default -> null;
+        };
+        return key == null ? message
+                : Component.translatable("gui." + StockMarketMod.MOD_ID + ".news_plugin.refused." + key).getString();
     }
 
     /**
@@ -1297,6 +1394,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
 
     @Override
     protected void render() {
+        applyButton.setUnsaved(formChanged()); // SM-550
     }
 
     // ── Inner containers ─────────────────────────────────────────────────
@@ -1351,7 +1449,6 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             noDefinitionsLabel.setAlignment(Label.Alignment.CENTER);
             noDefinitionsLabel.setTextColor(COLOR_NEUTRAL_GRAY);
             filterField.setHoverTooltipSupplier(Texts.FILTER_TOOLTIP::getString);
-            filterField.setHoverTooltipFontScale(hoverToolTipFontSize);
             filterField.setOnTextChanged(s -> rebuildRows());
             addChild(filterLabel);
             addChild(filterField);
@@ -1457,19 +1554,18 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             enabledBox.setChecked(details.enabled());
             enabledBox.setOnStateChanged(this::onToggleRequested);
             enabledBox.setHoverTooltipSupplier(Texts.ENABLE_EVENT_TOOLTIP::getString);
-            enabledBox.setHoverTooltipFontScale(hoverToolTipFontSize);
             addChild(enabledBox);
 
             // T-085: per-row admin actions. The buttons sit at the right row edge —
             // right-anchored tooltips expand leftwards and cannot clip.
             rowTriggerButton = new Button(Texts.TRIGGER.getString(),
                     () -> requestTrigger(details));
-            setupRightAnchoredTooltip(rowTriggerButton, Texts.ROW_TRIGGER_TOOLTIP);
+            setupTooltip(rowTriggerButton, Texts.ROW_TRIGGER_TOOLTIP);
             addChild(rowTriggerButton);
 
             resetCooldownButton = new Button(Texts.RESET_COOLDOWN.getString(),
                     () -> requestResetCooldown(details));
-            setupRightAnchoredTooltip(resetCooldownButton, Texts.RESET_COOLDOWN_TOOLTIP);
+            setupTooltip(resetCooldownButton, Texts.RESET_COOLDOWN_TOOLTIP);
             // Hidden (disabled elements neither render nor receive input) while the
             // snapshot reports no cooldown — the button is meaningless then.
             resetCooldownButton.setEnabled(details.cooldownRemainingMs() > 0);
@@ -1478,7 +1574,6 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             String tooltip = headline + "\n" + Texts.eventId(details.id()).getString()
                     + "\n" + Texts.ROW_DETAILS_TOOLTIP.getString();
             setHoverTooltipSupplier(() -> tooltip);
-            setHoverTooltipFontScale(hoverToolTipFontSize);
         }
 
         /**
@@ -1590,7 +1685,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         private final TextBox maxBox = new TextBox();
         private final TextBox globalBox = new TextBox();
         private final TextBox perMarketBox = new TextBox();
-        private final Button applySchedulerButton;
+        private final ApplyButton applySchedulerButton;
         private final Button resetSchedulerButton;
         private final Label upcomingTitle = new Label(Texts.UPCOMING_TITLE.getString());
         private final TimelinePanel timelinePanel = new TimelinePanel();
@@ -1628,22 +1723,19 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             perMarketBox.setOnTextChanged(text ->
                     perMarketEdited = isEdited(text, confirmedState.maxActiveEventsPerMarket()));
 
-            // Tooltips: the boxes sit in the right half of the left column — anchor
-            // the tooltip's top-RIGHT corner at the mouse so it expands leftwards and
-            // cannot clip outside the window (ModSettingsScreen pattern).
-            setupRightAnchoredTooltip(minBox, Texts.SCHED_MIN_TOOLTIP);
-            setupRightAnchoredTooltip(maxBox, Texts.SCHED_MAX_TOOLTIP);
-            setupRightAnchoredTooltip(globalBox, Texts.SCHED_MAX_GLOBAL_TOOLTIP);
-            setupRightAnchoredTooltip(perMarketBox, Texts.SCHED_MAX_PER_MARKET_TOOLTIP);
-            setupRightAnchoredTooltip(minLabel, Texts.SCHED_MIN_TOOLTIP);
-            setupRightAnchoredTooltip(maxLabel, Texts.SCHED_MAX_TOOLTIP);
-            setupRightAnchoredTooltip(globalLabel, Texts.SCHED_MAX_GLOBAL_TOOLTIP);
-            setupRightAnchoredTooltip(perMarketLabel, Texts.SCHED_MAX_PER_MARKET_TOOLTIP);
+            setupTooltip(minBox, Texts.SCHED_MIN_TOOLTIP);
+            setupTooltip(maxBox, Texts.SCHED_MAX_TOOLTIP);
+            setupTooltip(globalBox, Texts.SCHED_MAX_GLOBAL_TOOLTIP);
+            setupTooltip(perMarketBox, Texts.SCHED_MAX_PER_MARKET_TOOLTIP);
+            setupTooltip(minLabel, Texts.SCHED_MIN_TOOLTIP);
+            setupTooltip(maxLabel, Texts.SCHED_MAX_TOOLTIP);
+            setupTooltip(globalLabel, Texts.SCHED_MAX_GLOBAL_TOOLTIP);
+            setupTooltip(perMarketLabel, Texts.SCHED_MAX_PER_MARKET_TOOLTIP);
 
-            applySchedulerButton = new Button(Texts.SCHED_APPLY.getString(), this::onApplyScheduler);
+            applySchedulerButton = new ApplyButton(Texts.SCHED_APPLY.getString(), this::onApplyScheduler);
             resetSchedulerButton = new Button(Texts.SCHED_RESET.getString(), this::onResetScheduler);
-            setupRightAnchoredTooltip(applySchedulerButton, Texts.SCHED_APPLY_TOOLTIP);
-            setupRightAnchoredTooltip(resetSchedulerButton, Texts.SCHED_RESET_TOOLTIP);
+            setupTooltip(applySchedulerButton, Texts.SCHED_APPLY_TOOLTIP);
+            setupTooltip(resetSchedulerButton, Texts.SCHED_RESET_TOOLTIP);
 
             upcomingTitle.setAlignment(Label.Alignment.CENTER);
 
@@ -1749,6 +1841,25 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                             false)), false, true);
         }
 
+        /** Shows the unsaved edits of the tab this one replaces (plugin list rebuild) again. */
+        void takeEditsFrom(SchedulerTab old) {
+            if (!old.hasEdits()) return;
+            confirmedState = old.confirmedState;
+            restoreConfirmedValues(); // the boxes the admin did not touch
+            minEdited = old.minEdited;
+            maxEdited = old.maxEdited;
+            globalEdited = old.globalEdited;
+            perMarketEdited = old.perMarketEdited;
+            if (minEdited) minBox.setText(old.minBox.getText());
+            if (maxEdited) maxBox.setText(old.maxBox.getText());
+            if (globalEdited) globalBox.setText(old.globalBox.getText());
+            if (perMarketEdited) perMarketBox.setText(old.perMarketBox.getText());
+        }
+
+        boolean hasEdits() {
+            return minEdited || maxEdited || globalEdited || perMarketEdited;
+        }
+
         /** Reset-to-file: clears all four admin overrides ({@code resetAll}). */
         private void onResetScheduler() {
             sendAdminRequest(new NewsAdminRequest.InputData(
@@ -1785,6 +1896,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
 
         @Override
         protected void render() {
+            applySchedulerButton.setUnsaved(hasEdits()); // SM-550
         }
     }
 
@@ -1805,9 +1917,6 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         TimelinePanel() {
             setEnableBackground(true);
             setHoverTooltipSupplier(Texts.UPCOMING_TOOLTIP::getString);
-            setHoverTooltipFontScale(hoverToolTipFontSize);
-            // T-085 (user request): anchor the tooltip's top-LEFT corner at the mouse.
-            setHoverTooltipMousePositionAlignment(Alignment.TOP_LEFT);
         }
 
         /** @return the timeline slot index <b>rendered</b> at the given panel-relative y, or -1 */
@@ -1901,7 +2010,6 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
                 String tooltip = stack.getHoverName().getString() + "\n"
                         + Texts.ICON_SELECT_TOOLTIP.getString();
                 setHoverTooltipSupplier(() -> tooltip);
-                setHoverTooltipFontScale(hoverToolTipFontSize);
             }
         }
 
@@ -1916,7 +2024,7 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
         @Override
         protected boolean mouseClickedOverElement(int button) {
             if (button == net.kroia.modutilities.gui.InputConstants.MOUSE_BUTTON_LEFT && marketID != null) {
-                bindSelectedMarket(marketID);
+                chooseMarket(marketID);
                 return true; // consumed — the row click (details screen) must not fire
             }
             return false;
@@ -2053,7 +2161,6 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             String tooltip = headline + "\n" + Texts.eventId(event.eventId()).getString();
             setHoverTooltipSupplier(() -> detailsFor(eventId) != null
                     ? tooltip + "\n" + Texts.ROW_DETAILS_TOOLTIP.getString() : tooltip);
-            setHoverTooltipFontScale(hoverToolTipFontSize);
 
             int maxFactorW = 0;
             for (NewsPlugin.RuntimeStreamData.MarketFactor market : event.markets()) {
@@ -2082,12 +2189,12 @@ public class NewsPluginGuiElement extends PluginGuiElement<NewsPlugin.Settings, 
             boolean adminDataAvailable = detailsFor(eventId) != null;
             skipPhaseButton = new Button(Texts.ROW_SKIP_PHASE.getString(),
                     () -> requestSkipPhase(eventId));
-            setupRightAnchoredTooltip(skipPhaseButton, Texts.ROW_SKIP_PHASE_TOOLTIP);
+            setupTooltip(skipPhaseButton, Texts.ROW_SKIP_PHASE_TOOLTIP);
             skipPhaseButton.setEnabled(adminDataAvailable);
             addChild(skipPhaseButton);
             stopButton = new Button(Texts.ROW_STOP.getString(),
                     () -> requestStopEvent(eventId));
-            setupRightAnchoredTooltip(stopButton, Texts.ROW_STOP_TOOLTIP);
+            setupTooltip(stopButton, Texts.ROW_STOP_TOOLTIP);
             stopButton.setEnabled(adminDataAvailable);
             addChild(stopButton);
             actionButtonW = Math.max(getTextWidth(Texts.ROW_SKIP_PHASE.getString()),

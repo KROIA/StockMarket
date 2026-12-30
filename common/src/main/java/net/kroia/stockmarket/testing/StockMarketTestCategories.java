@@ -143,6 +143,11 @@ public class StockMarketTestCategories {
             "SM-440: the investment trade view opens on a fixture market with its key widgets; an isolated order without isolated balance highlights Add; a cross short market order placed through the panel reaches the server and fixes margin mode and leverage; SM-441: the portfolio opens with its key widgets, its History/Events tabs and the trade view's Fills tab fill from the server after a closed trade, a header click sorts the pending orders, the statistics match the server's",
             BOTH, true);
 
+    /** SM-550/551: the settings and plugin screens on the game client (sp only). */
+    public static final TestCategory SETTINGS_GUI = new TestCategory("stockmarket", "sm_settings_gui",
+            "SM-550/551: the Mod Settings search hides rows without dropping their values, unsaved edits are asked about, deleting a plugin and stopping all news ask first",
+            BOTH, true);
+
     /** SM-433: pure margin math of the investment accounts; offline-capable. */
     public static final TestCategory INVESTMENT_MATH = new TestCategory(
             "stockmarket", "sm_investment_math", "Investment margin math tests", BOTH, false);
@@ -183,6 +188,9 @@ public class StockMarketTestCategories {
     public static final TestCategory MARKET_INTERFACE_SLAVE = new TestCategory(
             "stockmarket", "sm_market_interface_slave", "Market Interface list() on a slave: open comes from the master's trading state", SLAVE_ONLY, true);
 
+    public static final TestCategory UX_TEXTS = new TestCategory(
+            "stockmarket", "sm_ux", "Preset editor unsaved changes, newspaper empty line, time spans (SM-550..552)", BOTH, true);
+
     public static final TestCategory DISPLAY_VIEW = new TestCategory(
             "stockmarket", "sm_display_view", "StockMarket display CC view control logic tests (SM-447)", MASTER_ONLY, true);
 
@@ -200,6 +208,10 @@ public class StockMarketTestCategories {
 
     public static final TestCategory SERVER_MARKET = new TestCategory(
             "stockmarket", "sm_server_market", "ServerMarket tests", MASTER_ONLY, true);
+
+    /** BS-378 / SM-541: unreadable save files are kept, preset category names. */
+    public static final TestCategory SAVE_SAFETY = new TestCategory(
+            "stockmarket", "sm_save_safety", "Save safety: unreadable save files are never overwritten; preset category names", MASTER_ONLY, true);
 
     public static final TestCategory PLUGIN_TEST = new TestCategory(
             "stockmarket", "sm_plugin", "Plugin system tests", MASTER_ONLY, true);

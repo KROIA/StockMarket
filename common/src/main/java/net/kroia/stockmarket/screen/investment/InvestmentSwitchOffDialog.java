@@ -1,6 +1,8 @@
 package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.elements.QuestionWindow;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.Label;
@@ -84,7 +86,8 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
         totalRow = buildTotalRow();
 
         confirmButton = new Button(confirm, this::onConfirmPressed);
-        cancelButton = new Button(InvestmentUi.tr("dialog.cancel"), this::onClose);
+        cancelButton = new Button(QuestionWindow.word("cancel"), this::onClose);
+        GuiColors.setButtonColor(confirmButton, GuiColors.DANGER); // R6
         panel.setBackgroundColor(PANEL_BACKGROUND);
         panel.addChild(titleLabel);
         panel.addChild(header);
@@ -217,8 +220,10 @@ public class InvestmentSwitchOffDialog extends StockMarketGuiScreen
         int totalY = buttonsY - s - InvestmentTable.ROW;
         InvestmentTable.place(header, list, p, y + s, panelW - 2 * p, totalY - y - s);
         totalRow.setBounds(p, totalY, header.getWidth(), InvestmentTable.ROW);
-        int half = (panelW - 2 * p - s) / 2;
-        confirmButton.setBounds(p, buttonsY, half, eh);
-        cancelButton.setBounds(p + half + s, buttonsY, panelW - 2 * p - half - s, eh);
+        // R2: action left, Cancel right, both right-aligned
+        int cancelW = Math.max(50, cancelButton.getTextWidth(cancelButton.getText()) + 10);
+        int confirmW = Math.min(Math.max(50, confirmButton.getTextWidth(confirmButton.getText()) + 10), panelW - 2 * p - s - cancelW);
+        cancelButton.setBounds(panelW - p - cancelW, buttonsY, cancelW, eh);
+        confirmButton.setBounds(cancelButton.getLeft() - s - confirmW, buttonsY, confirmW, eh);
     }
 }

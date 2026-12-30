@@ -29,8 +29,10 @@ import java.util.stream.Collectors;
  */
 public class OrderHistoryRequest extends StockMarketGenericRequest<OrderHistoryRequest.InputData, OrderHistoryRequest.OutputData> {
 
+    private static final int MAX_RESULTS = 100;
+
     /**
-     * @param maxResults maximum number of records to return
+     * @param maxResults maximum number of records to return, 1 to {@link #MAX_RESULTS}
      */
     public record InputData(int maxResults) {
         public static final StreamCodec<RegistryFriendlyByteBuf, InputData> STREAM_CODEC = StreamCodec.composite(
@@ -83,8 +85,9 @@ public class OrderHistoryRequest extends StockMarketGenericRequest<OrderHistoryR
         ).thenApply(records -> {
             // Sort by time descending (most recent first), limit results
             records.sort(Comparator.comparingLong(OrderRecordStruct::time).reversed());
-            if (records.size() > input.maxResults()) {
-                records = records.subList(0, input.maxResults());
+            int limit = Math.max(1, Math.min(MAX_RESULTS, input.maxResults())); // SM-540: the client's value is not trusted
+            if (records.size() > limit) {
+                records = records.subList(0, limit);
             }
             return new OutputData(records);
         });

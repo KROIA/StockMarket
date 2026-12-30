@@ -1232,7 +1232,7 @@ public class NewsChainsTestSuite extends TestSuite {
             NewsPlugin.ShiftStatus status = plugin.shiftStatus(plugin.getLibrary().getDefinition(UNDO));
             r = assertTrue("status shows the pending reversal and the wait, got " + status,
                     status != null && !status.open() && status.text().contains("1 reversal pending")
-                            && status.text().contains("next eligible in 2 min"));
+                            && status.text().contains("next eligible in 2m"));
             if (!r.passed()) return r;
             registry.setUndoEligibleAtMs(PERM, 1_000_000L); // the delay has passed
             r = assertTrue("counterpart eligible after the delay", isEligible(plugin, UNDO, mkts));
