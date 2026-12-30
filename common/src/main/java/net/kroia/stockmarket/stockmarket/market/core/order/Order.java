@@ -407,6 +407,15 @@ public class Order implements ServerSaveable
         return Math.max(0, total + transferredMoney); // transferredMoney is negative for buys
     }
 
+    /**
+     * SM-542: what a sell order (or inter-market sell leg) still has locked in items (raw): the unfilled rest.
+     * 0 for buy orders.
+     */
+    public long getOpenItemReservation()
+    {
+        return Math.max(0, -getRemainingVolume());
+    }
+
     public long getAverageExecutionPrice()
     {
         if (filledVolume == 0) return 0;
