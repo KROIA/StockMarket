@@ -165,12 +165,15 @@ public class CompositionView extends StockMarketGuiElement {
             this.idx = idx;
             setEnableBackground(false);
             setEnableOutline(false);
+            setHoverTooltipSupplier(() -> idx >= 0 && idx < parts.size() && !shownName.equals(parts.get(idx).name())
+                    ? parts.get(idx).name() : "");
         }
 
         @Override
         protected void layoutChanged() {}
 
         private boolean wasHover;
+        private String shownName = "";
 
         @Override
         protected void render() {
@@ -186,7 +189,15 @@ public class CompositionView extends StockMarketGuiElement {
             for (int i = 1; i < cw.length; i++) cx[i] = cx[i - 1] + cw[i - 1];
             drawRect(2, 5, 6, 8, color(idx));
             drawItem(part.stack(), 10, 1);
-            drawText(part.name(), 28, 5, 0xFFFFFFFF, 0.9f);
+            // a long name ends in "..." before the quantity column; the full name is the row's tooltip
+            int room = Math.round((cw[0] - 32) / 0.9f);
+            shownName = part.name();
+            if (getTextWidth(shownName) > room) {
+                int end = shownName.length();
+                while (end > 0 && getTextWidth(part.name().substring(0, end) + "...") > room) end--;
+                shownName = part.name().substring(0, end).stripTrailing() + "...";
+            }
+            drawText(shownName, 28, 5, 0xFFFFFFFF, 0.9f);
             boolean isShort = part.quantity() < 0;
             right(String.valueOf(part.quantity()) + (isShort ? " " + IndexClient.tr("composition.short") : ""), cx[1] + cw[1] - 4, isShort ? 0xFFFF6060 : 0xFFFFFFFF);
             boolean known = !Double.isNaN(part.price());

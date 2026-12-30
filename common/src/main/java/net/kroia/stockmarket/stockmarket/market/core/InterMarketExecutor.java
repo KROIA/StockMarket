@@ -232,7 +232,8 @@ public class InterMarketExecutor
                 return ExecutionResult.CANCELED;
             }
 
-            finalSellVolume = simSellExact.volumeFilled();
+            // SM-554: safety, never sell more than the order has locked
+            finalSellVolume = Math.min(simSellExact.volumeFilled(), maxSellVolume);
             dollarsSpent = simBuy.dollarAmount();
             itemsReceived = simBuy.volumeFilled();
         }

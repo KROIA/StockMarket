@@ -75,6 +75,7 @@ public class DisplayCandlestickChart extends CandlestickChart implements AutoClo
      */
     public DisplayCandlestickChart(ItemID itemID, @Nullable ItemID secondItemID, long blockKey) {
         super();
+        setKeyHintVisible(false); // SM-550: wall display; DisplayChartScreen turns it on
         setTarget(itemID, secondItemID, blockKey);
     }
 

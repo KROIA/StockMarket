@@ -1,10 +1,13 @@
 package net.kroia.stockmarket.screen.uiElements;
 
+import net.kroia.modutilities.gui.GuiColors;
+
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.networking.request.CancelOrderRequest;
+import net.kroia.stockmarket.screen.TradeScreen;
 import net.kroia.stockmarket.stockmarket.market.core.order.InterMarketOrder;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.stockmarket.marketmanager.MarketManager;
@@ -15,7 +18,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
@@ -30,7 +32,8 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
     private final VerticalListView orderListView;
 
     // Dirty-flag for deferred rebuild
-    private boolean needsRebuild = false;
+    private boolean needsRebuild = true; // SM-551: builds the "Loading..." line
+    private boolean loaded = false;
     private List<Order> pendingOrders = new ArrayList<>();
     private List<InterMarketOrder> pendingInterMarketOrders = new ArrayList<>();
 
@@ -60,6 +63,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
      */
     public void updateOrders(List<Order> orders) {
         needsRebuild = true;
+        loaded = true;
         pendingOrders = orders != null ? new ArrayList<>(orders) : new ArrayList<>();
     }
 
@@ -72,6 +76,19 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
     public void updateInterMarketOrders(List<InterMarketOrder> orders) {
         needsRebuild = true;
         pendingInterMarketOrders = orders != null ? new ArrayList<>(orders) : new ArrayList<>();
+    }
+
+    /** @return the number of listed orders, -1 before the first answer (SM-551) */
+    public int getRowCount() {
+        return loaded ? pendingOrders.size() + pendingInterMarketOrders.size() : -1;
+    }
+
+    /** Applies pending data now, as the next frame does (test seam). */
+    public void applyPendingOrders() {
+        if (needsRebuild) {
+            needsRebuild = false;
+            rebuildOrderList(pendingOrders, pendingInterMarketOrders);
+        }
     }
 
     /**
@@ -95,10 +112,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
     @Override
     protected void render() {
-        if (needsRebuild) {
-            needsRebuild = false;
-            rebuildOrderList(pendingOrders, pendingInterMarketOrders);
-        }
+        applyPendingOrders();
     }
 
     @Override
@@ -131,6 +145,8 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             InterMarketOrderEntryWidget entry = new InterMarketOrderEntryWidget(imo);
             orderListView.addChild(entry);
         }
+        if (sorted.isEmpty() && sortedInterMarket.isEmpty())
+            orderListView.addChild(UiTexts.emptyLine(loaded, "pending_orders_panel.empty"));
 
         layoutChanged();
     }
@@ -147,7 +163,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
                 order.getStartPrice(),
                 order.getTargetVolume()
         );
-        BACKEND_INSTANCES.NETWORKING.CANCEL_ORDER_REQUEST.sendRequestToServer(input);
+        TradeScreen.reportCancel(BACKEND_INSTANCES.NETWORKING.CANCEL_ORDER_REQUEST.sendRequestToServer(input));
     }
 
     /**
@@ -155,7 +171,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
      * Identifies the order by its unique group ID.
      */
     private void onCancelInterMarketOrder(InterMarketOrder order) {
-        BACKEND_INSTANCES.NETWORKING.CANCEL_INTER_MARKET_ORDER_REQUEST.sendRequestToServer(order.getInterMarketGroupID());
+        TradeScreen.reportCancel(BACKEND_INSTANCES.NETWORKING.CANCEL_INTER_MARKET_ORDER_REQUEST.sendRequestToServer(order.getInterMarketGroupID()));
     }
 
     // -------------------------------------------------------------------------
@@ -200,14 +216,13 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             // Amount: filled / total (convert from backend to display values)
             double filled = Math.abs(MarketManager.convertToRealAmountStatic(order.getFilledVolume()));
             double total = Math.abs(MarketManager.convertToRealAmountStatic(order.getTargetVolume()));
-            amountLabel = new Label(String.format(Locale.ROOT, "%.2f/%.2f", filled, total));
+            amountLabel = new Label(Numbers.amount(filled) + "/" + Numbers.amount(total));
             amountLabel.setTextFontScale(0.8f);
             addChild(amountLabel);
 
             // Price display (convert backend price to human-readable)
-            double realPrice = MarketManager.convertToRealAmountStatic(order.getStartPrice());
             String priceStr = order.getType() == Order.Type.LIMIT
-                    ? "@ " + String.format(Locale.ROOT, "%.2f", realPrice)
+                    ? "@ " + Numbers.money(order.getStartPrice())
                     : Component.translatable("gui.stockmarket.pending_orders_panel.at_market").getString();
             priceLabel = new Label(priceStr);
             priceLabel.setTextFontScale(0.8f);
@@ -215,8 +230,8 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
             // Cancel button
             cancelButton = new Button("x", () -> onCancelOrder(order));
-            cancelButton.setBackgroundColor(0xFFe8711c);
-            cancelButton.setHoverColor(0xFFe04c12);
+            GuiColors.setButtonColor(cancelButton, GuiColors.DANGER);
+            UiTexts.tip(cancelButton, "gui.stockmarket.pending_orders_panel.cancel.tooltip"); // SM-550
             addChild(cancelButton);
 
             setHeight(24);
@@ -263,8 +278,9 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
             itemIcon.setBounds(x, (h - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
             x += ICON_SIZE + s;
-            typeLabel.setBounds(x, 0, 30, h);
-            x += 30 + s;
+            int typeWidth = UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell");
+            typeLabel.setBounds(x, 0, typeWidth, h);
+            x += typeWidth + s;
             int remaining = w - x - btnSize - s * 2;
             int amountWidth = remaining / 2;
             int priceWidth = remaining - amountWidth;
@@ -338,7 +354,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
                 filled = Math.abs(MarketManager.convertToRealAmountStatic(order.getSellOrder().getFilledVolume()));
                 total = Math.abs(MarketManager.convertToRealAmountStatic(order.getTargetSellVolume()));
             }
-            amountLabel = new Label(String.format(Locale.ROOT, "%.2f/%.2f", filled, total));
+            amountLabel = new Label(Numbers.amount(filled) + "/" + Numbers.amount(total));
             amountLabel.setTextFontScale(0.8f);
             addChild(amountLabel);
 
@@ -348,10 +364,10 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             if (isLimit) {
                 double rawRate = (double) order.getCrossRateLimit() / net.kroia.banksystem.BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
                 if (orderMatchesPairDirection) {
-                    rateLabel = new Label(String.format("≤ %.2f", rawRate));
+                    rateLabel = new Label("≤ " + Numbers.money(rawRate));
                 } else {
                     double pairRate = (rawRate > 0) ? 1.0 / rawRate : 0;
-                    rateLabel = new Label(String.format("≥ %.2f", pairRate));
+                    rateLabel = new Label("≥ " + Numbers.money(pairRate));
                 }
             } else {
                 rateLabel = new Label(Component.translatable("gui.stockmarket.order_row.market").getString());
@@ -361,8 +377,8 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
             // Cancel button
             cancelButton = new Button("x", () -> onCancelInterMarketOrder(order));
-            cancelButton.setBackgroundColor(0xFFe8711c);
-            cancelButton.setHoverColor(0xFFe04c12);
+            GuiColors.setButtonColor(cancelButton, GuiColors.DANGER);
+            UiTexts.tip(cancelButton, "gui.stockmarket.pending_orders_panel.cancel.tooltip"); // SM-550
             addChild(cancelButton);
 
             setHeight(24);
@@ -425,7 +441,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             int btnSize = 16;
             int s = 2;
             int arrowWidth = 10;
-            int typeLabelWidth = 35;
+            int typeLabelWidth = UiTexts.widthFor(typeLabel, 35, "order_row.limit", "order_row.market");
             int x = s;
 
             // [haveIcon] [→] [wantIcon]

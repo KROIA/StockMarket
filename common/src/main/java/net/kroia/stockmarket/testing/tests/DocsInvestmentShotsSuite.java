@@ -470,7 +470,7 @@ public class DocsInvestmentShotsSuite extends DocsScreenshotSuite {
 
     private void openMetalsTemplate() {
         management();
-        Gui.click("Create Index");
+        Gui.click("Create index");
         Gui.waitTicks(DATA_TICKS);
         Gui.click("Metals");
         Gui.waitTicks(DATA_TICKS);
