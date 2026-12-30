@@ -10,6 +10,8 @@ import net.kroia.banksystem.api.ledger.LedgerType;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.banksystem.util.ItemIDManager;
 import net.kroia.banksystem.util.MoneyFormat;
+import net.kroia.modutilities.networking.multi_server.MultiServerManager;
+import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.minecraft.commands.CommandSourceStack;
@@ -30,6 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * SM-542: finds and releases money left locked by the limit order bug fixed in SM-537. Master only (it belongs to
@@ -72,10 +75,12 @@ public final class StuckMoneyRelease {
     private static final class Watch {
         final Admin admin;
         final Consumer<Component> reply;
+        final long startMillis;
         long smallest;
         int ticks;
 
-        Watch(Admin admin, Consumer<Component> reply, long first) {
+        Watch(Admin admin, Consumer<Component> reply, long first, long startMillis) {
+            this.startMillis = startMillis;
             this.admin = admin;
             this.reply = reply;
             this.smallest = first;
@@ -90,8 +95,12 @@ public final class StuckMoneyRelease {
     private final StockMarketModBackend.ServerInstances backend;
     private final Map<Slot, Watch> watches = new LinkedHashMap<>();
     private final Map<PendingKey, Pending> pending = new HashMap<>();
-    /** Test hook: behave as if the saved data could not be read. */
-    public boolean test_dataBlocked = false;
+    /** Test hook: the time source of the watch and of the confirmation. */
+    public LongSupplier test_clock = System::currentTimeMillis;
+    /** Test hook: behave as if BankSystem gave no answer for its own reservations. */
+    public boolean test_bankCannotAnswer = false;
+    /** Test hook: the trusted slave servers to expect instead of the real ones; null = real. */
+    public @Nullable Set<String> test_trustedSlaves = null;
 
     public StuckMoneyRelease(ServerMarketManager markets, StockMarketModBackend.ServerInstances backend) {
         this.markets = markets;
@@ -107,18 +116,24 @@ public final class StuckMoneyRelease {
 
     /** The one place that asks BankSystem what it reserves itself (queued payments). */
     OptionalLong reservedByBankSystem(Slot slot) {
+        if (test_bankCannotAnswer) return OptionalLong.empty();
         return banks().getReservedByBankSystem(slot.account(), slot.item());
     }
 
     private @Nullable String dataBlocker() {
-        return StuckMoney.dataBlocker(test_dataBlocked || backend.DATA_MANAGER.isTradingDataBlocked(), banks() != null);
+        return StuckMoney.dataBlocker(backend.DATA_MANAGER.isTradingDataBlocked(), banks() != null);
     }
 
     private @Nullable String releaseBlocker() {
         String blocker = dataBlocker();
         if (blocker != null) return blocker;
         return StuckMoney.releaseBlocker(markets.isCurrencyChangePendingRestart(),
-                backend.DATABASE_MANAGER != null && backend.DATABASE_MANAGER.isPausedForBackup());
+                backend.DATABASE_MANAGER != null && backend.DATABASE_MANAGER.isPausedForBackup(), trustedSlaveOffline());
+    }
+
+    private boolean trustedSlaveOffline() {
+        Set<String> trusted = test_trustedSlaves != null ? test_trustedSlaves : banks().getTrustedSlaveServers();
+        return !MultiServerManager.getConnectedSlaveIDs().containsAll(trusted);
     }
 
     /**
@@ -226,8 +241,10 @@ public final class StuckMoneyRelease {
             old.getValue().reply.accept(Component.translatable(KEY + "replaced", old.getKey().account()));
             it.remove();
         }
-        watches.put(slot, new Watch(admin, reply, row.excess()));
-        reply.accept(Component.translatable(KEY + "watching", slot.account(), WATCH_SECONDS));
+        watches.put(slot, new Watch(admin, reply, row.excess(), test_clock.getAsLong()));
+        // an empty dedicated server can pause (1.21.2+) while the console waits, the watch waits with it
+        reply.accept(Component.translatable(KEY + (admin.uuid() == null ? "watching_console" : "watching"),
+                slot.account(), WATCH_SECONDS));
     }
 
     private Component refusal(@Nullable StuckMoney.Row<Slot> row) {
@@ -254,10 +271,12 @@ public final class StuckMoneyRelease {
                 continue;
             }
             watch.smallest = Math.min(watch.smallest, row.excess());
-            if (watch.ticks < WATCH_SECONDS * TICKS_PER_READING) continue;
+            // ticks alone are not enough: /tick sprint runs them much faster than a withdrawal finishes
+            if (watch.ticks < WATCH_SECONDS * TICKS_PER_READING
+                    || test_clock.getAsLong() - watch.startMillis < WATCH_SECONDS * 1000L) continue;
             it.remove();
             pending.put(new PendingKey(watch.admin.uuid(), slot),
-                    new Pending(watch.smallest, System.currentTimeMillis() + CONFIRM_MILLIS));
+                    new Pending(watch.smallest, test_clock.getAsLong() + CONFIRM_MILLIS));
             watch.reply.accept(Component.translatable(KEY + "confirm_prompt", MoneyFormat.format(watch.smallest),
                     slot.item().getStack().getHoverName(), slot.account(),
                     "/stockmarket stuckmoney confirm " + slot.account() + " \"" + slot.item().getName() + "\""));
@@ -271,7 +290,7 @@ public final class StuckMoneyRelease {
      */
     public long confirm(Admin admin, Slot slot, Consumer<Component> reply) {
         Pending confirmed = pending.remove(new PendingKey(admin.uuid(), slot));
-        if (confirmed == null || System.currentTimeMillis() > confirmed.expiresMillis()) {
+        if (confirmed == null || test_clock.getAsLong() > confirmed.expiresMillis()) {
             reply.accept(Component.translatable(KEY + "no_pending"));
             return 0;
         }
@@ -298,8 +317,9 @@ public final class StuckMoneyRelease {
         BankSystemMod.getAPI().getLedger().log(slot.account(), LedgerType.ADMIN_UNLOCK, slot.item(), amount,
                 admin.uuid() == null ? LedgerActor.console() : LedgerActor.admin(admin.uuid(), admin.name()),
                 "sm:stuckmoney", "StockMarket: stuck money released");
-        backend.LOGGER.info("[StockMarket] " + admin.name() + " released " + MoneyFormat.format(amount) + " "
-                + slot.item().getName() + " of stuck money on bank account " + slot.account());
+        // not backend.LOGGER: this line must not be switched off
+        StockMarketMod.LOGGER.info("[StockMarket] {} released {} {} of stuck money on bank account {}",
+                admin.name(), MoneyFormat.format(amount), slot.item().getName(), slot.account());
         reply.accept(Component.translatable(KEY + "released", MoneyFormat.format(amount),
                 slot.item().getStack().getHoverName(), slot.account()));
         return amount;
@@ -309,10 +329,6 @@ public final class StuckMoneyRelease {
     public void test_reset() {
         watches.clear();
         pending.clear();
-    }
-
-    /** Test hook: lets every open confirmation expire. */
-    public void test_expireConfirmations() {
-        pending.replaceAll((key, value) -> new Pending(value.amount(), 0));
+        test_clock = System::currentTimeMillis;
     }
 }

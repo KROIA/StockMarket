@@ -32,7 +32,10 @@ public final class StuckMoney {
         SHORT,
         /** A waiting buy order doesn't store how much it locked ({@link #UNKNOWN_AMOUNT}). */
         UNKNOWN_ORDER,
-        /** BankSystem can't tell its own reservations (account or slot missing, external currency unavailable). */
+        /**
+         * BankSystem can't tell its own reservations: an unclear (broken off) withdrawal on the account, account or
+         * slot missing, or external currency unavailable.
+         */
         UNKNOWN
     }
 
@@ -91,8 +94,11 @@ public final class StuckMoney {
     /**
      * @return why nothing may be released (listing still works), as a lang key suffix, or null
      */
-    public static @Nullable String releaseBlocker(boolean currencyChangePending, boolean databasePaused) {
+    public static @Nullable String releaseBlocker(boolean currencyChangePending, boolean databasePaused,
+                                                  boolean trustedServerOffline) {
         if (currencyChangePending) return "blocked_currency";
+        // a withdrawal broken off on a server without link isn't known on the master yet
+        if (trustedServerOffline) return "blocked_offline";
         return databasePaused ? "blocked_backup" : null;
     }
 }

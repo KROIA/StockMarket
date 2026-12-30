@@ -8,7 +8,9 @@ import net.kroia.banksystem.banking.bankaccount.ServerBankAccount;
 import net.kroia.banksystem.banking.payment.PaymentResult;
 import net.kroia.banksystem.banking.payment.PaymentService;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.data.DataManager;
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.order.InterMarketOrder;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
@@ -26,8 +28,14 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.storage.LevelResource;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -51,6 +59,8 @@ public class StuckMoneyTestSuite extends TestSuite {
     private StuckMoneyRelease check;
     private final List<Component> messages = new ArrayList<>();
     private final Consumer<Component> reply = messages::add;
+    /** Fake time of the watch, advanced by {@link #tick}. */
+    private long now;
     private final StuckMoneyRelease.Admin admin = newAdmin("SM542");
 
     private static StuckMoneyRelease.Admin newAdmin(String name) {
@@ -75,6 +85,12 @@ public class StuckMoneyTestSuite extends TestSuite {
         addTest("short_lock_is_not_released", onMaster(this::test_shortLock));
         addTest("order_between_list_and_confirm_stays_covered", onMaster(this::test_orderBeforeConfirm));
         addTest("confirm_expires_and_uncertain_reading_aborts", onMaster(this::test_expireAndAbort));
+        addTest("no_answer_of_banksystem_releases_nothing", onMaster(this::test_noBankAnswer));
+        addTest("offline_trusted_server_releases_nothing", onMaster(this::test_offlineServer));
+        addTest("server_going_offline_stops_the_watch", onMaster(this::test_offlineDuringWatch));
+        addTest("watch_needs_real_time_too", onMaster(this::test_sprint));
+        addTest("other_entity_is_refused", onMaster(this::test_entitySource));
+        addTest("completion_only_for_admins", onMaster(this::test_completion));
         addTest("one_watch_per_admin", onMaster(this::test_oneWatchPerAdmin));
         addTest("watch_ends_when_admin_leaves_or_loses_flag", onMaster(this::test_adminGone));
         addTest("console_may_release", onMaster(this::test_console));
@@ -104,11 +120,13 @@ public class StuckMoneyTestSuite extends TestSuite {
         if (!r.passed()) return r;
         r = assertNull("readable", StuckMoney.dataBlocker(false, true));
         if (!r.passed()) return r;
-        r = assertEquals("currency change", "blocked_currency", StuckMoney.releaseBlocker(true, false));
+        r = assertEquals("currency change", "blocked_currency", StuckMoney.releaseBlocker(true, false, false));
         if (!r.passed()) return r;
-        r = assertEquals("backup", "blocked_backup", StuckMoney.releaseBlocker(false, true));
+        r = assertEquals("backup", "blocked_backup", StuckMoney.releaseBlocker(false, true, false));
         if (!r.passed()) return r;
-        return assertNull("free", StuckMoney.releaseBlocker(false, false));
+        r = assertEquals("server offline", "blocked_offline", StuckMoney.releaseBlocker(false, false, true));
+        if (!r.passed()) return r;
+        return assertNull("free", StuckMoney.releaseBlocker(false, false, false));
     }
 
     // ── in game ──────────────────────────────────────────────────────────────
@@ -123,10 +141,14 @@ public class StuckMoneyTestSuite extends TestSuite {
             fixture = new TestFixture("sm542");
             fixture.setBackend(backend);
             messages.clear();
+            now = System.currentTimeMillis();
+            check.test_clock = () -> now;
+            check.test_trustedSlaves = java.util.Set.of(); // trust left over in the world must not decide the tests
             try {
                 return test.get();
             } finally {
-                check.test_dataBlocked = false;
+                check.test_bankCannotAnswer = false;
+                check.test_trustedSlaves = null;
                 check.test_reset();
                 fixture.cleanup();
             }
@@ -162,8 +184,55 @@ public class StuckMoneyTestSuite extends TestSuite {
     }
 
     private void tick(int ticks) {
-        for (int i = 0; i < ticks; i++)
+        for (int i = 0; i < ticks; i++) {
+            now += 50;
             check.tick();
+        }
+    }
+
+    private interface Unreadable {
+        TestResult run();
+    }
+
+    /**
+     * Runs {@code body} while the real {@link DataManager} has the markets blocked: a temporary save with a damaged
+     * market file, as in {@code SaveSafetyTestSuite}. The live markets are put back afterwards.
+     */
+    private TestResult withUnreadableData(Unreadable body) {
+        var server = UtilitiesPlatform.getServer();
+        DataManager real = backend.DATA_MANAGER;
+        if (!real.save(server)) return fail("live save failed");
+        var live = manager.test_getMarkets();
+        Path root = null;
+        try {
+            root = Files.createTempDirectory("sm_stuck_money");
+            DataManager temp = new DataManager();
+            temp.setRelativeSavePath(root); // absolute, so it replaces the world path
+            temp.setLevelSavePath(server.getWorldPath(LevelResource.ROOT));
+            backend.DATA_MANAGER = temp;
+            if (!temp.save(server)) return fail("temp save failed");
+            Path chunk = root.resolve("MarketManager/markets/chunk_0.nbt");
+            byte[] good = Files.readAllBytes(chunk);
+            Files.write(chunk, "garbage".getBytes());
+            temp.loadTradingData();
+            if (!temp.isMarketsBlocked()) return fail("markets not blocked");
+            TestResult result = body.run();
+            Files.write(chunk, good);
+            temp.loadTradingData(); // brings back the pending inter-market orders
+            return result;
+        } catch (IOException e) {
+            return fail("temp save: " + e);
+        } finally {
+            backend.DATA_MANAGER = real;
+            manager.test_setMarkets(live);
+            backend.INVESTMENT_MANAGER.test_reload();
+            if (root != null)
+                try (var files = Files.walk(root)) {
+                    files.sorted(Comparator.reverseOrder()).forEach(file -> file.toFile().delete());
+                } catch (IOException e) {
+                    backend.LOGGER.error("[StuckMoneyTestSuite] could not delete " + root, e);
+                }
+        }
     }
 
     private boolean said(String key) {
@@ -171,8 +240,13 @@ public class StuckMoneyTestSuite extends TestSuite {
     }
 
     private static boolean hasKey(Component c, String key) {
-        if (c.getContents() instanceof TranslatableContents t && t.getKey().equals(key))
-            return true;
+        if (c.getContents() instanceof TranslatableContents t) {
+            if (t.getKey().equals(key))
+                return true;
+            for (Object arg : t.getArgs()) // the reason of "aborted" is an argument
+                if (arg instanceof Component part && hasKey(part, key))
+                    return true;
+        }
         return c.getSiblings().stream().anyMatch(s -> hasKey(s, key));
     }
 
@@ -358,24 +432,101 @@ public class StuckMoneyTestSuite extends TestSuite {
     }
 
     private TestResult test_expireAndAbort() {
+        fixture.createMarket("expire"); // the unreadable save needs a market file
         Trader t = trader("expire");
         t.money().lockAmount(500);
         check.release(admin, t.slot(), reply);
         tick(WATCH_TICKS);
-        check.test_expireConfirmations();
+        now += 60_001;
         TestResult r = assertEquals("expired", 0L, check.confirm(admin, t.slot(), reply));
         if (!r.passed()) return r;
         messages.clear();
         check.release(admin, t.slot(), reply);
-        check.test_dataBlocked = true;
-        tick(20);
-        r = assertTrue("uncertain reading aborts", said("aborted"));
+        r = withUnreadableData(() -> {
+            tick(20);
+            return assertTrue("uncertain reading aborts", said("aborted") && said("blocked_data"));
+        });
         if (!r.passed()) return r;
-        check.test_dataBlocked = false;
         tick(WATCH_TICKS);
         r = assertTrue("no confirm question", !said("confirm_prompt"));
         if (!r.passed()) return r;
         return assertEquals("locked unchanged", 500L, t.locked());
+    }
+
+    /** /tick sprint: the ticks of a minute pass at once, the watch still waits for the real time. */
+    private TestResult test_sprint() {
+        Trader t = trader("sprint");
+        t.money().lockAmount(500);
+        check.release(admin, t.slot(), reply);
+        for (int i = 0; i < WATCH_TICKS * 2; i++)
+            check.tick();
+        TestResult r = assertTrue("still watching", !said("confirm_prompt"));
+        if (!r.passed()) return r;
+        now += StuckMoneyRelease.WATCH_SECONDS * 1000L;
+        tick(20);
+        return assertTrue("asks after the minute", said("confirm_prompt"));
+    }
+
+    private TestResult test_noBankAnswer() {
+        Trader t = trader("noanswer");
+        t.money().lockAmount(500);
+        // at release
+        check.test_bankCannotAnswer = true;
+        check.release(admin, t.slot(), reply);
+        TestResult r = assertTrue("release refused", said("row_unknown") && !said("watching"));
+        if (!r.passed()) return r;
+        // halfway through the watch
+        check.test_bankCannotAnswer = false;
+        check.release(admin, t.slot(), reply);
+        tick(WATCH_TICKS / 2);
+        check.test_bankCannotAnswer = true;
+        messages.clear();
+        tick(WATCH_TICKS);
+        r = assertTrue("watch stopped", said("aborted") && !said("confirm_prompt"));
+        if (!r.passed()) return r;
+        r = assertEquals("nothing to confirm", 0L, check.confirm(admin, t.slot(), reply));
+        if (!r.passed()) return r;
+        // at confirm
+        check.test_bankCannotAnswer = false;
+        check.release(admin, t.slot(), reply);
+        tick(WATCH_TICKS);
+        check.test_bankCannotAnswer = true;
+        r = assertEquals("confirm refused", 0L, check.confirm(admin, t.slot(), reply));
+        if (!r.passed()) return r;
+        return assertEquals("locked unchanged", 500L, t.locked());
+    }
+
+    private TestResult test_offlineServer() {
+        Trader t = trader("offline");
+        t.money().lockAmount(500);
+        java.util.Set<String> offline = java.util.Set.of("sm542-offline");
+        check.release(admin, t.slot(), reply);
+        tick(WATCH_TICKS);
+        check.test_trustedSlaves = offline;
+        TestResult r = assertEquals("confirm refused", 0L, check.confirm(admin, t.slot(), reply));
+        if (!r.passed()) return r;
+        messages.clear();
+        check.release(admin, t.slot(), reply);
+        r = assertTrue("release refused", said("blocked_offline") && !said("watching"));
+        if (!r.passed()) return r;
+        messages.clear();
+        check.list(reply);
+        r = assertTrue("list still works and says why", said("row_stuck") && said("blocked_offline"));
+        if (!r.passed()) return r;
+        return assertEquals("locked unchanged", 500L, t.locked());
+    }
+
+    private TestResult test_offlineDuringWatch() {
+        Trader t = trader("goingoffline");
+        t.money().lockAmount(500);
+        check.release(admin, t.slot(), reply);
+        tick(WATCH_TICKS / 2);
+        check.test_trustedSlaves = java.util.Set.of("sm542-offline");
+        tick(WATCH_TICKS);
+        TestResult r = assertTrue("watch stopped", said("aborted") && said("blocked_offline") && !said("confirm_prompt"));
+        if (!r.passed()) return r;
+        check.test_trustedSlaves = java.util.Set.of();
+        return assertEquals("nothing to confirm", 0L, check.confirm(admin, t.slot(), reply));
     }
 
     private TestResult test_oneWatchPerAdmin() {
@@ -444,16 +595,18 @@ public class StuckMoneyTestSuite extends TestSuite {
     }
 
     private TestResult test_unreadable() {
+        fixture.createMarket("unreadable"); // the unreadable save needs a market file
         Trader t = trader("unreadable");
         t.money().lockAmount(500);
         check.release(admin, t.slot(), reply);
         tick(WATCH_TICKS);
-        check.test_dataBlocked = true;
-        messages.clear();
-        check.list(reply);
-        TestResult r = assertTrue("says so and lists nothing", messages.size() == 1 && said("blocked_data"));
-        if (!r.passed()) return r;
-        r = assertEquals("confirm does nothing", 0L, check.confirm(admin, t.slot(), reply));
+        TestResult r = withUnreadableData(() -> {
+            messages.clear();
+            check.list(reply);
+            TestResult list = assertTrue("says so and lists nothing", messages.size() == 1 && said("blocked_data"));
+            if (!list.passed()) return list;
+            return assertEquals("confirm does nothing", 0L, check.confirm(admin, t.slot(), reply));
+        });
         if (!r.passed()) return r;
         return assertEquals("locked unchanged", 500L, t.locked());
     }
@@ -468,6 +621,55 @@ public class StuckMoneyTestSuite extends TestSuite {
             @Override public boolean shouldInformAdmins() { return false; }
         };
         getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack().withSource(capture), command);
+    }
+
+    /** "/execute as <armor stand>": op level of the console, but no player to check the admin flag of. */
+    private TestResult test_entitySource() {
+        Trader t = trader("entity");
+        t.money().lockAmount(500);
+        CommandSource capture = new CommandSource() {
+            @Override public void sendSystemMessage(Component component) { messages.add(component); }
+            @Override public boolean acceptsSuccess() { return true; }
+            @Override public boolean acceptsFailure() { return true; }
+            @Override public boolean shouldInformAdmins() { return false; }
+        };
+        CommandSourceStack source = getServer().createCommandSourceStack()
+                .withEntity(new ArmorStand(getServer().overworld(), 0, 0, 0)).withSource(capture);
+        String slot = t.slot().account() + " \"" + t.slot().item().getName() + "\"";
+        for (String sub : List.of("list", "release " + slot, "confirm " + slot)) {
+            messages.clear();
+            getServer().getCommands().performPrefixedCommand(source, "stockmarket stuckmoney " + sub);
+            TestResult r = assertTrue(sub + " refused",
+                    refusedWith("message.stockmarket.command_admin_only") && messages.size() == 1);
+            if (!r.passed()) return r;
+        }
+        return assertEquals("locked unchanged", 500L, t.locked());
+    }
+
+    private List<String> completions(ServerPlayer player, String command) {
+        var dispatcher = getServer().getCommands().getDispatcher();
+        var future = dispatcher.getCompletionSuggestions(dispatcher.parse(command, player.createCommandSourceStack()));
+        pumpUntil(future::isDone, 5_000);
+        return future.getNow(null) == null ? null
+                : future.join().getList().stream().map(suggestion -> suggestion.getText()).toList();
+    }
+
+    private TestResult test_completion() {
+        ServerPlayer player = FakePlayers.get(getServer(), "SM542Player");
+        fixture.addUser(player.getUUID(), "SM542Player");
+        Trader t = trader("completion");
+        t.money().lockAmount(500);
+        String account = String.valueOf(t.slot().account());
+        fixture.setStockmarketAdmin(player.getUUID(), false);
+        TestResult r = assertEquals("no accounts for a non-admin", List.of(),
+                completions(player, "stockmarket stuckmoney release "));
+        if (!r.passed()) return r;
+        r = assertEquals("no item for a non-admin", List.of(),
+                completions(player, "stockmarket stuckmoney release " + account + " "));
+        if (!r.passed()) return r;
+        fixture.setStockmarketAdmin(player.getUUID(), true);
+        List<String> accounts = completions(player, "stockmarket stuckmoney release ");
+        return assertTrue("the admin gets the account", accounts != null && accounts.contains(account));
     }
 
     private boolean refusedWith(String key) {
@@ -497,7 +699,15 @@ public class StuckMoneyTestSuite extends TestSuite {
         command(player, "stockmarket stuckmoney release " + slot);
         r = assertTrue("the release command starts the watch", said("watching"));
         if (!r.passed()) return r;
-        return assertEquals("locked unchanged", 500L, t.locked());
+        r = assertEquals("locked unchanged", 500L, t.locked());
+        if (!r.passed()) return r;
+        tick(WATCH_TICKS);
+        r = assertTrue("confirm question", said("confirm_prompt"));
+        if (!r.passed()) return r;
+        command(player, "stockmarket stuckmoney confirm " + slot);
+        r = assertTrue("released message", said("released"));
+        if (!r.passed()) return r;
+        return assertEquals("released through the command", 0L, t.locked());
     }
 
     /** Trusted and untrusted slaves: the command answers "master only" and sends nothing to the master. */

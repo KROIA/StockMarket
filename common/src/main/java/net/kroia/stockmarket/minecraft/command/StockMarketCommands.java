@@ -712,6 +712,11 @@ public class StockMarketCommands {
             source.sendFailure(Component.translatable("message.stockmarket.command_master_only"));
             return;
         }
+        // "/execute as <entity>" keeps the op level but has no admin flag to check, only the console has none
+        if (source.getPlayer() == null && source.getEntity() != null) {
+            source.sendFailure(Component.translatable("message.stockmarket.command_admin_only"));
+            return;
+        }
         runAsAdmin(source, () -> action.accept(
                 BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getStuckMoneyRelease()));
     }
@@ -748,15 +753,18 @@ public class StockMarketCommands {
 
     /** SM-542: the accounts with releasable money, or (with an account) the currency item. */
     private static CompletableFuture<Suggestions> getStuckMoneySuggestion(SuggestionsBuilder builder, @Nullable Integer account) {
-        if (isMaster()) {
-            if (account != null)
-                builder.suggest("\"" + BACKEND_INSTANCES.MARKET_MANAGER.getSync().getTradingCurrencyID().getName() + "\"");
-            else if (!BACKEND_INSTANCES.DATA_MANAGER.isTradingDataBlocked())
-                for (var row : BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getStuckMoneyRelease().read(null))
-                    if (row.status() == net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoney.Status.STUCK)
-                        builder.suggest(row.slot().account());
-        }
-        return CompletableFuture.completedFuture(builder.build());
+        // NeoForge asks for console completions off the server thread
+        return net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager.onServerThread(() -> {
+            if (isMaster()) {
+                if (account != null)
+                    builder.suggest("\"" + BACKEND_INSTANCES.MARKET_MANAGER.getSync().getTradingCurrencyID().getName() + "\"");
+                else if (!BACKEND_INSTANCES.DATA_MANAGER.isTradingDataBlocked())
+                    for (var row : BACKEND_INSTANCES.MARKET_MANAGER.getServerMarketManager().getStuckMoneyRelease().read(null))
+                        if (row.status() == net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoney.Status.STUCK)
+                            builder.suggest(row.slot().account());
+            }
+            return builder.build();
+        });
     }
 
     /**
