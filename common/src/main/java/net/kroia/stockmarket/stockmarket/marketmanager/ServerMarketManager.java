@@ -908,9 +908,67 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     private static double tmpValue = 100;
     private static final int MAX_CROSS_MARKET_ITERATIONS = 2;
 
+    /** SM-542: created on first use, ends with the server like this manager. */
+    private net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease stuckMoney;
+
+    /** @return the SM-542 check of money left locked without an order */
+    public net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease getStuckMoneyRelease()
+    {
+        if (stuckMoney == null)
+            stuckMoney = new net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease(this, BACKEND_INSTANCES);
+        return stuckMoney;
+    }
+
+    /**
+     * SM-542: what all living player orders still have locked in bank accounts (raw): resting and buffered orders of
+     * every market (money for buys, items for sells) and the sell legs of pending inter-market orders. Bot and
+     * investment orders lock nothing. Server thread, between market updates.
+     */
+    public java.util.Map<net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease.Slot, Long> openOrderReservations()
+    {
+        var reserved = new java.util.HashMap<net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease.Slot, Long>();
+        ItemID currency = getTradingCurrencyID();
+        for (ServerMarket market : markets.values())
+        {
+            var orders = new java.util.ArrayList<>(market.getLimitOrders());
+            orders.addAll(market.getIncomingOrders());
+            for (var order : orders)
+            {
+                // inter-market legs hold nothing of their own, their parent order is counted below
+                if (order.isBotOrder() || order.isInvestmentOrder()
+                        || order.getType() == net.kroia.stockmarket.stockmarket.market.core.order.Order.Type.INTER_MARKET)
+                    continue;
+                if (order.isBuyOrder())
+                    // an old save's market buy stores neither lock nor price: its lock is unknown, not 0
+                    addReservation(reserved, order.getBankAccountNr(), currency,
+                            order.getOriginalLockedMoney() == 0 && order.getStartPrice() == 0
+                                    ? net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoney.UNKNOWN_AMOUNT
+                                    : order.getOpenMoneyReservation());
+                else
+                    addReservation(reserved, order.getBankAccountNr(), market.getItemID(), order.getOpenItemReservation());
+            }
+        }
+        for (InterMarketOrder order : pendingInterMarketOrders)
+            if (!order.isBotOrder())
+                addReservation(reserved, order.getBankAccountNr(), order.getSellItemID(),
+                        order.getSellOrder().getOpenItemReservation());
+        return reserved;
+    }
+
+    private static void addReservation(java.util.Map<net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease.Slot, Long> reserved,
+                                       int account, ItemID item, long amount)
+    {
+        if (amount > 0)
+            reserved.merge(new net.kroia.stockmarket.stockmarket.stuckmoney.StuckMoneyRelease.Slot(account,
+                    net.kroia.banksystem.util.ItemIDManager.resolveAlias(item)), amount,
+                    (a, b) -> a + b < 0 ? Long.MAX_VALUE : a + b); // saturating, UNKNOWN_AMOUNT stays
+    }
+
     @Override
     public void update()
     {
+        if (stuckMoney != null)
+            stuckMoney.tick(); // SM-542: between the market updates, no order is half processed
         // Update individual markets first so regular orders execute and prices settle.
         for(ServerMarket m : markets.values())
         {
@@ -1286,8 +1344,7 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         if (order.isBotOrder()) return;
         if (BACKEND_INSTANCES == null || BACKEND_INSTANCES.BANK_SYSTEM_API == null) return;
 
-        // Get the sell order's remaining volume (negative for sells), negate to get positive unlock amount
-        long toUnlock = -order.getSellOrder().getRemainingVolume();
+        long toUnlock = order.getSellOrder().getOpenItemReservation();
         if (toUnlock <= 0) return;
 
         IServerBankAccount bankAccount = BACKEND_INSTANCES.BANK_SYSTEM_API
