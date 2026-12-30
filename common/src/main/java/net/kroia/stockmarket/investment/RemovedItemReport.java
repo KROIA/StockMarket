@@ -73,7 +73,7 @@ public final class RemovedItemReport
                 DataPersistence.NbtFormat.COMPRESSED, DataManager.BASE_PATH);
         Path marketFolder = world.resolve(DataManager.BASE_PATH).resolve("MarketManager");
         Map<String, ListTag> markets = io.folderExists(marketFolder) ? io.readDataCompoundListMap(marketFolder) : Map.of();
-        return readPrices(markets.get("markets"));
+        return readPrices(markets == null ? null : markets.get("markets")); // null: unreadable
     }
 
     /** @return short ID to BankSystem's description line, for every line that starts with {@code #<id>} */

@@ -225,7 +225,7 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
 
             // Build label text: just the volume (color already indicates buy/sell)
             double remaining = Math.abs(MarketManager.convertToRealAmountStatic(order.getRemainingVolume()));
-            String label = formatAmount(remaining);
+            String label = net.kroia.stockmarket.screen.uiElements.Numbers.amount(remaining);
 
             int textWidth = chart.getTextWidth(label);
             int textHeight = chart.getTextHeight();
@@ -259,7 +259,7 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
             if (isDragging) {
                 double newPrice = chart.fromCanvasSpaceY(dragMouseY);
                 if (newPrice < 0 && !signed) newPrice = 0;
-                String priceLabel = String.format(Locale.ROOT, "%.2f", newPrice);
+                String priceLabel = net.kroia.stockmarket.screen.uiElements.Numbers.money(newPrice); // SM-550
                 int priceLabelWidth = chart.getTextWidth(priceLabel);
                 int priceLabelX = handleX - priceLabelWidth - 6;
                 chart.drawRect(priceLabelX - 2, handleY, priceLabelWidth + 4, HANDLE_HEIGHT, 0xCC333333);
@@ -322,7 +322,7 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
             } else {
                 remaining = Math.abs(MarketManager.convertToRealAmountStatic(order.getTargetSellVolume()));
             }
-            String label = formatAmount(remaining);
+            String label = net.kroia.stockmarket.screen.uiElements.Numbers.amount(remaining);
 
             int textWidth = chart.getTextWidth(label);
             int textHeight = chart.getTextHeight();
@@ -474,13 +474,4 @@ public class OrderMarkerOverlay implements CandlestickChart.InteractiveOverlay {
                 && y >= rect.y && y < rect.y + rect.height;
     }
 
-    /**
-     * Formats an amount value compactly for the drag handle label.
-     */
-    private static String formatAmount(double value) {
-        if (value >= 1_000_000) return String.format(Locale.ROOT, "%.1fM", value / 1_000_000);
-        if (value >= 1_000) return String.format(Locale.ROOT, "%.1fk", value / 1_000);
-        if (value == Math.floor(value) && value < 10_000) return String.format(Locale.ROOT, "%.0f", value);
-        return String.format(Locale.ROOT, "%.2f", value);
-    }
 }

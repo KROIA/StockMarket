@@ -53,7 +53,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     private final Label levLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("leverage")), "lev");
     private final List<Button> levButtons = new ArrayList<>();
     private List<Integer> levValues = List.of();
-    private final Label fixedHint = InvestmentUi.label(InvestmentUi.tr("hint.fixed"));
+    private final Hint fixedHint = new Hint();
     private final Label balLabel = InvestmentUi.label("");
     private final Label balValue = InvestmentUi.value();
     private final Button addBtn, removeBtn;
@@ -148,8 +148,6 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         // the per-leg text is long: its tooltip lists every leg
         GuiElement.HoverTooltipData fillTip = new GuiElement.HoverTooltipData();
         fillTip.textSupplier = () -> fillsText(true);
-        fillTip.fontScale = StockMarketGuiElement.hoverToolTipFontSize;
-        fillTip.autoSide = true;
         sumValues[8].setHoverTooltipData(fillTip);
         footnote.setTextFontScale(0.6f);
         footnote.setTextColor(InvestmentUi.TEXT_DIM);
@@ -436,6 +434,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             levButtons.get(k).setInteractive(!fixed && !locked);
         }
         fixedHint.setText(InvestmentUi.tr(fixed ? "hint.fixed" : "hint.until_first_order"));
+        if (fixedHint.heightFor(Math.max(0, getWidth() - 2 * padding)) != fixedHint.getHeight()) layoutChanged();
 
         if (isolated)
         {
@@ -449,7 +448,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
             balValue.setText(s == null ? "--" : InvestmentUi.tr("value_free", InvestmentUi.money(s.mainBalance() + s.crossUnrealized()),
                     InvestmentUi.money(s.crossAvailable()))); // SM-496: equity of the cross pool, shrinks towards 0 near liquidation
         }
-        if (balLaidOutIsolated != isolated)
+        if (balLaidOutIsolated != isolated || balTwoRows != balanceWraps(getWidth() - 2 * padding))
         {
             balLaidOutIsolated = isolated;
             layoutChanged(); // cross: no Add / Remove, the value gets the whole row
@@ -636,6 +635,12 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         private List<String> lines = List.of();
         private int wrappedFor = -1;
 
+        public Hint()
+        {
+            setEnableBackground(false); // a text, not a box
+            setEnableOutline(false);
+        }
+
         /** Sets the message; empty = no lines. */
         public void setText(String text)
         {
@@ -682,6 +687,16 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         }
     }
 
+    private boolean balTwoRows;
+
+    /** Whether the isolated balance row (name, value, Add, Remove) is too long for one row of width {@code w}. */
+    private boolean balanceWraps(int w)
+    {
+        int btnW = Math.max(w / 6, Math.max(addBtn.getTextWidth(addBtn.getText()), removeBtn.getTextWidth(removeBtn.getText())) + 8);
+        int keyW = Math.max(w * 2 / 7, balLabel.getTextWidth(balLabel.getText()) + 2 * balLabel.getPadding() + 2);
+        return isolated && keyW + balValue.getTextWidth(balValue.getText()) + 2 * balValue.getPadding() + 2 * btnW + 2 * GAP > w;
+    }
+
     // ── layout ───────────────────────────────────────────────────────────────
 
     @Override
@@ -690,7 +705,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     @Override
     protected void layoutChanged()
     {
-        int p = 3, w = getWidth() - 2 * p;
+        int p = padding, w = getWidth() - 2 * p;
         int y = p;
         itemLabel.setBounds(p, y, w, ROW);
         y += ROW + GAP;
@@ -702,13 +717,24 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         levLabel.setBounds(p, y, keyW, ROW);
         rowAt(p + keyW, y, w - keyW, ROW, levButtons.toArray(new GuiElement[0]));
         y += ROW + GAP;
-        fixedHint.setBounds(p, y, w, 9);
-        y += 9 + GAP;
-        balLabel.setBounds(p, y, keyW, ROW);
-        int btnW = w / 6;
-        balValue.setBounds(p + keyW, y, isolated ? w - keyW - 2 * btnW - 2 * GAP : w - keyW, ROW);
-        addBtn.setBounds(balValue.getRight() + GAP, y, btnW, ROW);
-        removeBtn.setBounds(addBtn.getRight() + GAP, y, btnW, ROW);
+        int fixedH = fixedHint.heightFor(w);
+        fixedHint.setBounds(p, y, w, fixedH);
+        y += fixedH + GAP;
+        int btnW = Math.max(w / 6, Math.max(addBtn.getTextWidth(addBtn.getText()), removeBtn.getTextWidth(removeBtn.getText())) + 8);
+        int balKeyW = Math.max(keyW, balLabel.getTextWidth(balLabel.getText()) + 2 * balLabel.getPadding() + 2);
+        balTwoRows = balanceWraps(w);
+        balLabel.setBounds(p, y, balKeyW, ROW);
+        balValue.setBounds(p + balKeyW, y, isolated && !balTwoRows ? w - balKeyW - 2 * btnW - 2 * GAP : w - balKeyW, ROW);
+        if (balTwoRows) // no room for name, value and both buttons: the buttons get their own row
+        {
+            y += ROW + GAP;
+            rowAt(p + keyW, y, w - keyW, ROW, addBtn, removeBtn);
+        }
+        else
+        {
+            addBtn.setBounds(balValue.getRight() + GAP, y, btnW, ROW);
+            removeBtn.setBounds(addBtn.getRight() + GAP, y, btnW, ROW);
+        }
         y += ROW + GAP;
         y = row(y, ROW, marketBtn, limitBtn);
         if (limitMode)
@@ -731,8 +757,9 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         tpAmountBox.setBounds(tpPriceBox.getRight() + GAP, y, btnX - GAP - (tpPriceBox.getRight() + GAP), ROW);
         tpAddBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + GAP;
-        slCheck.setBounds(p, y, keyW, ROW);
-        slPriceBox.setBounds(p + keyW, y, btnX - GAP - (p + keyW), ROW);
+        int slW = Math.max(keyW, slCheck.getTextWidth(slCheck.getText()) + ROW + 8); // text + box
+        slCheck.setBounds(p, y, slW, ROW);
+        slPriceBox.setBounds(p + slW, y, btnX - GAP - (p + slW), ROW);
         slSetBtn.setBounds(btnX, y, btnW, ROW);
         y += ROW + 2 * GAP;
         int keyW2 = w / 2;
@@ -752,7 +779,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
     /** Places elements side by side over the full width; @return the next row's y */
     private int row(int y, int h, GuiElement... es)
     {
-        rowAt(3, y, getWidth() - 6, h, es);
+        rowAt(padding, y, getWidth() - 2 * padding, h, es);
         return y + h + GAP;
     }
 

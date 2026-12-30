@@ -6,6 +6,7 @@ import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
 import net.kroia.stockmarket.pluginsystem.plugins.VolatilityPlugin;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.banksystem.util.ItemID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -29,7 +30,7 @@ public class VolatilityPluginGuiElement extends PluginGuiElement<VolatilityPlugi
 
     private final Label scaleLabel;
     private final TextBox scaleTextBox;
-    private final Button applyButton;
+    private final ApplyButton applyButton;
     private final Button applyAllButton;
     /** Fills the form with the plugin defaults (null = hidden). */
     private final @Nullable Button defaultsButton;
@@ -41,7 +42,7 @@ public class VolatilityPluginGuiElement extends PluginGuiElement<VolatilityPlugi
         scaleTextBox = new TextBox();
         scaleTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 6));
 
-        applyButton = new Button(Texts.APPLY.getString(), this::onApply);
+        applyButton = new ApplyButton(Texts.APPLY.getString(), this::onApply);
         applyAllButton = new Button(ApplyAllTexts.APPLY_ALL.getString(), () -> confirmApplyToAllMarkets(readSettings()));
         setSettingTooltip(ApplyAllTexts.APPLY_ALL_TOOLTIP, applyAllButton);
         defaultsButton = createDefaultsButton();
@@ -56,6 +57,11 @@ public class VolatilityPluginGuiElement extends PluginGuiElement<VolatilityPlugi
 
         // 2 rows of controls (scale, apply + apply-to-all + defaults)
         setHeight(2 * (defaultElementHeight + spacing) + padding);
+    }
+
+    @Override
+    protected VolatilityPlugin.Settings readForm() {
+        return readSettings();
     }
 
     @Override
@@ -122,10 +128,10 @@ public class VolatilityPluginGuiElement extends PluginGuiElement<VolatilityPlugi
     protected void layoutChanged() {
         int w = getWidth();
         int eh = defaultElementHeight;
-        int labelW = w / 3;
+        int labelW = w / 2;
         int padding = PluginGuiElement.padding;
-        int textBoxX = labelW + spacing;
-        int textBoxW = w - labelW - spacing;
+        int textBoxX = padding + labelW + spacing;
+        int textBoxW = w - textBoxX - padding; // the same margin on the right as on the left
 
         // Row 1: volatility scale label + textbox
         scaleLabel.setBounds(padding, padding, labelW, eh);
@@ -140,5 +146,7 @@ public class VolatilityPluginGuiElement extends PluginGuiElement<VolatilityPlugi
     }
 
     @Override
-    protected void render() {}
+    protected void render() {
+        applyButton.setUnsaved(hasUnsavedChanges()); // SM-550
+    }
 }

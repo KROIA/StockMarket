@@ -84,6 +84,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
     private final Label dropdownSearchLabel;
     private final TextBox dropdownSearchField;
     private final VerticalListView dropdownList;
+    private final Label dropdownEmptyLabel;
     private final LayoutGrid dropdownGridLayout;
 
     /** All dropdown buttons in display order, kept for search filtering. */
@@ -166,7 +167,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
     private final Button sortButton;
 
     /** Highlight color for the active tab. Muted grey for the inactive tab. */
-    private static final int ACTIVE_TAB_COLOR = 0xFF3f6fbe;
+    private static final int ACTIVE_TAB_COLOR = net.kroia.modutilities.gui.GuiColors.SELECTED;
     private static final int INACTIVE_TAB_COLOR = 0xFF4a4a4a;
 
     /**
@@ -299,7 +300,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
         sortButton.setTextFontScale(0.7f);
         dropdownFrame.addChild(sortButton);
 
-        dropdownSearchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
+        dropdownSearchLabel = new Label(Component.translatable("gui.stockmarket.search").getString());
         dropdownSearchLabel.setTextFontScale(0.7f);
         dropdownSearchLabel.setAlignment(Label.Alignment.RIGHT);
         dropdownFrame.addChild(dropdownSearchLabel);
@@ -314,6 +315,12 @@ public class PairSelectorWidget extends StockMarketGuiElement {
         dropdownGridLayout = new LayoutGrid(0, 0, false, false, 0, 0, Alignment.TOP);
         dropdownList.setLayout(dropdownGridLayout);
         dropdownFrame.addChild(dropdownList);
+        dropdownEmptyLabel = UiTexts.emptyLine(true, "list.no_market"); // SM-551
+        dropdownEmptyLabel.setEnabled(false);
+        dropdownFrame.addChild(dropdownEmptyLabel);
+        UiTexts.tip(swapButton, "gui.stockmarket.pair_selector.swap.tooltip"); // SM-550
+        UiTexts.tip(rateLabel, "gui.stockmarket.pair_selector.rate.tooltip");
+        UiTexts.tip(sortButton, "gui.stockmarket.pair_selector.sort.tooltip");
         addChild(dropdownFrame);
 
         // Fetch trading currency ID for display
@@ -698,6 +705,9 @@ public class PairSelectorWidget extends StockMarketGuiElement {
                 dropdownList.addChild(btn);
             }
         }
+        boolean empty = dropdownList.getChilds().isEmpty();
+        dropdownEmptyLabel.setEnabled(empty);
+        dropdownList.setEnabled(!empty); // SM-551: the line stands in the list's place, not on top of it
     }
 
     /**
@@ -791,7 +801,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
         double rate = wantPrice / havePrice;
         String haveName = ClientMarketManager.marketStack(haveMarketID).getHoverName().getString();
         String wantName = ClientMarketManager.marketStack(wantMarketID).getHoverName().getString();
-        rateLabel.setText(String.format(Locale.ROOT, "%.2f %s / %s", rate, haveName, wantName));
+        rateLabel.setText(Numbers.money(rate) + " " + haveName + " / " + wantName);
     }
 
     /**
@@ -814,7 +824,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
             // "Have" item balance
             if (haveMarketID != null) {
                 BankData haveBalance = bankAccountData.bankData.get(haveMarketID);
-                haveBalanceLabel.setText(haveBalance != null ? haveBalance.getFormattedBalance() : "0");
+                haveBalanceLabel.setText(Numbers.amount(haveBalance != null ? haveBalance.getRealBalance() : 0.0)); // SM-550
             } else {
                 haveBalanceLabel.setText(Component.translatable("gui.stockmarket.pair_selector.balance_unknown").getString());
             }
@@ -822,7 +832,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
             // "Want" item balance
             if (wantMarketID != null) {
                 BankData wantBalance = bankAccountData.bankData.get(wantMarketID);
-                wantBalanceLabel.setText(wantBalance != null ? wantBalance.getFormattedBalance() : "0");
+                wantBalanceLabel.setText(Numbers.amount(wantBalance != null ? wantBalance.getRealBalance() : 0.0));
             } else {
                 wantBalanceLabel.setText(Component.translatable("gui.stockmarket.pair_selector.balance_unknown").getString());
             }
@@ -940,6 +950,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
 
             int listY = dropdownSearchField.getBottom() + innerP;
             dropdownList.setBounds(0, listY, dropdownFrame.getWidth(), Math.max(0, dropdownFrame.getHeight() - listY));
+            dropdownEmptyLabel.setBounds(0, listY, dropdownFrame.getWidth(), 24);
         }
     }
 }

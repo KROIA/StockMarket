@@ -836,12 +836,18 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         return sendRequestToMaster(input);
     }
 
+    /** The refusals before any operation runs; the news screen shows them in the client's language. */
+    public static final String NOT_MASTER = "News admin operations are only available on the master server";
+    public static final String UNTRUSTED_SLAVE = "Rejected: this slave server is not trusted by the master";
+    public static final String NOT_ADMIN = "You are not a StockMarket admin (ask for /stockmarket op)";
+    public static final String NO_PLUGIN = "No NewsPlugin instance exists on this server";
+
     @Override
     public CompletableFuture<OutputData> handleOnMasterServer(InputData input, String slaveID, @Nullable UUID playerSender) {
         // Defense in depth: even a misrouted request must never run on a non-master.
         if (getServerMarketManager() == null) {
             return CompletableFuture.completedFuture(
-                    failure("News admin operations are only available on the master server"));
+                    failure(NOT_MASTER));
         }
 
         // T-123 (untrusted slave gate): every news admin op mutates state (reload,
@@ -852,7 +858,7 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
         // a trusted connection. Master-local calls (slaveID == "") always pass.
         if (!NetworkGate.isMutatingCallAllowed(slaveID, "NewsAdminRequest")) {
             return CompletableFuture.completedFuture(
-                    failure("Rejected: this slave server is not trusted by the master"));
+                    failure(UNTRUSTED_SLAVE));
         }
 
         // Actor resolution — see the class Javadoc security note: the payload identity is
@@ -865,13 +871,13 @@ public class NewsAdminRequest extends StockMarketGenericRequest<NewsAdminRequest
             warn("Rejected news admin " + input.op() + " from " + getPlayerName(actor)
                     + ": not a StockMarket admin");
             return CompletableFuture.completedFuture(
-                    failure("You are not a StockMarket admin (ask for /stockmarket op)"));
+                    failure(NOT_ADMIN));
         }
 
         NewsPlugin plugin = findNewsPlugin();
         if (plugin == null) {
             return CompletableFuture.completedFuture(
-                    failure("No NewsPlugin instance exists on this server"));
+                    failure(NO_PLUGIN));
         }
 
         OutputData result = switch (input.op()) {
