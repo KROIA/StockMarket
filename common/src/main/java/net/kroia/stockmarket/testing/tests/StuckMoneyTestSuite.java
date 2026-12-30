@@ -620,7 +620,10 @@ public class StuckMoneyTestSuite extends TestSuite {
             @Override public boolean acceptsFailure() { return true; }
             @Override public boolean shouldInformAdmins() { return false; }
         };
+        int before = messages.size();
         getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack().withSource(capture), command);
+        // tests run inside a server task, where the admin check answers only after a hop: wait for it
+        pumpUntil(() -> messages.size() > before, 5_000);
     }
 
     /** "/execute as <armor stand>": op level of the console, but no player to check the admin flag of. */
