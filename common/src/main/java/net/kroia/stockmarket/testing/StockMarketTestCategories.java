@@ -48,6 +48,7 @@ public class StockMarketTestCategories {
     public static final TestCategory PRICE_HISTORY_CACHE = new TestCategory(
             "stockmarket", "sm_price_history_cache", "PriceHistoryCache client pagination cache: initial load, backward-extension dedupe, live-candle drop, promoteOnTick and server-start floor tests", BOTH, false);
 
+    public static final TestCategory STUCK_MONEY = new TestCategory("stockmarket", "sm_stuck_money", "SM-542: listing and releasing money locked without an order", net.kroia.testkit.TestCategory.ServerType.BOTH, true);
     public static final TestCategory USER = new TestCategory(
             "stockmarket", "sm_user", "User class tests", BOTH, false);
 
