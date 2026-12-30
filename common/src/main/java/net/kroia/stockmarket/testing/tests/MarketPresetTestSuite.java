@@ -72,6 +72,7 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("preset_replacement_in_category", this::test_presetReplacementInCategory);
         // SM-523: default categories of other mods
         addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
+        addTest("index_presets_with_similar_names", this::test_similarIndexPresetNames); // SM-546
         addTest("mod_index_presets_follow_the_mod", this::test_modIndexPresets);
         // T-166 max order volume
         addTest("max_order_volume_derived_default", this::test_maxOrderVolume_derivedDefault);
@@ -495,6 +496,46 @@ public class MarketPresetTestSuite extends TestSuite {
             ModPresence.isLoaded = previous;
             if (dir != null) deleteTree(dir.toFile());
         }
+    }
+
+    /**
+     * SM-546: presets whose names give the same file name (Chinese names, upper and lower case) each keep their own
+     * file: saved, saved again and deleted without touching the other. A file under the usual name still belongs to
+     * its preset, and so does a file an admin named differently.
+     */
+    private TestResult test_similarIndexPresetNames() {
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_index_names_test");
+            Path indices = Files.createDirectories(dir.resolve("indices"));
+            String first = "\u91d1\u5c5e", second = "\u5b9d\u77f3"; // "metal", "gems"
+            Files.writeString(indices.resolve("__.json"), "{\"name\":\"" + first + "\",\"icon\":\"old\",\"legs\":[]}");
+            Files.writeString(indices.resolve("mine.json"), "{\"name\":\"Own file\",\"icon\":\"old\",\"legs\":[]}");
+            for (String name : List.of(second, "Alloys", "alloys", "Own file"))
+                if (!IndexPresetManager.save(dir, new IndexPreset(name, "1", List.of()))) return fail("not saved: " + name);
+            if (!IndexPresetManager.save(dir, new IndexPreset(second, "2", List.of()))) return fail("not saved again");
+
+            TestResult r = assertEquals("icons after saving", "old 2 1 1 1", indexIcons(dir, first, second, "Alloys", "alloys", "Own file"));
+            if (!r.passed()) return r;
+            if (!IndexPresetManager.delete(dir, first)) return fail("not deleted");
+            r = assertFalse("deleted once only", IndexPresetManager.delete(dir, first));
+            if (!r.passed()) return r;
+            // the usual file name is free again, the second preset still keeps its own file
+            IndexPresetManager.save(dir, new IndexPreset(second, "3", List.of()));
+            r = assertEquals("icons after deleting the first", "- 3 1 1 1", indexIcons(dir, first, second, "Alloys", "alloys", "Own file"));
+            if (!r.passed()) return r;
+            return assertEquals("no preset twice", 4L, IndexPresetManager.load(dir).stream().filter(p -> p.icon.length() == 1).count());
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    private static String indexIcons(Path dir, String... names) {
+        List<IndexPreset> list = IndexPresetManager.load(dir);
+        return java.util.Arrays.stream(names).map(n -> find(list, n)).map(p -> p == null ? "-" : p.icon)
+                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     /**
