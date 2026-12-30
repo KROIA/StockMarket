@@ -640,34 +640,75 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         });
     }
 
-    /** SM-550: the amount of a pending order starts after the whole German "Verkauf". */
+    /** SM-550: in pending, history and market trade rows the amount starts after the whole German "Verkauf". */
     private TestResult test_germanOrderRow() {
         StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
         if (client == null) return skip("not in a world");
-        return withTemporaryMarket(client, id -> {
-            String problem = LangTextInGameTestSuite.withLanguage("de_de", () -> Gui.onClient(() -> {
-                var panel = new net.kroia.stockmarket.screen.uiElements.PendingOrdersPanel();
-                panel.setBounds(0, 0, 600, 100);
-                panel.updateOrders(List.of(new net.kroia.stockmarket.stockmarket.market.core.order.Order(id,
-                        net.kroia.stockmarket.stockmarket.market.core.order.Order.Type.LIMIT, -3, 100, System.currentTimeMillis(),
-                        Minecraft.getInstance().player.getUUID(), 1)));
-                panel.applyPendingOrders();
-                String sell = Component.translatable("gui.stockmarket.order_row.sell").getString();
+        return withTemporaryMarket(client, id -> LangTextInGameTestSuite.withLanguage("de_de", () -> {
+            try {
+                OrderRows screen = Gui.onClient(() -> new OrderRows(id));
+                Gui.open(screen); // without a screen nothing is laid out
+                Gui.waitTicks(5); // first layout
+                String problem = Gui.onClient(screen::problem);
+                return assertTrue(String.valueOf(problem), problem == null);
+            } finally {
+                Gui.close();
+            }
+        }));
+    }
+
+    /** The three order lists, each with one sell of 3. */
+    static final class OrderRows extends StockMarketGuiScreen {
+        private final List<GuiElement> panels;
+        private final Runnable fill;
+
+        OrderRows(ItemID id) {
+            super(Component.literal("Order row test"));
+            var player = Minecraft.getInstance().player.getUUID();
+            long now = System.currentTimeMillis();
+            var pending = new net.kroia.stockmarket.screen.uiElements.PendingOrdersPanel();
+            var history = new net.kroia.stockmarket.screen.uiElements.OrderHistoryPanel();
+            var trades = new net.kroia.stockmarket.screen.uiElements.TransactionHistoryPanel();
+            panels = List.of(pending, history, trades);
+            panels.forEach(this::addElement);
+            fill = () -> {
+                pending.updateOrders(List.of(new net.kroia.stockmarket.stockmarket.market.core.order.Order(id,
+                        net.kroia.stockmarket.stockmarket.market.core.order.Order.Type.LIMIT, -3, 100, now, player, 1)));
+                var records = List.of(new net.kroia.stockmarket.data.table.record.OrderRecordStruct(id.getShort(), 1, player, 0, -3, 100, now));
+                history.updateRecords(records);
+                trades.updateRecords(records);
+                pending.applyPendingOrders();
+                history.applyPendingRecords();
+                trades.applyPendingRecords();
+            };
+        }
+
+        @Override
+        protected void updateLayout(net.kroia.modutilities.gui.Gui gui) {
+            for (int i = 0; i < panels.size(); i++) panels.get(i).setBounds(4, 4 + i * 64, getWidth() - 8, 60);
+        }
+
+        /** @return what is wrong with a row, or null */
+        @Nullable String problem() {
+            fill.run(); // here, in one client task: the panels' own server request cannot replace the rows in between
+            String sell = Component.translatable("gui.stockmarket.order_row.sell").getString();
+            for (GuiElement panel : panels) {
+                String where = panel.getClass().getSimpleName() + ": ";
                 List<GuiElement> all = new java.util.ArrayList<>(panel.getChilds());
                 for (int i = 0; i < all.size(); i++) all.addAll(all.get(i).getChilds());
-                for (GuiElement e : all) {
-                    if (!(e instanceof Label type) || !sell.equals(type.getText())) continue;
-                    List<GuiElement> row = type.getParent().getChilds();
-                    GuiElement amount = row.get(row.indexOf(type) + 1);
-                    if (type.getTextWidth(sell) > type.getWidth() - 2 * type.getPadding())
-                        return "'" + sell + "' is cut in " + type.getWidth();
-                    return amount.getLeft() >= type.getRight() ? null
-                            : "the amount starts at " + amount.getLeft() + ", '" + sell + "' ends at " + type.getRight();
-                }
-                return "no row with '" + sell + "'";
-            }));
-            return assertTrue(String.valueOf(problem), problem == null);
-        });
+                Label type = null;
+                for (GuiElement e : all)
+                    if (e instanceof Label l && sell.equals(l.getText())) type = l;
+                if (type == null) return where + "no row with '" + sell + "'";
+                List<GuiElement> row = type.getParent().getChilds();
+                GuiElement amount = row.get(row.indexOf(type) + 1);
+                if (type.getWidth() <= 0 || type.getTextWidth(sell) > type.getWidth() - 2 * type.getPadding())
+                    return where + "'" + sell + "' is cut in " + type.getWidth();
+                if (amount.getLeft() < type.getRight())
+                    return where + "the amount starts at " + amount.getLeft() + ", '" + sell + "' ends at " + type.getRight();
+            }
+            return null;
+        }
     }
 
     /**

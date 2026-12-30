@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.stockmarket.screen.investment.InvestmentIndices;
 import net.kroia.stockmarket.networking.request.IndexPresetRequest;
 import net.kroia.stockmarket.screen.index.IndexSettingsScreen;
 import net.kroia.stockmarket.screen.index.IndexDeleteDialog;
@@ -610,12 +611,15 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     /** SM-550: in a table as wide as at 1920x1080, a long item name is shown in full (German titles). */
     private TestResult test_itemNameFits(Ctx c) {
         InvestmentPortfolioView v = c.view();
-        String name = "Industry Metals";
+        // the cell shows the item's own name, so the row needs a real item with a long one
+        ItemID item = itemId(new ItemStack(net.minecraft.world.item.Items.POLISHED_BLACKSTONE));
+        String name = Gui.onClient(() -> InvestmentIndices.name(item));
+        if (name.length() < "Industry Metals".length()) return fail("item name too short for this test: " + name);
         String shown = LangTextInGameTestSuite.withLanguage("de_de", () -> Gui.onClient(() -> {
             try { // in one client task: no snapshot can replace the row in between
                 var set = InvestmentPortfolioView.class.getDeclaredMethod("setPositions", List.class);
                 set.setAccessible(true);
-                set.invoke(v, List.of(new InvestmentPortfolioView.PositionRow(c.setup().market, name, false, 2,
+                set.invoke(v, List.of(new InvestmentPortfolioView.PositionRow(item, name, false, 2,
                         500, 16320, 18599, 11395, 100000, -134926, "1 TP")));
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException(e);
