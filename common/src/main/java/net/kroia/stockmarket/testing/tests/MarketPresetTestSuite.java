@@ -70,8 +70,11 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("category_names_filled_on_load", this::test_categoryNamesOnLoad);
         addTest("category_names_rename_and_replace", this::test_categoryNamesRenameAndReplace);
         addTest("preset_replacement_in_category", this::test_presetReplacementInCategory);
+        addTest("preset_update_hits_the_variant_meant", this::test_presetUpdateVariant); // SM-554
         // SM-523: default categories of other mods
         addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
+        addTest("index_presets_with_similar_names", this::test_similarIndexPresetNames); // SM-546
+        addTest("mod_index_preset_beside_a_similar_name", this::test_modIndexPresetBesideSimilarName); // SM-546
         addTest("mod_index_presets_follow_the_mod", this::test_modIndexPresets);
         // T-166 max order volume
         addTest("max_order_volume_derived_default", this::test_maxOrderVolume_derivedDefault);
@@ -498,6 +501,75 @@ public class MarketPresetTestSuite extends TestSuite {
     }
 
     /**
+     * SM-546: presets whose names give the same file name (Chinese names, upper and lower case) each keep their own
+     * file: saved, saved again and deleted without touching the other. A file under the usual name still belongs to
+     * its preset, and so does a file an admin named differently.
+     */
+    private TestResult test_similarIndexPresetNames() {
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_index_names_test");
+            Path indices = Files.createDirectories(dir.resolve("indices"));
+            String first = "\u91d1\u5c5e", second = "\u5b9d\u77f3"; // "metal", "gems"
+            Files.writeString(indices.resolve("__.json"), "{\"name\":\"" + first + "\",\"icon\":\"old\",\"legs\":[]}");
+            Files.writeString(indices.resolve("mine.json"), "{\"name\":\"Own file\",\"icon\":\"old\",\"legs\":[]}");
+            for (String name : List.of(second, "Alloys", "alloys", "Own file"))
+                if (!IndexPresetManager.save(dir, new IndexPreset(name, "1", List.of()))) return fail("not saved: " + name);
+            if (!IndexPresetManager.save(dir, new IndexPreset(second, "2", List.of()))) return fail("not saved again");
+
+            TestResult r = assertEquals("icons after saving", "old 2 1 1 1", indexIcons(dir, first, second, "Alloys", "alloys", "Own file"));
+            if (!r.passed()) return r;
+            if (!IndexPresetManager.delete(dir, first)) return fail("not deleted");
+            r = assertFalse("deleted once only", IndexPresetManager.delete(dir, first));
+            if (!r.passed()) return r;
+            // the usual file name is free again, the second preset still keeps its own file
+            IndexPresetManager.save(dir, new IndexPreset(second, "3", List.of()));
+            r = assertEquals("icons after deleting the first", "- 3 1 1 1", indexIcons(dir, first, second, "Alloys", "alloys", "Own file"));
+            if (!r.passed()) return r;
+            return assertEquals("no preset twice", 4L, IndexPresetManager.load(dir).stream().filter(p -> p.icon.length() == 1).count());
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /**
+     * SM-546: a shipped preset is still added when another preset has its usual file, and deleting a preset never
+     * deletes an unreadable file.
+     */
+    private TestResult test_modIndexPresetBesideSimilarName() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_index_similar_test");
+            Path indices = Files.createDirectories(dir.resolve("indices"));
+            Files.writeString(indices.resolve("Create Metals.json"), "{\"name\":\"Create Metals \",\"legs\":[]}");
+            Path broken = Files.writeString(indices.resolve("Broken.json"), "not json");
+            ModPresence.isLoaded = "create"::equals;
+            List<IndexPreset> list = IndexPresetManager.load(dir);
+            TestResult r = assertTrue("own preset kept", find(list, "Create Metals ") != null);
+            if (!r.passed()) return r;
+            r = assertTrue("shipped preset added beside it", find(list, "Create Metals") != null);
+            if (!r.passed()) return r;
+            r = assertFalse("unreadable file not deleted", IndexPresetManager.delete(dir, "Broken"));
+            if (!r.passed()) return r;
+            return assertTrue("unreadable file still there", Files.exists(broken));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    private static String indexIcons(Path dir, String... names) {
+        List<IndexPreset> list = IndexPresetManager.load(dir);
+        return java.util.Arrays.stream(names).map(n -> find(list, n)).map(p -> p == null ? "-" : p.icon)
+                .collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    /**
      * SM-523: index presets of another mod are written once when it is loaded (also into an existing folder), listed
      * only while it is, stay deleted, and keep their requiredMods when saved from the editor. A file without the field
      * is always listed.
@@ -698,9 +770,26 @@ public class MarketPresetTestSuite extends TestSuite {
         }
     }
 
+    /** SM-554: updating one of two books of a category leaves the other one alone and keeps the components. */
+    private TestResult test_presetUpdateVariant() {
+        if (getServer() == null) return skip("in game");
+        var five = com.google.gson.JsonParser.parseString("{\"level\":5}").getAsJsonObject();
+        var four = com.google.gson.JsonParser.parseString("{\"level\":4}").getAsJsonObject();
+        var built = new com.google.gson.JsonObject();
+        built.addProperty("level", 5); // an Integer, unlike the parsed number of the same value
+        MarketPreset first = new MarketPreset("minecraft:enchanted_book", four, 1f, 1f);
+        MarketPreset second = new MarketPreset("minecraft:enchanted_book", built, 1f, 1f);
+        MarketPresetCategory cat = new MarketPresetCategory("Books", new java.util.ArrayList<>(List.of(first, second)));
+        MarketPreset update = new MarketPreset("minecraft:enchanted_book", five, 9f, 1f, false, true);
+        net.kroia.stockmarket.stockmarket.market.preset.AsyncPresetManager.applyUpdates(List.of(cat), List.of(update));
+        TestResult r = assertTrue("first book unchanged", cat.getPresets().get(0) == first);
+        if (!r.passed()) return r;
+        return assertTrue("second book replaced by the update", cat.getPresets().get(1) == update);
+    }
+
     /**
      * Verifies that the list returned by MarketPresetCategory.getPresets() is mutable,
-     * allowing in-place replacement of presets (used by PresetUpdateRequest).
+     * allowing in-place replacement of presets (used by preset updates).
      */
     private TestResult test_presetReplacementInCategory() {
         List<MarketPresetCategory> categories = DefaultPresets.generate(null);

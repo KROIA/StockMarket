@@ -106,6 +106,16 @@ public class NewsHistory implements ServerSaveable {
         chunkStore.loadFromDirectory(oldSingleFile);
     }
 
+    /** @return true while a chunk on disk is unreadable; no chunk file is changed then (BS-378) */
+    public boolean isDamaged() {
+        return chunkStore.isDamaged();
+    }
+
+    /** Reads the directory again if the last load found an unreadable chunk. */
+    public void reloadIfDamaged() {
+        if (chunkStore.isDamaged()) chunkStore.loadFromDirectory(null);
+    }
+
     /** @return the {@code history/} directory, or null when detached (test contexts) */
     public @Nullable Path getDirectory() {
         return chunkStore.getDirectory();

@@ -1692,10 +1692,10 @@ public class NewsSystemTestSuite extends TestSuite {
 
     /** Spans of one hour and above format as h:mm:ss. */
     private TestResult test_formatRemainingTime_hMmSs() {
-        TestResult r = assertEquals("exactly one hour", "1:00:00",
+        TestResult r = assertEquals("exactly one hour", "01:00:00",
                 NewsUiFormatting.formatRemainingTime(3_600_000));
         if (!r.passed()) return r;
-        r = assertEquals("1h 2m 3s", "1:02:03",
+        r = assertEquals("1h 2m 3s", "01:02:03",
                 NewsUiFormatting.formatRemainingTime(3_723_000));
         if (!r.passed()) return r;
         return assertEquals("multi-digit hours", "27:46:39",

@@ -47,6 +47,7 @@ public class InterMarketTradingPanel extends TabElement {
 
         limitExchangePanel = new InterMarketLimitExchangePanel(onBuyLimit, onSellLimit);
         addTab(Texts.LIMIT_EXCHANGE_TAB_TITLE.getString(), limitExchangePanel);
+        setTitleElementHoverTooltipSupplier(tab -> TradingPanel.text(tab == LIMIT_EXCHANGE_TAB ? "limit_order_tab.tooltip" : "market_order_tab.tooltip")); // SM-550
     }
 
     // --- State setters called from TradeScreen ---
@@ -73,6 +74,18 @@ public class InterMarketTradingPanel extends TabElement {
     public void setHaveBalance(double balance) {
         marketExchangePanel.setHaveBalance(balance);
         limitExchangePanel.setHaveBalance(balance);
+    }
+
+    /** Sets the player's balance of the "want" item (for the sell side of Max). */
+    public void setWantBalance(double balance) {
+        marketExchangePanel.setWantBalance(balance);
+        limitExchangePanel.setWantBalance(balance);
+    }
+
+    /** @param reason why a market of the pair blocks trading (SM-551) */
+    public void setClosedReason(String reason) {
+        marketExchangePanel.setClosedReason(reason);
+        limitExchangePanel.setClosedReason(reason);
     }
 
     /** Enables or disables exchange when either market is closed. */

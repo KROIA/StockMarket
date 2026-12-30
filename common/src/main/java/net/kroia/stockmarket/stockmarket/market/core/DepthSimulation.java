@@ -70,6 +70,7 @@ public class DepthSimulation
 
         // Snapshot real buy limit orders and sort by price descending (highest first).
         // PriorityQueue iterator does NOT guarantee sorted order, so explicit sort is needed.
+        MatchingEngine.Rounding money = new MatchingEngine.Rounding(false);
         List<Order> buyOrders = new ArrayList<>(orderbook.getBuyLimitOrders());
         buyOrders.sort((a, b) -> Long.compare(b.getStartPrice(), a.getStartPrice()));
 
@@ -101,7 +102,7 @@ public class DepthSimulation
                     long canConsume = Math.min(virtualVol, -remainingSellVolume);
                     // filled in MatchingEngine terms is negative (reduction of buy-side volume)
                     // but we track the absolute fill amount here
-                    long cost = Math.round((double) walkPrice * canConsume / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long cost = money.cost(walkPrice, canConsume);
                     dollarYield += cost;
                     volumeFilled += canConsume;
                     remainingSellVolume += canConsume;  // moves toward 0
@@ -130,8 +131,7 @@ public class DepthSimulation
                 if (fillPotential > -remainingSellVolume)
                     fillPotential = -remainingSellVolume;
 
-                // cost = rawVolume * rawPrice / scaleFactor
-                long cost = Math.round((double) fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = money.cost(buyOrder, fillPotential);
                 dollarYield += cost;
                 volumeFilled += fillPotential;
                 remainingSellVolume += fillPotential;
@@ -208,6 +208,7 @@ public class DepthSimulation
 
         // Snapshot real sell limit orders and sort by price ascending (lowest first).
         // PriorityQueue iterator does NOT guarantee sorted order, so explicit sort is needed.
+        MatchingEngine.Rounding money = new MatchingEngine.Rounding(true);
         List<Order> sellOrders = new ArrayList<>(orderbook.getSellLimitOrders());
         sellOrders.sort(Comparator.comparingLong(Order::getStartPrice));
 
@@ -243,7 +244,7 @@ public class DepthSimulation
                     if (walkPrice <= 0 || availableFunds >= Long.MAX_VALUE / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR)
                         maxByFunds = remainingBuyVolume;
                     else
-                        maxByFunds = availableFunds * BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR / walkPrice;
+                        maxByFunds = money.affordable(availableFunds, walkPrice);
 
                     long wantToFill = Math.min(remainingBuyVolume, maxByFunds);
                     if (wantToFill <= 0)
@@ -254,8 +255,7 @@ public class DepthSimulation
                     // the consumed amount (positive), clamped so volume doesn't go above 0.
                     long canConsume = Math.min(availableAtLevel, wantToFill);
 
-                    // cost = rawPrice * rawVolume / scaleFactor
-                    long cost = Math.round((double) walkPrice * canConsume / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long cost = money.cost(walkPrice, canConsume);
                     dollarsSpent += cost;
                     itemsReceived += canConsume;
                     remainingBuyVolume -= canConsume;
@@ -286,20 +286,19 @@ public class DepthSimulation
                     fillPotential = -remainingBuyVolume;              // still negative
 
                 // Cap fill to what the buyer can still afford
-                // costFull = rawVolume * rawPrice / scaleFactor (fillPotential is negative)
-                long costFull = Math.round((double) fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
-                // costFull is negative (negative vol * positive price / SF)
-                if (availableFunds < -costFull)
+                if (availableFunds < money.copy().cost(sellOrder, -fillPotential))
                 {
                     // fillPotential = -funds * SF / price (negative volume for sells)
-                    fillPotential = -MatchingEngine.mulDivSaturated(availableFunds, BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR, sellOrder.getStartPrice()); // T-176: overflow-safe
+                    fillPotential = -Math.min(-fillPotential, sellOrder.isPlayerOrder() || sellOrder.isInvestmentOrder()
+                            ? MatchingEngine.affordableVolume(availableFunds, sellOrder.getStartPrice())
+                            : money.affordable(availableFunds, sellOrder.getStartPrice()));
                 }
 
                 if (fillPotential >= 0)
                     break;  // buyer is completely broke, stop
 
-                // cost = rawVolume * rawPrice / scaleFactor (fillPotential is negative, so cost is negative)
-                long cost = Math.round((double) fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                // negative like fillPotential
+                long cost = -money.cost(sellOrder, -fillPotential);
                 // cost is negative; actual dollars spent is -cost (positive)
                 dollarsSpent += (-cost);
                 itemsReceived += (-fillPotential);  // positive items gained
@@ -356,6 +355,7 @@ public class DepthSimulation
         long lastFilledPrice = currentPrice; // tracks the last price where a fill happened
 
         // Snapshot real buy limit orders and sort by price descending (highest first)
+        MatchingEngine.Rounding money = new MatchingEngine.Rounding(false);
         List<Order> buyOrders = new ArrayList<>(orderbook.getBuyLimitOrders());
         buyOrders.sort((a, b) -> Long.compare(b.getStartPrice(), a.getStartPrice()));
 
@@ -400,7 +400,7 @@ public class DepthSimulation
                         maxVolumeForTarget++;
 
                     long canConsume = Math.min(virtualVol, maxVolumeForTarget);
-                    long cost = Math.round((double) walkPrice * canConsume / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long cost = money.cost(walkPrice, canConsume);
 
                     dollarYield += cost;
                     volumeSold += canConsume;
@@ -441,17 +441,18 @@ public class DepthSimulation
                 long fillPotential = buyOrder.getRemainingVolume();  // positive for buy orders
 
                 // Check if filling this entire order would exceed the target
-                long fullCost = Math.round((double) fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long fullCost = money.copy().cost(buyOrder, fillPotential);
                 long remainingDollarsNeeded = targetDollars - dollarYield;
 
                 if (fullCost > remainingDollarsNeeded)
                 {
                     // Partial fill: only sell enough to reach the target
                     long partialVolume = MatchingEngine.mulDivSaturated(remainingDollarsNeeded, BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR, buyOrder.getStartPrice()); // T-176: overflow-safe
-                    if (partialVolume <= 0)
-                        partialVolume = 1;  // sell at least 1 raw unit if we need any dollars
+                    // one more unit if the rounding leaves the target short
+                    if (money.copy().cost(buyOrder, partialVolume) < remainingDollarsNeeded)
+                        partialVolume++;
 
-                    long partialCost = Math.round((double) partialVolume * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long partialCost = money.cost(buyOrder, partialVolume);
                     dollarYield += partialCost;
                     volumeSold += partialVolume;
                     lastFilledPrice = buyOrder.getStartPrice();
@@ -460,7 +461,7 @@ public class DepthSimulation
                 else
                 {
                     // Consume the entire real order
-                    dollarYield += fullCost;
+                    dollarYield += money.cost(buyOrder, fillPotential);
                     volumeSold += fillPotential;
                     walkPrice = buyOrder.getStartPrice();
                     lastFilledPrice = buyOrder.getStartPrice();

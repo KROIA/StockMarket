@@ -265,7 +265,7 @@ public class OrderbookVolumeHistogram extends StockMarketGuiElement {
                 String limText = lim < 0 ? "" : "\n" + Component.translatable("gui.stockmarket.orderbook_volume_histogram.limited_by",
                         legs.get(lim).name(), Component.translatable(
                                 "gui.stockmarket.orderbook_volume_histogram." + ((legs.get(lim).quantity() > 0) == isBuy ? "asks" : "bids")).getString()).getString();
-                tips[i] = Component.translatable("gui.stockmarket.orderbook_volume_histogram.index_bar", formatVolume(units)).getString() + limText;
+                tips[i] = Component.translatable("gui.stockmarket.orderbook_volume_histogram.index_bar", net.kroia.stockmarket.screen.uiElements.Numbers.amount((double) units)).getString() + limText;
             }
             this.startPrice = priceMin;
             this.endPrice = priceMax;
