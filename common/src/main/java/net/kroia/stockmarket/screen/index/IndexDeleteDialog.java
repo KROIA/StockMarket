@@ -6,6 +6,7 @@ import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.networking.request.IndexAdminRequest;
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 
 import java.util.List;
@@ -18,7 +19,8 @@ public class IndexDeleteDialog extends IndexDialog {
     private final IndexTrading.Info info;
     private final Runnable onDeleted;
     private final ItemView icon;
-    private final Label[] lines = new Label[3];
+    private final WrappedText effect = new WrappedText(IndexClient.tr("delete.line1") + " " + IndexClient.tr("delete.line2"));
+    private final WrappedText irreversible = new WrappedText(IndexClient.tr("delete.line3"));
     private final Label counts = new Label("");
     private final Label status = new Label("");
     private final Button yes, no;
@@ -34,10 +36,8 @@ public class IndexDeleteDialog extends IndexDialog {
         this.onDeleted = onDeleted;
         icon = new ItemView(IndexIcons.stackFor(info.def()));
         panel.addChild(icon);
-        for (int i = 0; i < lines.length; i++) {
-            lines[i] = new Label(IndexClient.tr("delete.line" + (i + 1)));
-            panel.addChild(lines[i]);
-        }
+        panel.addChild(effect);
+        panel.addChild(irreversible);
         counts.setTextColor(GuiColors.WARNING_TEXT);
         panel.addChild(counts);
         IndexClient.onMain(IndexClient.stats(info.def().id), list -> {
@@ -60,7 +60,9 @@ public class IndexDeleteDialog extends IndexDialog {
     protected void layoutContent(int w, int h) {
         int y = contentTop();
         icon.setBounds(P, y, ItemView.DEFAULT_WIDTH, ItemView.DEFAULT_WIDTH);
-        for (Label l : lines) { l.setBounds(P + ItemView.DEFAULT_WIDTH + S, y, w - 2 * P - ItemView.DEFAULT_WIDTH - S, EH - 4); y += EH - 4; }
+        int textX = P + ItemView.DEFAULT_WIDTH + S;
+        y += effect.place(textX, y, w - textX - P);
+        y += irreversible.place(textX, y, w - textX - P);
         counts.setBounds(P, y + S, w - 2 * P, EH);
         status.setBounds(P, counts.getBottom(), w - 2 * P, EH);
         // SM-550: action left, Cancel right, both right-aligned

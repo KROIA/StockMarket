@@ -99,10 +99,10 @@ public class ManagementScreen extends StockMarketGuiScreen {
     public static final int elementHeight = 20;
 
     // Tab names
-    private static final String TAB_OVERVIEW = Component.translatable("gui.stockmarket.management_screen.tab_overview").getString();
-    private static final String TAB_CREATE_MARKETS = Component.translatable("gui.stockmarket.create_market_tab.title").getString();
-    private static final String TAB_CREATE_INDEX = Component.translatable("gui.stockmarket.index_admin.tab_create_index").getString();
-    private static final String TAB_PRESETS = Component.translatable("gui.stockmarket.management_screen.tab_presets").getString();
+    private final String TAB_OVERVIEW = Component.translatable("gui.stockmarket.management_screen.tab_overview").getString();
+    private final String TAB_CREATE_MARKETS = Component.translatable("gui.stockmarket.create_market_tab.title").getString();
+    private final String TAB_CREATE_INDEX = Component.translatable("gui.stockmarket.index_admin.tab_create_index").getString();
+    private final String TAB_PRESETS = Component.translatable("gui.stockmarket.management_screen.tab_presets").getString();
 
     // ---- Inner widget classes (used inside OverviewTab) ----
 

@@ -7,6 +7,7 @@ import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.stockmarket.investment.IndexTrading;
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 
 import java.util.List;
@@ -20,7 +21,8 @@ public class MarketDeleteWarningDialog extends IndexDialog {
     private final ItemID market;
     private final Runnable onDeleted;
     private final List<IndexTrading.Info> indices;
-    private final Label[] lines = new Label[3];
+    private final WrappedText contained = new WrappedText(IndexClient.tr("market_delete.contained"));
+    private final WrappedText effect = new WrappedText(IndexClient.tr("market_delete.effect1") + " " + IndexClient.tr("market_delete.effect2"));
     private final List<ItemView> icons = new java.util.ArrayList<>();
     private final List<Label> names = new java.util.ArrayList<>();
     private final List<Label> positions = new java.util.ArrayList<>();
@@ -41,10 +43,8 @@ public class MarketDeleteWarningDialog extends IndexDialog {
         this.market = market;
         this.onDeleted = onDeleted;
         this.indices = indices;
-        lines[0] = new Label(IndexClient.tr("market_delete.contained"));
-        lines[1] = new Label(IndexClient.tr("market_delete.effect1"));
-        lines[2] = new Label(IndexClient.tr("market_delete.effect2"));
-        for (Label l : lines) panel.addChild(l);
+        panel.addChild(contained);
+        panel.addChild(effect);
         status.setTextColor(GuiColors.ERROR_TEXT);
         panel.addChild(status);
         for (IndexTrading.Info i : indices) {
@@ -78,8 +78,7 @@ public class MarketDeleteWarningDialog extends IndexDialog {
     @Override
     protected void layoutContent(int w, int h) {
         int y = contentTop();
-        lines[0].setBounds(P, y, w - 2 * P, EH);
-        y += EH + S;
+        y += contained.place(P, y, w - 2 * P) + S;
         headPos.setBounds(w - 2 * P - 220, y - S, 100, EH);
         headOrd.setBounds(w - 2 * P - 110, y - S, 100, EH);
         y += EH - S;
@@ -92,9 +91,8 @@ public class MarketDeleteWarningDialog extends IndexDialog {
             name.setBounds(2 * P + ItemView.DEFAULT_WIDTH + S, y, w - 4 * P - ItemView.DEFAULT_WIDTH - 240, EH);
         }
         y += S;
-        lines[1].setBounds(P, y, w - 2 * P, EH);
-        lines[2].setBounds(P, y + EH, w - 2 * P, EH);
-        status.setBounds(P, y + 2 * EH + S, w - 2 * P, EH);
+        y += effect.place(P, y, w - 2 * P);
+        status.setBounds(P, y + S, w - 2 * P, EH);
         // SM-550: action left, Cancel right, both right-aligned
         int bw = Math.max(60, Math.max(yes.getTextWidth(yes.getText()), no.getTextWidth(no.getText())) + 10);
         no.setBounds(w - P - bw, h - P - EH, bw, EH);

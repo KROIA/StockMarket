@@ -1703,6 +1703,19 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     }
 
     /** SM-550: Save closes only once the block shows the setup; a refused save keeps the screen open. */
+    /** @return the text ModUtilities' notice currently holds, or null */
+    private static Object noticeText() {
+        return Gui.onClient(() -> {
+            try {
+                var message = net.kroia.modutilities.gui.ScreenNotice.class.getDeclaredField("message");
+                message.setAccessible(true);
+                return message.get(null);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
     private TestResult test_displayRefusedSave(Ctx2 c) throws Exception {
         ItemID id = c.setup().market;
         try {
@@ -1717,13 +1730,17 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             // Save is locked until the screen gives up on the block's update
             if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked after the refusal");
             if (currentScreen() != screen) return fail("the screen closed although nothing was stored");
-            if (Gui.onClient(save::getBackgroundColor) != net.kroia.modutilities.gui.GuiColors.POSITIVE)
-                return fail("Save is not the standing-out button without changes");
+            // nothing differs from what the screen opened with, but the block never confirmed it
+            if (!Gui.waitUntil(() -> save.getBackgroundColor() == net.kroia.modutilities.gui.GuiColors.UNSAVED, SETTLE_TICKS))
+                return fail("Save is not amber after a refused save");
+            if (noticeText() == null) return fail("no notice after the refused save");
             problem = click((Button) field(screen, "clearSecondButton")); // a change
             if (problem != null) return fail(problem);
             if (!Gui.waitUntil(() -> save.getBackgroundColor() == net.kroia.modutilities.gui.GuiColors.UNSAVED, SETTLE_TICKS))
                 return fail("Save does not mark unsaved changes");
-            return pass("a refused save keeps the screen open; Save is marked while there are changes");
+            discardScreen();
+            if (noticeText() != null) return fail("the screen's notice stays after the screen is gone");
+            return pass("a refused save keeps the screen open, Save amber; the notice leaves with the screen");
         } finally {
             discardScreen();
         }

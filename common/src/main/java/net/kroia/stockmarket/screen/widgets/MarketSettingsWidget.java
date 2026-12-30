@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.widgets;
 
+import net.kroia.stockmarket.screen.uiElements.UiTexts;
 import net.kroia.modutilities.TimerMillis;
 import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.screens.QuestionScreen;
@@ -245,7 +246,8 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
                 (readTradingHours() != null ? APPLY_ALL_HOURS_TOOLTIP : INVALID_TIME_TOOLTIP).getString());
 
         tradingHoursStatusLabel = new Label("");
-        serverTimeLabel = new Label("");
+        serverTimeLabel = UiTexts.shorten(new Label(""));
+        serverTimeLabel.setTextFontScale(0.8f); // the longest line of the panel
 
         // Now that clear/reset buttons exist, safe to fire the listener via setChecked.
         virtualOrderbookEnabledCheckBox.setChecked(settings.virtualOrderbookEnabled);
@@ -438,8 +440,10 @@ public class MarketSettingsWidget extends StockMarketGuiElement {
         // Task 3 also gates Clear/Reset enabled state on the checkbox value.
         virtualOrderbookEnabledCheckBox.setBounds(padding, fadedNetFlowLabel.getBottom() + padding, width, elementHeight);
 
-        // Clear and Reset side by side directly beneath the checkbox, split 50/50.
-        int clearResetLeftW = (width - spacing) / 2;
+        // Clear and Reset side by side directly beneath the checkbox, split by the width their texts need.
+        int clearText = clearVirtualOrderbookButton.getTextWidth(clearVirtualOrderbookButton.getText());
+        int resetText = resetVirtualOrderbookButton.getTextWidth(resetVirtualOrderbookButton.getText());
+        int clearResetLeftW = (width - spacing) * clearText / Math.max(1, clearText + resetText);
         int clearResetRightW = width - clearResetLeftW - spacing;
         clearVirtualOrderbookButton.setBounds(padding, virtualOrderbookEnabledCheckBox.getBottom() + padding, clearResetLeftW, elementHeight);
         resetVirtualOrderbookButton.setBounds(clearVirtualOrderbookButton.getRight() + spacing, clearVirtualOrderbookButton.getTop(), clearResetRightW, elementHeight);

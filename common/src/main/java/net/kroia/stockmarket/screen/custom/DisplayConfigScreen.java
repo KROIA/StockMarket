@@ -21,6 +21,7 @@ import net.kroia.stockmarket.screen.index.IndexClient;
 import net.kroia.stockmarket.screen.investment.InvestmentIndices;
 import net.kroia.stockmarket.networking.entity.UpdateStockMarketDisplayConfigPacket;
 import net.kroia.stockmarket.screen.uiElements.MarketItemButton;
+import net.kroia.stockmarket.screen.uiElements.UiTexts;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
@@ -153,7 +154,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         marketListView.setLayout(marketGridLayout);
         addElement(marketListView);
 
-        selectedLabel = new Label("");
+        selectedLabel = UiTexts.shorten(new Label("")); // long item names
         addElement(selectedLabel);
 
         secondMarketLabel = new Label(Component.translatable(Texts.PREFIX + "second_market").getString());
@@ -173,7 +174,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         secondMarketListView.setLayout(secondMarketGridLayout);
         addElement(secondMarketListView);
 
-        secondSelectedLabel = new Label("");
+        secondSelectedLabel = UiTexts.shorten(new Label(""));
         addElement(secondSelectedLabel);
 
         clearSecondButton = new Button(Component.translatable(Texts.PREFIX + "clear_pair").getString());
@@ -507,7 +508,8 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
      * and unlocks Save. Also keeps Save amber while there is something to save.
      */
     private void tickSave() {
-        GuiColors.setButtonColor(applyButton, unchanged() ? GuiColors.POSITIVE : GuiColors.UNSAVED);
+        // after a refused save it is unknown what the block shows: amber until a save arrives
+        GuiColors.setButtonColor(applyButton, unchanged() && !saveNoticeShown ? GuiColors.POSITIVE : GuiColors.UNSAVED);
         if (sentAt == 0 || ClientCompat.screen() != this) return;
         Minecraft mc = Minecraft.getInstance();
         StockMarketDisplayBlockEntity display = mc.level != null && mc.level.getBlockEntity(blockPos)
@@ -520,6 +522,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
             savedItemID = sentItem;
             savedSecondItemID = sentSecondItem;
             if (saveNoticeShown) ScreenNotice.show(null); // null clears the notice
+            saveNoticeShown = false;
             if (unchanged()) super.onClose();
             else applyButton.setClickable(true);
         } else if (!saveNoticeShown && System.currentTimeMillis() - sentAt > SAVE_TIMEOUT_MS) {
