@@ -620,7 +620,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 var set = InvestmentPortfolioView.class.getDeclaredMethod("setPositions", List.class);
                 set.setAccessible(true);
                 set.invoke(v, List.of(new InvestmentPortfolioView.PositionRow(item, name, false, 2,
-                        500, 16320, 18599, 11395, 100000, -134926, "1 TP")));
+                        500, 16320, 18599, 11395, 100000, 134926, "1 TP")));
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException(e);
             }
