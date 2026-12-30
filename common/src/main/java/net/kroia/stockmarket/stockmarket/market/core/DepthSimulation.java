@@ -101,7 +101,7 @@ public class DepthSimulation
                     long canConsume = Math.min(virtualVol, -remainingSellVolume);
                     // filled in MatchingEngine terms is negative (reduction of buy-side volume)
                     // but we track the absolute fill amount here
-                    long cost = Math.round((double) walkPrice * canConsume / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long cost = MatchingEngine.tradeCost(walkPrice, canConsume, false);
                     dollarYield += cost;
                     volumeFilled += canConsume;
                     remainingSellVolume += canConsume;  // moves toward 0
@@ -130,8 +130,7 @@ public class DepthSimulation
                 if (fillPotential > -remainingSellVolume)
                     fillPotential = -remainingSellVolume;
 
-                // cost = rawVolume * rawPrice / scaleFactor
-                long cost = Math.round((double) fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = MatchingEngine.tradeCost(buyOrder.getStartPrice(), fillPotential, false);
                 dollarYield += cost;
                 volumeFilled += fillPotential;
                 remainingSellVolume += fillPotential;
@@ -254,8 +253,7 @@ public class DepthSimulation
                     // the consumed amount (positive), clamped so volume doesn't go above 0.
                     long canConsume = Math.min(availableAtLevel, wantToFill);
 
-                    // cost = rawPrice * rawVolume / scaleFactor
-                    long cost = Math.round((double) walkPrice * canConsume / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long cost = MatchingEngine.tradeCost(walkPrice, canConsume, true);
                     dollarsSpent += cost;
                     itemsReceived += canConsume;
                     remainingBuyVolume -= canConsume;
@@ -286,10 +284,7 @@ public class DepthSimulation
                     fillPotential = -remainingBuyVolume;              // still negative
 
                 // Cap fill to what the buyer can still afford
-                // costFull = rawVolume * rawPrice / scaleFactor (fillPotential is negative)
-                long costFull = Math.round((double) fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
-                // costFull is negative (negative vol * positive price / SF)
-                if (availableFunds < -costFull)
+                if (availableFunds < MatchingEngine.tradeCost(sellOrder.getStartPrice(), -fillPotential, true))
                 {
                     // fillPotential = -funds * SF / price (negative volume for sells)
                     fillPotential = -MatchingEngine.mulDivSaturated(availableFunds, BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR, sellOrder.getStartPrice()); // T-176: overflow-safe
@@ -298,8 +293,8 @@ public class DepthSimulation
                 if (fillPotential >= 0)
                     break;  // buyer is completely broke, stop
 
-                // cost = rawVolume * rawPrice / scaleFactor (fillPotential is negative, so cost is negative)
-                long cost = Math.round((double) fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                // negative like fillPotential
+                long cost = -MatchingEngine.tradeCost(sellOrder.getStartPrice(), -fillPotential, true);
                 // cost is negative; actual dollars spent is -cost (positive)
                 dollarsSpent += (-cost);
                 itemsReceived += (-fillPotential);  // positive items gained
@@ -400,7 +395,7 @@ public class DepthSimulation
                         maxVolumeForTarget++;
 
                     long canConsume = Math.min(virtualVol, maxVolumeForTarget);
-                    long cost = Math.round((double) walkPrice * canConsume / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long cost = MatchingEngine.tradeCost(walkPrice, canConsume, false);
 
                     dollarYield += cost;
                     volumeSold += canConsume;
@@ -441,17 +436,18 @@ public class DepthSimulation
                 long fillPotential = buyOrder.getRemainingVolume();  // positive for buy orders
 
                 // Check if filling this entire order would exceed the target
-                long fullCost = Math.round((double) fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long fullCost = MatchingEngine.tradeCost(buyOrder.getStartPrice(), fillPotential, false);
                 long remainingDollarsNeeded = targetDollars - dollarYield;
 
                 if (fullCost > remainingDollarsNeeded)
                 {
                     // Partial fill: only sell enough to reach the target
                     long partialVolume = MatchingEngine.mulDivSaturated(remainingDollarsNeeded, BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR, buyOrder.getStartPrice()); // T-176: overflow-safe
-                    if (partialVolume <= 0)
-                        partialVolume = 1;  // sell at least 1 raw unit if we need any dollars
+                    // round up like the virtual levels: the proceeds are rounded down
+                    if (MatchingEngine.tradeCost(buyOrder.getStartPrice(), partialVolume, false) < remainingDollarsNeeded)
+                        partialVolume++;
 
-                    long partialCost = Math.round((double) partialVolume * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                    long partialCost = MatchingEngine.tradeCost(buyOrder.getStartPrice(), partialVolume, false);
                     dollarYield += partialCost;
                     volumeSold += partialVolume;
                     lastFilledPrice = buyOrder.getStartPrice();

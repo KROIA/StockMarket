@@ -395,11 +395,9 @@ public class DynamicIndexedArray implements ServerSaveable {
         int arrayIndex = getArrayIndex(virtualIndex);
 
         int endIndex = Math.min(arrayIndex + value.length, array.length);
-        int srcOffset = 0;
-        if(arrayIndex < 0) {
-            srcOffset = -arrayIndex;
+        int srcOffset = -arrayIndex; // SM-554: value[i + srcOffset] belongs to cell i, above and below the window start
+        if(arrayIndex < 0)
             arrayIndex = 0;
-        }
         if(arrayIndex >= array.length)
             return false;
         if(endIndex < 0)
@@ -407,7 +405,8 @@ public class DynamicIndexedArray implements ServerSaveable {
         if(endIndex > array.length)
             endIndex = array.length;
 
-        int flipIndex = Math.min(getArrayIndex(flipSignAboveVirtualIndex), endIndex);
+        // SM-554: never touch cells before the start of the added values
+        int flipIndex = Math.max(arrayIndex, Math.min(getArrayIndex(flipSignAboveVirtualIndex), endIndex));
 
         for(int i = arrayIndex; i < flipIndex; i++)
         {

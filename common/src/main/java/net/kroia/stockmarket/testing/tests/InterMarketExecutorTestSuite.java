@@ -16,6 +16,7 @@ import net.kroia.stockmarket.data.table.record.OrderRecordStruct;
 import net.kroia.stockmarket.minecraft.compat.StockMarketDiscord;
 import net.kroia.stockmarket.stockmarket.market.core.order.InterMarketOrder;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
+import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
@@ -199,6 +200,9 @@ public class InterMarketExecutorTestSuite extends TestSuite {
         addTest("N3_limit_imo_partial_fill_cancel_conserves", this::test_N3_limit_imo_partial_fill_cancel_conserves);
         addTest("N4_limit_imo_unfilled_cancel_conserves", this::test_N4_limit_imo_unfilled_cancel_conserves);
         addTest("N5_limit_imo_partial_fill_maintenance_cancel_conserves", this::test_N5_limit_imo_partial_fill_maintenance_cancel_conserves);
+
+        addTest("N6_buy_leg_never_spends_locked_money", this::test_N6_buy_leg_never_spends_locked_money); // SM-554
+        addTest("N7_sold_out_with_unspendable_money_rest_completes", this::test_N7_sold_out_with_money_rest); // SM-554
 
         // Category O: market order stopped after its sale (#97)
         addTest("O1_market_imo_stopped_after_sale_records_it", this::test_O1_market_imo_stopped_after_sale_records_it);
@@ -5118,6 +5122,54 @@ public class InterMarketExecutorTestSuite extends TestSuite {
                         + " (delta " + (lockedMoney - own[1]) + ", child buy cost " + buyCost
                         + "). Totals are conserved, so no money was created.");
             return pass("Own money reservation " + own[1] + " intact after market IMO (buy cost " + buyCost + ")");
+        } catch (Exception e) {
+            return fail("Exception: " + e.getMessage());
+        }
+    }
+
+    /**
+     * SM-554: an inter-market buy leg has no lock of its own, so it may spend the free balance only.
+     * Free money pays 2 B, the rest is locked by an own resting buy and stays untouched.
+     */
+    // SM-554: 0.01 A brings 0.50, 0.01 B costs 1.00: the order can't buy anything with it and ends
+    private TestResult test_N7_sold_out_with_money_rest() {
+        try {
+            resetState(5000, 10000);
+            InterMarketOrder imo = createLimitIMO(10 * scaleFactor, 1, 1000 * scaleFactor);
+            if (!enqueueIMO(imo)) return fail("not enqueued");
+            long money = bankAccount.getBank(moneyID).getTotalBalance();
+            for (int i = 0; i < 3 && isPending(imo); i++)
+                marketManager.update();
+            if (isPending(imo)) return fail("sold out order stays pending");
+            long paid = bankAccount.getBank(moneyID).getTotalBalance() - money;
+            if (paid < 40 || paid > 50) return fail("money rest not paid out: " + paid);
+            return assertEquals("no items left locked", 0L, bankAccount.getBank(itemA_ID).getLockedBalance());
+        } catch (Exception e) {
+            return fail("Exception: " + e);
+        }
+    }
+
+    private TestResult test_N6_buy_leg_never_spends_locked_money() {
+        try {
+            resetState(100, 80, p -> 0f, p -> 0f);
+            placeCounterpartyLimitOrder(marketB, -10 * scaleFactor, 81);
+            long locked = placeOwnLimitOrder(marketA, 10 * scaleFactor, 50);
+            IServerBank money = bankAccount.getBank(moneyID);
+            money.withdraw(money.getBalance() - 2 * 81);
+
+            Order leg = new Order(itemB_ID, Order.Type.INTER_MARKET, 10 * scaleFactor, 0,
+                    System.currentTimeMillis(), testPlayerUUID, bankAccountNr);
+            marketB.putOrder(leg);
+            marketB.update();
+
+            TestResult r = assertEquals("bought what the free money pays", 2L * scaleFactor, leg.getFilledVolume());
+            if (!r.passed()) return r;
+            r = assertEquals("other lock untouched", locked, money.getLockedBalance());
+            if (!r.passed()) return r;
+            ((ServerMarket) marketA).cancelOrdersOfBankAccount(bankAccountNr);
+            r = assertEquals("cancel releases everything", 0L, money.getLockedBalance());
+            if (!r.passed()) return r;
+            return assertEquals("the lock is free money again", locked, money.getBalance());
         } catch (Exception e) {
             return fail("Exception: " + e.getMessage());
         }

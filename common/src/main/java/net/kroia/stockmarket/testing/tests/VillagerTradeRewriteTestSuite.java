@@ -97,6 +97,7 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
         addTest("cap_discounts_no_discount_flag", this::test_cap_discounts_no_discount_flag);
         addTest("converted_trade_no_market_impact", this::test_converted_trade_no_market_impact);
         addTest("real_villager_interaction_path", this::test_real_villager_interaction_path);
+        addTest("sidecar_keeps_villagers_nobody_visits", this::test_sidecar_keeps_old_entries); // SM-554
     }
 
     /** Master backend for the market-impact test (static injection, see DevBootstrap). */
@@ -967,6 +968,38 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
         }
     }
 
+    /** SM-554: an entry not seen for far more than 100 in-game days survives save and load. */
+    private TestResult test_sidecar_keeps_old_entries() {
+        MinecraftServer server = getServer();
+        if (server == null || backend == null) return skip("no server instances");
+        java.nio.file.Path file = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve(net.kroia.stockmarket.data.DataManager.BASE_PATH).resolve(VillagerTradeManager.DATA_FILE);
+        byte[] backup;
+        try {
+            backup = java.nio.file.Files.exists(file) ? java.nio.file.Files.readAllBytes(file) : null;
+        } catch (java.io.IOException e) {
+            return fail("could not back up " + file + ": " + e);
+        }
+        try {
+            java.util.UUID villager = java.util.UUID.randomUUID();
+            VillagerTradeManager writer = new VillagerTradeManager(backend);
+            writer.load(server);
+            writer.getSavedData(server).getOrCreateEntry(villager, -1000L * 24000L)
+                    .append(VillagerTradeData.OriginalOffer.PASSTHROUGH);
+            writer.save(server);
+            VillagerTradeManager reader = new VillagerTradeManager(backend);
+            reader.load(server);
+            return assertNotNull("entry of a villager not visited for 1000 days", reader.getSavedData(server).getEntry(villager));
+        } finally {
+            try {
+                if (backup != null) java.nio.file.Files.write(file, backup);
+                else java.nio.file.Files.deleteIfExists(file);
+            } catch (java.io.IOException e) {
+                net.kroia.stockmarket.StockMarketMod.LOGGER.error("[VillagerTradeRewriteTestSuite] could not restore {}", file, e);
+            }
+        }
+    }
+
     // ========================================================================
     // SM-284: the real interaction path (master cells with a player online)
     // ========================================================================
@@ -1061,7 +1094,7 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
             r = assertFalse("USE_PRESET_PRICES_FOR_VILLAGERS off reaches the table",
                     recomputeWithEmerald(manager, emeraldID, version).usePresetPrices());
             if (!r.passed()) return r;
-            VillagerTradeRewriter.onInteractEntity(player, villager, InteractionHand.MAIN_HAND);
+            VillagerTradeRewriter.onInteractEntity(player, villager, InteractionHand.OFF_HAND); // SM-554: off hand alone converts
             r = assertEquals("rounded reference price (5 × 1200 raw)", emeraldPrice, sellPrice(villager, 0));
             if (!r.passed()) return r;
             if (presetItem != null) {

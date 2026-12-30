@@ -1,5 +1,7 @@
 package net.kroia.stockmarket.investment;
 
+import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
+
 /**
  * SM-462: the walk of an index (design section 17.1). Pure arithmetic, no game state, so it is tested offline.
  * <p>
@@ -106,7 +108,7 @@ public final class IndexWalk
                 for (int i = 0; i < n; i++)
                 {
                     long v = chunk * Math.abs(quantities[i]) * step;
-                    long m = Math.round((double) v * depths[i].prices()[level[i]] / scaleFactor);
+                    long m = MatchingEngine.tradeCost(depths[i].prices()[level[i]], v, sideIsAsk(quantities[i], buy)); // SM-554
                     vol[i] += v;
                     money[i] += m;
                     left[i] -= v;
@@ -133,7 +135,7 @@ public final class IndexWalk
                 {
                     if (lv[i] >= depths[i].volumes().length) { limiting = i; enough = false; break; }
                     long take = Math.min(need, lf[i]);
-                    stepMoney[i] += Math.round((double) take * depths[i].prices()[lv[i]] / scaleFactor);
+                    stepMoney[i] += MatchingEngine.tradeCost(depths[i].prices()[lv[i]], take, sideIsAsk(quantities[i], buy)); // SM-554
                     lf[i] -= take;
                     need -= take;
                     if (lf[i] == 0)

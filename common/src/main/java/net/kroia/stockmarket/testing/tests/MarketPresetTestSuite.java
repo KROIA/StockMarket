@@ -70,6 +70,7 @@ public class MarketPresetTestSuite extends TestSuite {
         addTest("category_names_filled_on_load", this::test_categoryNamesOnLoad);
         addTest("category_names_rename_and_replace", this::test_categoryNamesRenameAndReplace);
         addTest("preset_replacement_in_category", this::test_presetReplacementInCategory);
+        addTest("preset_update_hits_the_variant_meant", this::test_presetUpdateVariant); // SM-554
         // SM-523: default categories of other mods
         addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
         addTest("index_presets_with_similar_names", this::test_similarIndexPresetNames); // SM-546
@@ -769,9 +770,26 @@ public class MarketPresetTestSuite extends TestSuite {
         }
     }
 
+    /** SM-554: updating one of two books of a category leaves the other one alone and keeps the components. */
+    private TestResult test_presetUpdateVariant() {
+        if (getServer() == null) return skip("in game");
+        var five = com.google.gson.JsonParser.parseString("{\"level\":5}").getAsJsonObject();
+        var four = com.google.gson.JsonParser.parseString("{\"level\":4}").getAsJsonObject();
+        var built = new com.google.gson.JsonObject();
+        built.addProperty("level", 5); // an Integer, unlike the parsed number of the same value
+        MarketPreset first = new MarketPreset("minecraft:enchanted_book", four, 1f, 1f);
+        MarketPreset second = new MarketPreset("minecraft:enchanted_book", built, 1f, 1f);
+        MarketPresetCategory cat = new MarketPresetCategory("Books", new java.util.ArrayList<>(List.of(first, second)));
+        MarketPreset update = new MarketPreset("minecraft:enchanted_book", five, 9f, 1f, false, true);
+        net.kroia.stockmarket.stockmarket.market.preset.AsyncPresetManager.applyUpdates(List.of(cat), List.of(update));
+        TestResult r = assertTrue("first book unchanged", cat.getPresets().get(0) == first);
+        if (!r.passed()) return r;
+        return assertTrue("second book replaced by the update", cat.getPresets().get(1) == update);
+    }
+
     /**
      * Verifies that the list returned by MarketPresetCategory.getPresets() is mutable,
-     * allowing in-place replacement of presets (used by PresetUpdateRequest).
+     * allowing in-place replacement of presets (used by preset updates).
      */
     private TestResult test_presetReplacementInCategory() {
         List<MarketPresetCategory> categories = DefaultPresets.generate(null);

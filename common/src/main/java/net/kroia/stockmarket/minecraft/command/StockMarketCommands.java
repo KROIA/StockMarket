@@ -228,7 +228,7 @@ public class StockMarketCommands {
                         .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_PRESET)) // SM-266: admin flag checked in runAsAdmin
                         .then(Commands.literal("add")
                                 .then(Commands.argument("category", StringArgumentType.string())
-                                        .suggests((context, builder) -> getPresetCategoryNamesSuggestion(builder))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getPresetCategoryNamesSuggestion(builder)))
                                         .executes(context -> {
                                             String category = StringArgumentType.getString(context, "category");
                                             runAsAdmin(context.getSource(), () -> addHeldItemPreset(context.getSource(), category, null));
@@ -284,14 +284,14 @@ public class StockMarketCommands {
                         .then(Commands.literal("trigger")
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
-                                        .suggests((context, builder) -> getNewsEventIdsSuggestion(builder))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getNewsEventIdsSuggestion(builder)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.TRIGGER,
                                                     StringArgumentType.getString(context, "eventId"), null);
                                             return Command.SINGLE_SUCCESS;
                                         })
                                         .then(Commands.argument("market", StringArgumentType.string())
-                                                .suggests((context, builder) -> getMarketNamesSuggestion(builder))
+                                                .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getMarketNamesSuggestion(builder)))
                                                 .executes(context -> {
                                                     executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.TRIGGER,
                                                             StringArgumentType.getString(context, "eventId"),
@@ -312,7 +312,7 @@ public class StockMarketCommands {
                         .then(Commands.literal("stop")
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
-                                        .suggests((context, builder) -> getActiveNewsEventIdsSuggestion(builder, true))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getActiveNewsEventIdsSuggestion(builder, true)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.STOP,
                                                     StringArgumentType.getString(context, "eventId"), null);
@@ -328,7 +328,7 @@ public class StockMarketCommands {
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
                                         // Active ids only — no "all" keyword for skipphase.
-                                        .suggests((context, builder) -> getActiveNewsEventIdsSuggestion(builder, false))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getActiveNewsEventIdsSuggestion(builder, false)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.SKIP_PHASE,
                                                     StringArgumentType.getString(context, "eventId"), null);
@@ -339,7 +339,7 @@ public class StockMarketCommands {
                         .then(Commands.literal("info")
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
-                                        .suggests((context, builder) -> getNewsEventIdsSuggestion(builder))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getNewsEventIdsSuggestion(builder)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.INFO,
                                                     StringArgumentType.getString(context, "eventId"), null);
@@ -351,7 +351,7 @@ public class StockMarketCommands {
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
                                         // Only disabled ids are useful enable targets
-                                        .suggests((context, builder) -> getNewsEventIdsSuggestionFiltered(builder, false))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getNewsEventIdsSuggestionFiltered(builder, false)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.SET_ENABLED,
                                                     StringArgumentType.getString(context, "eventId"), null, true);
@@ -363,7 +363,7 @@ public class StockMarketCommands {
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
                                         // Only enabled ids are useful disable targets
-                                        .suggests((context, builder) -> getNewsEventIdsSuggestionFiltered(builder, true))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getNewsEventIdsSuggestionFiltered(builder, true)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.SET_ENABLED,
                                                     StringArgumentType.getString(context, "eventId"), null, false);
@@ -374,7 +374,7 @@ public class StockMarketCommands {
                         .then(Commands.literal("resetcooldown")
                                 .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_NEWS)) // SM-266: admin flag checked in runAsAdmin
                                 .then(Commands.argument("eventId", StringArgumentType.string())
-                                        .suggests((context, builder) -> getNewsEventIdsSuggestion(builder))
+                                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getNewsEventIdsSuggestion(builder)))
                                         .executes(context -> {
                                             executeNewsAdminOp(context.getSource(), NewsAdminRequest.Op.RESET_COOLDOWN,
                                                     StringArgumentType.getString(context, "eventId"), null);
@@ -468,7 +468,7 @@ public class StockMarketCommands {
                                                 )
                                         )
                                         .then(Commands.argument("eventId", StringArgumentType.string())
-                                                .suggests((context, builder) -> getNewsEventIdsSuggestion(builder))
+                                                .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getNewsEventIdsSuggestion(builder)))
                                                 .executes(context -> {
                                                     executeNewsAdminOp(context.getSource(),
                                                             NewsAdminRequest.Op.REGISTRY_CLEAR,
@@ -564,7 +564,7 @@ public class StockMarketCommands {
                 .then(Commands.literal("open")
                         .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_MARKET)) // SM-266: admin flag checked in runAsAdmin
                         .then(Commands.argument("market", StringArgumentType.string())
-                                .suggests((context, builder) -> getMarketNamesSuggestion(builder))
+                                .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getMarketNamesSuggestion(builder)))
                                 .executes(context -> {
                                     setTradingOverride(context.getSource(), StringArgumentType.getString(context, "market"), true);
                                     return Command.SINGLE_SUCCESS;
@@ -574,7 +574,7 @@ public class StockMarketCommands {
                 .then(Commands.literal("close")
                         .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_MARKET)) // SM-266: admin flag checked in runAsAdmin
                         .then(Commands.argument("market", StringArgumentType.string())
-                                .suggests((context, builder) -> getMarketNamesSuggestion(builder))
+                                .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getMarketNamesSuggestion(builder)))
                                 .executes(context -> {
                                     setTradingOverride(context.getSource(), StringArgumentType.getString(context, "market"), false);
                                     return Command.SINGLE_SUCCESS;
@@ -589,7 +589,7 @@ public class StockMarketCommands {
                 // (e.g. items with volatile data components) can be deleted.
                 .then(Commands.argument("market", StringArgumentType.string())
                         .requires(source -> StockMarketPermissions.canUseFlagGatedCommand(source, StockMarketPermissions.COMMAND_MARKET)) // SM-266: admin flag checked in runAsAdmin
-                        .suggests((context, builder) -> getMarketNamesSuggestion(builder))
+                        .suggests((context, builder) -> forAdmins(context.getSource(), builder, () -> getMarketNamesSuggestion(builder)))
                         .then(Commands.literal("remove")
                                 .executes(context -> {
                                     CommandSourceStack source = context.getSource();
@@ -779,6 +779,25 @@ public class StockMarketCommands {
         }
         source.sendSuccess(() -> Component.translatable(
                 "message.stockmarket.command_preset_added", displayName, categoryName), true);
+    }
+
+    /**
+     * SM-554: the suggestions of the admin commands name running news, disabled events, presets and markets, so only
+     * the StockMarket admins (and non-player sources) get them; everybody else gets none. Asks the master on a slave.
+     *
+     * @param source  the source asking for completions
+     * @param builder the suggestion builder provided by brigadier
+     * @param suggest builds the suggestions; only called for an admin
+     * @return the suggestions, empty for other players or when the master gives no answer
+     */
+    private static CompletableFuture<Suggestions> forAdmins(CommandSourceStack source, SuggestionsBuilder builder,
+                                                            java.util.function.Supplier<CompletableFuture<Suggestions>> suggest)
+    {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return suggest.get();
+        return BACKEND_INSTANCES.MARKET_MANAGER.getAsync().isStockmarketAdminAsync(player.getUUID())
+                .exceptionally(failure -> false)
+                .thenCompose(admin -> Boolean.TRUE.equals(admin) ? suggest.get() : builder.buildFuture());
     }
 
     /**

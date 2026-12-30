@@ -37,6 +37,7 @@ public class IndexWalkTestSuite extends TestSuite
         addTest("walk_sell_usesBidsOfPositiveLegs", this::test_sell);
         addTest("walk_emptyBook_fillsNothing", this::test_empty);
         addTest("walk_priceCanBeNegative", this::test_negativePrice);
+        addTest("walk_moneyRoundsLikeTheOrders", this::test_rounding); // SM-554
         addTest("definition_shapeLimits", this::test_shape);
         addTest("definition_commonTradingHours", this::test_hours);
     }
@@ -140,6 +141,16 @@ public class IndexWalkTestSuite extends TestSuite
         var r = IndexWalk.walk(new int[]{1, -1}, new IndexWalk.Depth[]{a, b}, true, null, 100, Long.MAX_VALUE, SF);
         if (r.averagePrice() != -200 || r.endPrice() != -200) return fail("average " + r.averagePrice() + " end " + r.endPrice());
         return pass("an index price below zero is walked and reported with its sign");
+    }
+
+    // SM-554: 37 raw at 150 = 55.5: a bought leg pays 56, a sold leg brings 55
+    private TestResult test_rounding()
+    {
+        var a = depth(new long[]{150}, new long[]{1000});
+        var buy = IndexWalk.walk(new int[]{1}, new IndexWalk.Depth[]{a}, true, null, 37, Long.MAX_VALUE, SF);
+        var sell = IndexWalk.walk(new int[]{1}, new IndexWalk.Depth[]{a}, false, null, 37, Long.MAX_VALUE, SF);
+        if (buy.legMoney()[0] != 56 || sell.legMoney()[0] != 55) return fail("money " + buy.legMoney()[0] + "/" + sell.legMoney()[0]);
+        return pass("the quote rounds like the execution");
     }
 
     private TestResult test_shape()

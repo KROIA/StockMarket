@@ -138,6 +138,11 @@ public class CreateOrderRequestTestSuite extends TestSuite {
         addTest("shortRestingSell_canceledAfterFill", this::test_shortRestingSell_canceledAfterFill);
         addTest("lock_matchesRoundedOrder", this::test_lock_matchesRoundedOrder);
         addTest("originalLockedMoney_survivesSaveLoad", this::test_originalLockedMoney_survivesSaveLoad);
+        // SM-554 (BUG-SM-6): fills are rounded against the incoming order
+        addTest("tinyMarketBuy_isNotFree", this::test_tinyMarketBuy_isNotFree);
+        addTest("restingBuy_filledInSmallSells_neverPaysAboveLimit", this::test_restingBuy_filledInSmallSells_neverPaysAboveLimit);
+        addTest("sellWorthNoMoney_rejected", this::test_sellWorthNoMoney_rejected);
+        addTest("restingSellRestWorthNoMoney_cancelReleasesIt", this::test_restingSellDust_cancel);
     }
 
     /**
@@ -1367,6 +1372,111 @@ public class CreateOrderRequestTestSuite extends TestSuite {
         TestResult r = assertEquals("locked money after load", 777L, Order.createFromNBT(tag).getOriginalLockedMoney());
         if (!r.passed()) return r;
         return pass("originalLockedMoney is saved");
+    }
+
+    private TestResult test_tinyMarketBuy_isNotFree() {
+        return withLimits(0, 0, () -> {
+            try {
+                putMarketInNoLiquidityState();
+                serverMarket.test_setCurrentMarketPrice(49);
+                UUID seller = UUID.randomUUID();
+                IServerBankAccount sellerAcc = freshAccount("TinySeller", 0, 100, seller);
+                place(sellerAcc, seller, Order.Type.LIMIT, -1.0, 0.49);
+                serverMarket.update();
+                UUID player = UUID.randomUUID();
+                IServerBankAccount acc = freshAccount("TinyBuyer", 1_000, 0, player);
+                place(acc, player, Order.Type.MARKET, 0.01, 0.0);
+                serverMarket.update();
+                TestResult r = assertEquals("bought 0.01", 1L, acc.getBank(itemID).getBalance());
+                if (!r.passed()) return r;
+                r = assertEquals("0.49 cent is rounded up", 999L, acc.getBank(moneyID).getTotalBalance());
+                if (!r.passed()) return r;
+                r = assertEquals("the resting seller got it", 1L, sellerAcc.getBank(moneyID).getBalance());
+                if (!r.passed()) return r;
+                return pass("A tiny market buy costs money");
+            } finally {
+                restoreVirtualOrderbookEnabled();
+            }
+        });
+    }
+
+    private TestResult test_restingBuy_filledInSmallSells_neverPaysAboveLimit() {
+        return withLimits(0, 0, () -> {
+            try {
+                putMarketInNoLiquidityState();
+                serverMarket.test_setCurrentMarketPrice(150);
+                UUID player = UUID.randomUUID();
+                IServerBankAccount acc = freshAccount("SmallFillBuyer", 1_000, 0, player);
+                place(acc, player, Order.Type.LIMIT, 1.0, 1.5);
+                serverMarket.update();
+                UUID seller = UUID.randomUUID();
+                IServerBankAccount sellerAcc = freshAccount("SmallFillSeller", 0, 100, seller);
+                for (int i = 0; i < 100; i++) {
+                    place(sellerAcc, seller, Order.Type.MARKET, -0.01, 0.0);
+                    serverMarket.update();
+                }
+                TestResult r = assertEquals("filled", 100L, acc.getBank(itemID).getBalance());
+                if (!r.passed()) return r;
+                r = assertEquals("each 1.5 is rounded down, never above the limit of 150", 900L, acc.getBank(moneyID).getBalance());
+                if (!r.passed()) return r;
+                r = assertEquals("rest of the lock released", 0L, acc.getBank(moneyID).getLockedBalance());
+                if (!r.passed()) return r;
+                r = assertEquals("money conserved", 100L, sellerAcc.getBank(moneyID).getBalance());
+                if (!r.passed()) return r;
+                return pass("A resting buy never pays above its limit");
+            } finally {
+                restoreVirtualOrderbookEnabled();
+            }
+        });
+    }
+
+    private TestResult test_sellWorthNoMoney_rejected() {
+        return withLimits(0, 0, () -> {
+            try {
+                putMarketInNoLiquidityState();
+                serverMarket.test_setCurrentMarketPrice(49);
+                UUID player = UUID.randomUUID();
+                IServerBankAccount acc = freshAccount("FreeSell", 0, 100, player);
+                TestResult r = assertEquals("market sell worth 0.0049", CreateOrderRequest.Status.ORDER_TOO_SMALL,
+                        place(acc, player, Order.Type.MARKET, -0.01, 0.0).status);
+                if (!r.passed()) return r;
+                r = assertEquals("nothing locked", 0L, acc.getBank(itemID).getLockedBalance());
+                if (!r.passed()) return r;
+                // resting above the market it would get 1.00 rounded up
+                r = assertEquals("resting limit sell is allowed", CreateOrderRequest.Status.CREATED,
+                        place(acc, player, Order.Type.LIMIT, -0.01, 1.0).status);
+                if (!r.passed()) return r;
+                return pass("Items are not given away for 0 money");
+            } finally {
+                restoreVirtualOrderbookEnabled();
+            }
+        });
+    }
+
+    private TestResult test_restingSellDust_cancel() {
+        return withLimits(0, 0, () -> {
+            try {
+                putMarketInNoLiquidityState();
+                serverMarket.test_setCurrentMarketPrice(40);
+                UUID seller = UUID.randomUUID();
+                IServerBankAccount sellerAcc = freshAccount("DustSeller", 0, 200, seller);
+                Order sell = place(sellerAcc, seller, Order.Type.LIMIT, -2.0, 0.49).orderEcho;
+                serverMarket.update();
+                UUID buyer = UUID.randomUUID();
+                IServerBankAccount buyerAcc = freshAccount("DustBuyer", 1_000, 0, buyer);
+                place(buyerAcc, buyer, Order.Type.MARKET, 1.99, 0.0);
+                serverMarket.update();
+                TestResult r = assertEquals("0.01 left in the order", 1L, sellerAcc.getBank(itemID).getLockedBalance());
+                if (!r.passed()) return r;
+                if (!cancel(sell, seller)) return fail("the rest worth 0 money can't be cancelled");
+                serverMarket.update();
+                r = assertEquals("lock released", 0L, sellerAcc.getBank(itemID).getLockedBalance());
+                if (!r.passed()) return r;
+                return assertEquals("the rest is back", 1L, sellerAcc.getBank(itemID).getBalance());
+            } finally {
+                restoreVirtualOrderbookEnabled();
+            }
+        });
     }
 
     /** Places a small resting buy limit order for the player (accepted unless a limit hits). */

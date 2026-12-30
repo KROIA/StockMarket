@@ -109,6 +109,8 @@ public final class VillagerTradeRewriter {
      * {@code InteractionEvent.INTERACT_ENTITY} handler. Never cancels the event —
      * it only rewrites/restores the villager's offers in place before vanilla
      * opens the trade menu.
+     * <p>
+     * SM-554: both hands, because vanilla opens the menu for either one. A second call per click changes nothing.
      *
      * @param player the interacting player
      * @param entity the clicked entity
@@ -118,9 +120,6 @@ public final class VillagerTradeRewriter {
     public static EventResult onInteractEntity(Player player, Entity entity, InteractionHand hand) {
         if (entity == null || entity.level().isClientSide()) {
             return EventResult.pass();
-        }
-        if (hand != InteractionHand.MAIN_HAND) {
-            return EventResult.pass(); // event fires once per hand — handle main hand only
         }
         if (!(entity instanceof AbstractVillager villager)) {
             return EventResult.pass();

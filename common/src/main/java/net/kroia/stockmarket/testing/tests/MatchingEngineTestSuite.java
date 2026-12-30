@@ -143,6 +143,11 @@ public class MatchingEngineTestSuite extends TestSuite {
         addTest("marketSell_thinBook_countsOnlyFilled", this::test_marketSell_thinBook_countsOnlyFilled);
         addTest("candleTradedVolume_keepsSmallFillsAfterHugeFill", this::test_candleTradedVolume_keepsSmallFillsAfterHugeFill);
         addTest("affordableVolume_hugeFunds_saturates", this::test_affordableVolume_hugeFunds_saturates);
+        addTest("tradeCost_roundsAgainstIncomingOrder", this::test_tradeCost_roundsAgainstIncomingOrder); // SM-554
+        addTest("dust_restingBuyWorthNothing_fills", this::test_dust_restingBuy); // SM-554
+        addTest("dust_restingBuyPartialByRounding_fillsCompletely", this::test_dust_restingBuyShortByRounding); // SM-554
+        addTest("dust_restingSell_fillsAndDoesNotBlock", this::test_dust_restingSell); // SM-554
+        addTest("dust_botAndClosingOrders_fillForNoMoney", this::test_dust_botAndClosingOrders); // SM-554
 
         // SM-432: investment orders (settle outside the bank, no player flow, fills reported to a listener)
         addTest("investment_virtualDepth_noBankNoFlow_reported", this::test_investment_virtualDepth);
@@ -1830,6 +1835,22 @@ public class MatchingEngineTestSuite extends TestSuite {
         }
     }
 
+    /** SM-554: buys round up, sells down, and affordableVolume is exactly what a rounded-up cost allows. */
+    private TestResult test_tradeCost_roundsAgainstIncomingOrder() {
+        long sf = scaleFactor;
+        TestResult r = assertEquals("buy rounds up", 1L, MatchingEngine.tradeCost(sf / 2 - 1, 1, true));
+        if (!r.passed()) return r;
+        r = assertEquals("sell rounds down", 0L, MatchingEngine.tradeCost(sf - 1, 1, false));
+        if (!r.passed()) return r;
+        for (long price = 1; price <= 3 * sf; price += 7)
+            for (long funds = 0; funds <= 50; funds++) {
+                long v = MatchingEngine.affordableVolume(funds, price);
+                if (MatchingEngine.tradeCost(price, v, true) > funds || MatchingEngine.tradeCost(price, v + 1, true) <= funds)
+                    return fail("affordableVolume(" + funds + ", " + price + ") = " + v);
+            }
+        return pass("Rounding and affordable volume agree");
+    }
+
     /** T-176: affordable volume and the shared mul/div helper saturate instead of wrapping negative. */
     private TestResult test_affordableVolume_hugeFunds_saturates() {
         try {
@@ -1853,6 +1874,87 @@ public class MatchingEngineTestSuite extends TestSuite {
             StockMarketMod.LOGGER.error("test_affordableVolume_hugeFunds_saturates failed", e);
             return fail("Exception: " + e.getMessage());
         }
+    }
+
+    // ── SM-554: rests worth less than one raw money unit ──────────────────────
+
+    private Order playerOrder(Order.Type type, long volume, long price, int accountNr) {
+        return new Order(serverMarket.getItemID(), type, volume, price, 0, UUID.randomUUID(), accountNr);
+    }
+
+    private void place(Order order) {
+        serverMarket.putOrder(order);
+        serverMarket.update();
+    }
+
+    private TestResult test_dust_restingBuy() {
+        resetMarketState(false, 50);
+        ItemID item = serverMarket.getItemID();
+        Order buy = playerOrder(Order.Type.LIMIT, 1, 49, bankAccountNr1);
+        place(buy);
+        bankAccount1.getBank(moneyID).setBalance(0);
+        long items = balance(bankAccount1, item), money1 = balance(bankAccount1, moneyID), money2 = balance(bankAccount2, moneyID);
+        Order sell = playerOrder(Order.Type.MARKET, -1, 50, bankAccountNr2);
+        place(sell);
+        if (!buy.isFilled() || !sell.isFilled())
+            return fail("a rest worth 0 must fill, buy=" + buy.getFilledVolume() + " sell=" + sell.getFilledVolume());
+        if (balance(bankAccount1, item) != items + 1 || balance(bankAccount2, moneyID) != money2 || balance(bankAccount1, moneyID) != money1)
+            return fail("wrong amounts");
+        return pass("a resting buy rest worth 0 fills and is gone");
+    }
+
+    private TestResult test_dust_restingBuyShortByRounding() {
+        resetMarketState(false, 160);
+        ItemID item = serverMarket.getItemID();
+        // 10 items at 1.50; 37 raw already bought as incoming order for ceil(55.5) = 56
+        Order buy = playerOrder(Order.Type.LIMIT, 1000, 150, bankAccountNr1);
+        buy.setOriginalLockedMoney(1500);
+        buy.edit(37, -56);
+        bankAccount1.getBank(moneyID).setBalance(1444);
+        bankAccount1.getBank(moneyID).lockAmount(1444);
+        bankAccount2.getBank(item).setBalance(1000);
+        place(buy);
+        long items = balance(bankAccount1, item), money1 = balance(bankAccount1, moneyID), money2 = balance(bankAccount2, moneyID);
+        Order sell = playerOrder(Order.Type.MARKET, -963, 160, bankAccountNr2);
+        place(sell);
+        if (!buy.isFilled())
+            return fail("the resting buy must fill completely, filled=" + buy.getFilledVolume());
+        if (balance(bankAccount1, moneyID) != money1 - 1444 || balance(bankAccount2, moneyID) != money2 + 1444
+                || balance(bankAccount1, item) != items + 963)
+            return fail("wrong amounts, buyer money=" + balance(bankAccount1, moneyID));
+        return pass("a resting buy pays the rounded down cost, its lock covers its whole rest");
+    }
+
+    private TestResult test_dust_restingSell() {
+        resetMarketState(false, 10);
+        ItemID item = serverMarket.getItemID();
+        Order dust = playerOrder(Order.Type.LIMIT, -1, 49, bankAccountNr1);
+        Order behind = playerOrder(Order.Type.LIMIT, -1, 51, bankAccountNr1);
+        place(dust);
+        place(behind);
+        bankAccount2.getBank(moneyID).setBalance(2);
+        long items = balance(bankAccount2, item), money = balance(bankAccount1, moneyID);
+        Order buy = playerOrder(Order.Type.MARKET, 2, 10, bankAccountNr2);
+        place(buy);
+        if (!dust.isFilled() || !behind.isFilled() || !buy.isFilled())
+            return fail("dust sell must not block, filled=" + buy.getFilledVolume());
+        if (balance(bankAccount1, moneyID) != money + 2 || balance(bankAccount2, item) != items + 2)
+            return fail("wrong amounts");
+        return pass("a resting sell rest is paid with one raw unit and does not block the book");
+    }
+
+    private TestResult test_dust_botAndClosingOrders() {
+        return withInvestment(true, 40, fills -> {
+            Order bot = new Order(serverMarket.getItemID(), Order.Type.MARKET, -1, 40, 0);
+            place(bot);
+            Order close = investmentOrder(Order.Type.MARKET, -1, 40);
+            place(close);
+            if (!bot.isFilled() || !close.isFilled())
+                return fail("tiny sells must fill, bot=" + bot.getFilledVolume() + " close=" + close.getFilledVolume());
+            if (fills.size() != 1 || fills.get(0).volume() != -1 || fills.get(0).money() != 0)
+                return fail("the close must be reported once with 0 money: " + fills);
+            return pass("bot and closing orders worth 0 are neither refused nor stuck");
+        });
     }
 
     // ── SM-432: investment orders ─────────────────────────────────────────────

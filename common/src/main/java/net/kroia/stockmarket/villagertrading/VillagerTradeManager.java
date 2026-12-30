@@ -49,7 +49,7 @@ import java.util.Map;
  * DataManager folder). Unlike the master-only DataManager files it is kept on
  * master <b>and</b> slave servers, since every server rewrites its own villagers.
  * Loaded on server start ({@link #load}), saved with the other StockMarket data
- * ({@link #save}), with a one-time stale-entry prune per server lifetime.
+ * ({@link #save}).
  */
 public class VillagerTradeManager {
 
@@ -65,8 +65,6 @@ public class VillagerTradeManager {
     /** Wall-clock timestamp of the last master-side refresh. */
     private long refreshTimer_lastMs = System.currentTimeMillis();
 
-    /** One-time prune of stale sidecar entries per server lifetime. */
-    private boolean savedDataPruned = false;
 
     /** Sidecar file name inside the DataManager folder {@code <world>/data/StockMarket/}. */
     public static final String DATA_FILE = "villager_trades.nbt";
@@ -249,7 +247,7 @@ public class VillagerTradeManager {
     }
 
     /**
-     * Returns the sidecar store, pruning stale entries once per server lifetime.
+     * Returns the sidecar store, loading it first if needed.
      *
      * @param server the running server
      * @return the sidecar
@@ -257,10 +255,6 @@ public class VillagerTradeManager {
     public VillagerTradeData getSavedData(MinecraftServer server) {
         if (savedData == null) {
             load(server);
-        }
-        if (!savedDataPruned) {
-            savedDataPruned = true;
-            savedData.pruneStale(server.overworld().getGameTime());
         }
         return savedData;
     }
@@ -290,7 +284,6 @@ public class VillagerTradeManager {
                         + "session. Restore a backup or fix the file, then restart the server.", file.toAbsolutePath().normalize());
         }
         if (savedData == null) savedData = new VillagerTradeData();
-        savedDataPruned = false;
     }
 
     /**

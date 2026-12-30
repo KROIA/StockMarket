@@ -748,6 +748,8 @@ public final class InvestmentManager implements IInvestmentFillListener
         if (takeProfit)
         {
             if (size == 0) return Result.NO_POSITION;
+            // SM-554: a pending close and a take profit would both fill and flip the position
+            if (s.pendingOrder != null) return Result.ORDER_PENDING;
             volume = -Long.signum(size) * Math.abs(volume);
             long total = Math.abs(volume);
             for (InvestmentAccount.RestingOrder r : s.orders)

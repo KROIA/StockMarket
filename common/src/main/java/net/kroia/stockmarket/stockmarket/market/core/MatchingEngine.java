@@ -89,7 +89,7 @@ public class MatchingEngine
             long filled = orderbook.fillVirtual(price, -toFill);
             // filled is negative (consumed from buy-side); take absolute value
             long absFilled = Math.abs(filled);
-            long cost = Math.round((double) price * absFilled / SF);
+            long cost = tradeCost(price, absFilled, false);
             totalConsumed += absFilled;
             totalDollars  += cost;
             remaining     -= absFilled;
@@ -125,17 +125,17 @@ public class MatchingEngine
                 }
 
                 long reserved = buyOrder.getOpenMoneyReservation(); // before edit()
-                long maxAffordable = affordableVolume(spendableFunds(other.moneyBank, reserved), price);
-                if (maxAffordable < fillPotential)
+                long funds = spendableFunds(other.moneyBank, reserved);
+                // SM-554: a resting buy pays the rounded-down cost, so test that one
+                if (tradeCost(price, fillPotential, false) > funds)
                 {
-                    fillPotential = maxAffordable;
+                    fillPotential = affordableVolume(funds, price);
                     toRemove.put(buyOrder, true);  // buyer is broke, cancel remainder
                 }
 
                 if (fillPotential <= 0) continue;
 
-                // cost = rawVolume * rawPrice / scaleFactor
-                long cost = Math.round((double) fillPotential * price / SF);
+                long cost = tradeCost(price, fillPotential, false);
                 // Update counterparty order: receives items (+fillPotential), pays money (-cost)
                 buyOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::deposit, fillPotential);
@@ -153,7 +153,7 @@ public class MatchingEngine
             else
             {
                 // Bot order — no bank operations and no player flow
-                long cost = Math.round((double) fillPotential * price / SF);
+                long cost = tradeCost(price, fillPotential, false);
                 buyOrder.edit(fillPotential, -cost);
                 if (buyOrder.isInvestmentOrder()) market.reportInvestmentFill(buyOrder, fillPotential, -cost);
 
@@ -228,7 +228,7 @@ public class MatchingEngine
                 long filled = orderbook.fillVirtual(price, toFill);
                 // filled is positive (bought from sell-side)
                 long absFilled = Math.abs(filled);
-                long cost = Math.round((double) price * absFilled / SF);
+                long cost = tradeCost(price, absFilled, true);
                 totalConsumed  += absFilled;
                 totalDollars   += cost;
                 remaining      -= absFilled;
@@ -274,16 +274,14 @@ public class MatchingEngine
                 }
 
                 // Cap fill to what the buyer can still afford
-                long costFull = Math.round((double) fillPotential * price / SF);
-                // costFull is negative (fillPotential is negative)
-                if (availableFunds < -costFull)
+                if (availableFunds < tradeCost(price, -fillPotential, true))
                 {
                     fillPotential = -affordableVolume(availableFunds, price);
                 }
 
                 if (fillPotential >= 0) continue;
 
-                long cost = Math.round((double) fillPotential * price / SF);
+                long cost = -tradeCost(price, -fillPotential, true); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 settle(other.itemBank::withdrawLockedPrefered, -fillPotential);
                 settle(other.moneyBank::deposit, -cost);
@@ -304,13 +302,12 @@ public class MatchingEngine
             else
             {
                 // Bot order — no bank operations and no player flow
-                long costFull = Math.round((double) fillPotential * price / SF);
-                if (availableFunds < -costFull)
+                if (availableFunds < tradeCost(price, -fillPotential, true))
                     fillPotential = -affordableVolume(availableFunds, price);
 
                 if (fillPotential >= 0) continue;
 
-                long cost = Math.round((double) fillPotential * price / SF);
+                long cost = -tradeCost(price, -fillPotential, true); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 if (sellOrder.isInvestmentOrder()) market.reportInvestmentFill(sellOrder, fillPotential, -cost);
 
@@ -505,10 +502,9 @@ public class MatchingEngine
             if (canAffordWant < wantVolume && canAffordWant < wantTargetVolume)
             {
                 long wantWeNeed = Math.min(wantVolume, wantTargetVolume);
-                // T-172: volume * price is SF^2-scaled; divide by SF once to get dollars on the
-                // same scale as transactionMoneyBalance (previously the buffer was subtracted
-                // from an SF^2 value, so it was effectively ignored -> oversold when it was > 0).
-                long dollarsNeeded = mulDivSaturated(wantWeNeed, wantSamplePrice, SF) - transactionMoneyBalance;
+                // T-172: dollars, on the same scale as transactionMoneyBalance. SM-554: rounded like the
+                // buy itself, else a tiny rest is never affordable and never funded.
+                long dollarsNeeded = tradeCost(wantSamplePrice, wantWeNeed, true) - transactionMoneyBalance;
                 if (dollarsNeeded < 0) dollarsNeeded = 0;
 
                 // dollars -> have-volume: dollars * SF / price
@@ -621,9 +617,11 @@ public class MatchingEngine
             // T-171: same as the main loop - consume first, withdraw only what was sold; the
             // unsold rest simply stays locked. (Previously: withdraw all, then lockAmount(unsold),
             // which locked other *free* items instead of returning the withdrawn ones.)
-            if (haveItemBank != null && haveItemBank.getLockedBalance() >= haveLockedVolume)
+            long sellPrice = lastHaveFillPrice > 0 ? lastHaveFillPrice : haveSamplePrice;
+            // SM-554: don't give away a rest that is worth 0 money, it stays locked and is released
+            if (haveItemBank != null && haveItemBank.getLockedBalance() >= haveLockedVolume
+                    && tradeCost(sellPrice, haveLockedVolume, false) > 0)
             {
-                long sellPrice = lastHaveFillPrice > 0 ? lastHaveFillPrice : haveSamplePrice;
                 DepthConsumeResult consumed = consumeBuySideDepthAtPrice(
                         haveMarket, sellPrice, haveLockedVolume);
                 withdrawSoldHaveItems(haveItemBank, consumed.volumeConsumed());
@@ -657,8 +655,10 @@ public class MatchingEngine
 
         // 10. Determine result
         long remainingSell = Math.abs(order.getSellOrder().getRemainingVolume());
-        boolean sellExhausted = remainingSell <= 0 && transactionMoneyBalance <= 0;
-        if (wantTargetVolume <= 0 || order.isFilled() || (sellExhausted && madeProgress))
+        // SM-554: a money rest that can't buy one raw unit ends the order too and is paid out
+        boolean sellExhausted = remainingSell <= 0
+                && (wantSamplePrice <= 0 || affordableVolume(transactionMoneyBalance, wantSamplePrice) <= 0);
+        if (wantTargetVolume <= 0 || order.isFilled() || sellExhausted)
             return InterMarketExecutor.ExecutionResult.FILLED;
         else if (madeProgress)
             return InterMarketExecutor.ExecutionResult.PARTIAL_FILL;
@@ -1057,17 +1057,17 @@ public class MatchingEngine
                 }
 
                 long reserved = buyOrder.getOpenMoneyReservation(); // before edit()
-                long maxAffordable = affordableVolume(spendableFunds(other.moneyBank, reserved), buyOrder.getStartPrice());
+                long funds = spendableFunds(other.moneyBank, reserved);
                 // SM-537: cancel only after the fill is settled, the cancel releases the rest of the lock
-                boolean buyerShort = maxAffordable < fillPotential;
+                // SM-554: a resting buy pays the rounded-down cost, so test that one
+                boolean buyerShort = tradeCost(buyOrder.getStartPrice(), fillPotential, false) > funds;
                 if (buyerShort)
                 {
-                    fillPotential = maxAffordable;    // partial – buyer is broke
+                    fillPotential = affordableVolume(funds, buyOrder.getStartPrice()); // partial – buyer is broke
                     buyOrdersToRemove.add(buyOrder);
                 }
 
-                // cost = rawVolume * rawPrice / scaleFactor (both inputs are raw-scaled)
-                long cost = Math.round((double)fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = tradeCost(buyOrder.getStartPrice(), fillPotential, false);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(buyOrder, fillPotential);
@@ -1089,8 +1089,7 @@ public class MatchingEngine
             else
             {
                 // Bot / virtual limit order — no counterparty account needed
-                // cost = rawVolume * rawPrice / scaleFactor
-                long cost = Math.round((double)fillPotential * buyOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = tradeCost(buyOrder.getStartPrice(), fillPotential, false);
                 buyOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 if (buyOrder.isInvestmentOrder()) reportInvestmentFill(buyOrder, fillPotential, -cost);
@@ -1148,12 +1147,10 @@ public class MatchingEngine
         long availableFunds = Long.MAX_VALUE;
         long ownReserved = 0;   // SM-537: taken before the walk books the cost on the order
         if(moneyBank != null) {
-            if (order.getType() == Order.Type.INTER_MARKET)
-                availableFunds = moneyBank.getTotalBalance();
-            else {
+            // SM-554: an inter-market buy leg has no lock, it pays from the free balance (holds the sale proceeds)
+            if (order.getType() != Order.Type.INTER_MARKET)
                 ownReserved = order.getOpenMoneyReservation();
-                availableFunds = spendableFunds(moneyBank, ownReserved);
-            }
+            availableFunds = spendableFunds(moneyBank, ownReserved);
             long maxAffordable = (currentMarketPrice > 0)
                     ? affordableVolume(availableFunds, currentMarketPrice)
                     : orderVolume;
@@ -1232,8 +1229,7 @@ public class MatchingEngine
                 }
 
                 // Cap fill to what the buyer can still afford
-                long costFull = Math.round((double)fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
-                if (availableFunds < -costFull)
+                if (availableFunds < tradeCost(sellOrder.getStartPrice(), -fillPotential, true))
                 {
                     fillPotential = -affordableVolume(availableFunds, sellOrder.getStartPrice());
                 }
@@ -1246,8 +1242,7 @@ public class MatchingEngine
                     break;
                 }
 
-                // cost = rawVolume * rawPrice / scaleFactor
-                long cost = Math.round((double)fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = -tradeCost(sellOrder.getStartPrice(), -fillPotential, true); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 trackPlayerFill(sellOrder, fillPotential);
@@ -1270,14 +1265,12 @@ public class MatchingEngine
             else
             {
                 // Bot / virtual limit order — no counterparty account needed
-                long costFull = Math.round((double)fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
-                if (availableFunds < -costFull)
+                if (availableFunds < tradeCost(sellOrder.getStartPrice(), -fillPotential, true))
                     fillPotential = -affordableVolume(availableFunds, sellOrder.getStartPrice());
 
                 if (fillPotential >= 0) { buyEarlyReturn = true; break; }   // buyer is broke
 
-                // cost = rawVolume * rawPrice / scaleFactor
-                long cost = Math.round((double)fillPotential * sellOrder.getStartPrice() / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = -tradeCost(sellOrder.getStartPrice(), -fillPotential, true); // negative like fillPotential
                 sellOrder.edit(fillPotential, -cost);
                 order.edit(-fillPotential, cost);
                 if (sellOrder.isInvestmentOrder()) reportInvestmentFill(sellOrder, fillPotential, -cost);
@@ -1375,7 +1368,7 @@ public class MatchingEngine
             if (virtualVol > 0)
             {
                 long filled = orderbook.fillVirtual(next, orderVolume);
-                long virtualCost = Math.round((double)next * filled / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long virtualCost = -tradeCost(next, -filled, false); // negative like filled
                 itemDelta  += filled;
                 moneyDelta -= virtualCost;
                 orderVolume -= filled;
@@ -1446,8 +1439,7 @@ public class MatchingEngine
                     break;   // buyer is broke
 
                 long filled = orderbook.fillVirtual(next, wantToFill);
-                // cost = rawPrice * rawVolume / scaleFactor
-                long cost = Math.round((double)next * filled / BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR);
+                long cost = tradeCost(next, filled, true);
                 itemDelta      += filled;
                 moneyDelta     -= cost;
                 availableFunds -= cost;
@@ -1679,24 +1671,35 @@ public class MatchingEngine
     }
 
     /**
-     * Returns the maximum volume affordable at the given price, using the same
-     * cost formula as the matching loop: cost = Math.round(price * volume / SF).
-     * Floor division (funds * SF / price) can under-count by 1 when Math.round
-     * would round the cost down, so this method checks if +1 is still affordable.
+     * BUG-SM-6 (SM-554): the money of one fill, the only place a fill is rounded. Rounded against
+     * the INCOMING order: up when it buys, down when it sells. So the resting side never pays more
+     * or receives less than its price, and splitting an order gains nothing.
+     *
+     * @param price        raw price, not negative
+     * @param volume       raw volume of the fill, not negative
+     * @param incomingBuys true if the order that takes the liquidity buys
+     * @return the raw money, saturated at Long.MAX_VALUE
+     */
+    public static long tradeCost(long price, long volume, boolean incomingBuys)
+    {
+        long SF = BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
+        long cost = mulDivSaturated(price, volume, SF);
+        // remainder of price * volume / SF, computed without the (possibly overflowing) product
+        if (incomingBuys && cost < Long.MAX_VALUE && (price % SF) * (volume % SF) % SF != 0)
+            cost++;
+        return cost;
+    }
+
+    /**
+     * Returns the largest volume whose {@link #tradeCost} is covered by {@code funds}, also when it
+     * is rounded up: {@code floor(funds * SF / price)}.
      * <p>T-176: {@code funds * SF} is overflow-safe ({@link #mulDivSaturated}); huge funds
      * saturate at {@code Long.MAX_VALUE} instead of wrapping to a negative volume.
      * Every caller (player buy cap, counterparty caps, bilateral walk) goes through here.</p>
      */
     public static long affordableVolume(long funds, long price)
     {
-        long SF = BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR;
-        long vol = mulDivSaturated(funds, SF, price);
-        if (vol == Long.MAX_VALUE)
-            return vol;
-        long costOfNext = Math.round((double) price * (vol + 1) / SF);
-        if (costOfNext <= funds)
-            vol++;
-        return vol;
+        return mulDivSaturated(funds, BankSystemModSettings.ITEM_FRACTION_SCALE_FACTOR, price);
     }
 
     /**

@@ -14,7 +14,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,14 +41,14 @@ import java.util.UUID;
  * level-up; restocks mutate uses in place). Offers that are not rewritten keep
  * a {@link OriginalOffer#PASSTHROUGH} marker at their index so alignment is
  * preserved.
+ * <p>
+ * SM-554: entries are never dropped for their age. A villager nobody visits still
+ * exists, and without its entry its original trades are lost.
  */
 public class VillagerTradeData {
 
     /** Schema version written to disk for future migrations. */
     private static final int DATA_VERSION = 1;
-
-    /** Entries not seen for ~100 in-game days are pruned (villager gone/discarded). */
-    private static final long PRUNE_AGE_GAME_TICKS = 100L * 24000L;
 
     /** Villager UUID → sidecar entry. */
     private final Map<UUID, VillagerEntry> villagers = new HashMap<>();
@@ -122,7 +121,7 @@ public class VillagerTradeData {
 
     /**
      * Per-villager sidecar entry: the original offers plus bookkeeping for
-     * staleness checks, pruning and one-time clamp warnings.
+     * staleness checks and one-time clamp warnings.
      * <p>
      * Public with a public constructor so test suites can drive the rewriter's
      * pure processing functions with synthetic entries.
@@ -147,12 +146,12 @@ public class VillagerTradeData {
             this.pricedVersion = version;
         }
 
-        /** @return the overworld game time of the last interaction (used for pruning). */
+        /** @return the overworld game time of the last interaction. */
         public long lastSeenGameTime() {
             return lastSeenGameTime;
         }
 
-        /** Updates the last-interaction game time (used for pruning). */
+        /** Updates the last-interaction game time. */
         public void setLastSeenGameTime(long gameTime) {
             this.lastSeenGameTime = gameTime;
         }
@@ -246,30 +245,6 @@ public class VillagerTradeData {
      */
     public void removeEntry(UUID villagerUUID) {
         if (villagers.remove(villagerUUID) != null) {
-            setDirty();
-        }
-    }
-
-    /**
-     * Drops entries that have not been interacted with for
-     * {@link #PRUNE_AGE_GAME_TICKS} (~100 in-game days). Orphaned villagers keep
-     * their currency-form offers — the rewriter's skip rules leave unknown
-     * currency offers untouched (documented tradeoff: they are no longer
-     * repriced or restorable).
-     *
-     * @param nowGameTime the current overworld game time
-     */
-    public void pruneStale(long nowGameTime) {
-        boolean removed = false;
-        Iterator<Map.Entry<UUID, VillagerEntry>> it = villagers.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, VillagerEntry> entry = it.next();
-            if (nowGameTime - entry.getValue().lastSeenGameTime() > PRUNE_AGE_GAME_TICKS) {
-                it.remove();
-                removed = true;
-            }
-        }
-        if (removed) {
             setDirty();
         }
     }

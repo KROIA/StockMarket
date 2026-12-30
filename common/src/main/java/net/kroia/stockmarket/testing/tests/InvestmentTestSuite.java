@@ -81,6 +81,7 @@ public class InvestmentTestSuite extends TestSuite
         // SM-434: resting orders
         addTest("limitEntry_reservesMargin_fills", () -> scratch(this::test_limitEntry));
         addTest("takeProfit_fills_trimmedAfterPartialClose", () -> scratch(this::test_takeProfit));
+        addTest("takeProfit_refusedWhileCloseIsPending", () -> scratch(this::test_takeProfitWhilePending)); // SM-554
         addTest("stopLoss_rangeChecked_triggersClose", () -> scratch(this::test_stopLoss));
         addTest("pendingEntry_slAndTp_survivesSaveLoad_placedOnFill", () -> scratch(this::test_pendingAttachments)); // SM-498
         addTest("marketOrder_withSlAndTp_bothPlacedDespiteCooldown", () -> scratch(this::test_marketOrderSlTp)); // SM-513
@@ -514,6 +515,24 @@ public class InvestmentTestSuite extends TestSuite
         if (s.size != 0) return fail("not flat, size=" + s.size);
         if (!s.orders.isEmpty() || !bookCopies().isEmpty()) return fail("flat position kept orders");
         return pass("take profits fill, never exceed the position, shrink with a partial close and vanish when flat");
+    }
+
+    /** SM-554: the close and a marketable take profit would both fill and open a position the other way. */
+    private TestResult test_takeProfitWhilePending(List<Integer> accounts)
+    {
+        resetMarket(true, PRICE);
+        int nr = account(100_000);
+        accounts.add(nr);
+        manager.placeMarketOrder(nr, item, 2L * scale, false, 1, null);
+        step(2);
+        long size = state(nr).size;
+        if (size <= 0) return fail("no long opened");
+        if (manager.placeMarketOrder(nr, item, -size, false, 1, null) != Result.SUCCESS) return fail("close refused");
+        Result tp = manager.placeTakeProfit(nr, item, size, PRICE - 500, null);
+        if (tp != Result.ORDER_PENDING) return fail("take profit while the close is pending: " + tp);
+        step(2);
+        if (state(nr).size != 0) return fail("expected flat, size=" + state(nr).size);
+        return pass("no take profit while a market order is pending");
     }
 
     private TestResult test_stopLoss(List<Integer> accounts)

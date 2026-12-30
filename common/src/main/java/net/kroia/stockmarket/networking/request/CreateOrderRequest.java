@@ -16,6 +16,7 @@ import net.kroia.stockmarket.api.market.IServerMarket;
 import net.kroia.stockmarket.networking.NetworkGate;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
+import net.kroia.stockmarket.stockmarket.market.core.MatchingEngine;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.stockmarket.marketmanager.ServerMarketManager;
 import net.kroia.stockmarket.util.MultiServerUtils;
@@ -73,7 +74,9 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
         // Appended (T-195): the bank account is frozen by a BankSystem admin.
         ACCOUNT_FROZEN,
         // Appended (SM-430): the trading currency was changed; player trading resumes after the restart.
-        CURRENCY_CHANGE_PENDING
+        CURRENCY_CHANGE_PENDING,
+        // Appended (SM-554): a sell worth 0 money.
+        ORDER_TOO_SMALL
     }
     public static class OutputData
     {
@@ -367,6 +370,13 @@ public class CreateOrderRequest extends StockMarketGenericRequest<CreateOrderReq
                 case Order.Type.LIMIT:
                 case Order.Type.MARKET:
                     toLockAmount = -Math.max(rawVolume, -Long.MAX_VALUE);
+                    // SM-554: proceeds are rounded down, don't take items for 0 money
+                    long bestPrice = input.type == Order.Type.LIMIT ? Math.max(rawPrice, currentMarketPrice) : currentMarketPrice;
+                    if(MatchingEngine.tradeCost(bestPrice, toLockAmount, false) == 0) {
+                        response.status = Status.ORDER_TOO_SMALL;
+                        future.complete(response);
+                        return future;
+                    }
                     if(itemBank.getBalance() < toLockAmount) {
                         response.status = Status.NOT_ENOUGH_ITEM;
                         future.complete(response);
