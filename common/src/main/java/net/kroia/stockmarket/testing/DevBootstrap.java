@@ -79,6 +79,7 @@ public final class DevBootstrap {
         MarketVisibilityTestSuite.setBackend(instances); // T-237: runs on master and slave
         WebInterfaceTestSuite.setBackend(instances); // SM-347: master tests + the slave check
         UserTestSuite.setBackend(instances); // SM-266/SM-287 admin command gate; master tests skip on a slave (no sync manager)
+        net.kroia.stockmarket.testing.tests.StuckMoneyTestSuite.setBackend(instances); // SM-542: master tests + the slave check
         StockMarketTestRegistration.register();
         if (isMaster) {
             MatchingEngineTestSuite.setBackend(instances);

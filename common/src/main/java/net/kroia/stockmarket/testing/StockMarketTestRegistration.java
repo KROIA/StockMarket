@@ -103,6 +103,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new PriceHistoryTestSuite());
         TestRegistry.register(new PriceHistoryCacheTestSuite());
         TestRegistry.register(new UserTestSuite());
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.StuckMoneyTestSuite()); // SM-542
         TestRegistry.register(new BankManagerGoneTestSuite()); // SM-509: null bank manager at server stop
         TestRegistry.register(new AdminFlagSyncTestSuite()); // admin flag / LuckPerms sync decisions
         TestRegistry.register(new PlayerPreferencesTestSuite());
