@@ -1328,7 +1328,7 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
                 warn("Cannot unlock items for cancelled sell order: item bank not found for account " + order.getBankAccountNr());
                 return;
             }
-            long toUnlock = clampToLocked(-order.getRemainingVolume(), itemBank, order);
+            long toUnlock = clampToLocked(order.getOpenItemReservation(), itemBank, order);
             if (toUnlock <= 0) return;
             BankStatus status = itemBank.unlockAmount(toUnlock);
             if (status != BankStatus.SUCCESS) {
