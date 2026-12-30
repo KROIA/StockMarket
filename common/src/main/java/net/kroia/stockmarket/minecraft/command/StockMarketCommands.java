@@ -867,9 +867,14 @@ public class StockMarketCommands {
                             if (success)
                                 source.sendSuccess(() -> Component.translatable(
                                         "message.stockmarket.command_market_removed", target.getName()), true);
-                            else
+                            else {
                                 source.sendFailure(Component.translatable(
                                         "message.stockmarket.command_market_remove_failed", target.getName()));
+                                if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null
+                                        && BACKEND_INSTANCES.INVESTMENT_MANAGER.isLoadBlocked()) // BS-378
+                                    source.sendFailure(Component.translatable(
+                                            "message.stockmarket.investments_unreadable_refused"));
+                            }
                         }))));
     }
 

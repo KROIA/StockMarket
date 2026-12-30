@@ -36,6 +36,7 @@
   "message.stockmarket.command_preset_added": "Preset '%s' zur Kategorie '%s' hinzugefügt",
   "message.stockmarket.preset_category_refused": "Kategoriename '%s' abgelehnt: bereits vergeben oder kein gültiger Dateiname (max. 64 Zeichen, keines von / \\ : * ? \" < > |)",
   "message.stockmarket.data_load_failed": "StockMarket konnte nicht lesen: %s. Diese Daten werden nicht gespeichert, die Dateien bleiben unverändert. Sind Märkte oder Investments genannt, sind sie abgeschaltet. Backup einspielen oder Datei reparieren, dann den Server neu starten (Details im Server-Log).",
+  "message.stockmarket.investments_unreadable_refused": "Abgelehnt: die gespeicherten Investments konnten nicht gelesen werden. Märkte können erst wieder gelöscht oder mit einem anderen Item geöffnet werden, wenn die Datei repariert und der Server neu gestartet ist.",
   "message.stockmarket.command_news_not_player": "Nur ein Spieler kann diesen Befehl verwenden",
   "message.stockmarket.command_news_request_failed": "News-Admin-Anfrage fehlgeschlagen - ist der Master-Server erreichbar?",
   "message.stockmarket.command_news_request_outcome_unknown": "Keine Antwort vom Master-Server - die News-Änderung wurde eventuell übernommen. Vor einem neuen Versuch prüfen.",

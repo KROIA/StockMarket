@@ -36,6 +36,7 @@
   "message.stockmarket.command_preset_added": "Added preset '%s' to category '%s'",
   "message.stockmarket.preset_category_refused": "Category name '%s' is refused: already used, or not a valid file name (max. 64 characters, none of / \\ : * ? \" < > |)",
   "message.stockmarket.data_load_failed": "StockMarket could not read: %s. These are not saved, the files stay as they are. If markets or investments are listed, they are off. Restore a backup or fix the file, then restart the server (details in the server log).",
+  "message.stockmarket.investments_unreadable_refused": "Refused: the saved investments could not be read. Markets cannot be deleted or reopened with another item until the file is repaired and the server restarted.",
   "message.stockmarket.command_news_not_player": "Only a player can use this command",
   "message.stockmarket.command_news_request_failed": "News admin request failed - is the master server reachable?",
   "message.stockmarket.command_news_request_outcome_unknown": "No answer from the master server - the news change may have been applied. Check before retrying.",

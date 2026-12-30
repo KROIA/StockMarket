@@ -667,6 +667,12 @@ public class ServerMarket implements ServerSaveable, IServerMarket {
             warn("Refused to end maintenance: the item of this market is missing. Restore it or delete the market.");
             return false;
         }
+        // BS-378: unread investment positions would silently become positions on the other item
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null && BACKEND_INSTANCES.INVESTMENT_MANAGER.isLoadBlocked())
+        {
+            warn("Refused to end maintenance: the saved investments could not be read");
+            return false;
+        }
         cancelAllPlayerOrdersAndBuffers();
         if (marketMaintenanceCallback != null)
             marketMaintenanceCallback.accept(itemID);

@@ -309,6 +309,10 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
     {
         ServerMarket market = markets.get(marketID);
         if (market == null) return false;
+        if (investmentsBlocked()) {
+            warn("Refused to delete the market of " + marketID + ": the saved investments could not be read");
+            return false;
+        }
 
         // Close market: cancels and refunds every player order (book and input buffers) and the
         // inter-market orders via callback. SM-269: also when the market already is under
@@ -1421,11 +1425,12 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         ServerMarket market = markets.get(currency);
         if (market == null) return false;
         boolean already = market.isUnderMaintenance() && CURRENCY_MARKET_REASON.equals(market.getMaintenanceReason());
+        // BS-378: before the "already" return, positions that were unreadable then are closed at a later start
+        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
+            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(currency, "now the trading currency");
         if (already) return false;
         warn("The market of " + currency + " is the trading currency: put into maintenance, orders cancelled, positions closed");
         market.setMaintenance(true, CURRENCY_MARKET_REASON); // cancels + refunds player and inter-market orders
-        if (BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
-            BACKEND_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(currency, "now the trading currency");
         return true;
     }
 
@@ -1552,6 +1557,20 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
         metaListTag.add(metaTag);
         listTags.put("meta", metaListTag);
         return success;
+    }
+
+    /** BS-378: while true no market may go away or change its item: the unread positions could not follow. */
+    public boolean investmentsBlocked()
+    {
+        return BACKEND_INSTANCES.INVESTMENT_MANAGER != null && BACKEND_INSTANCES.INVESTMENT_MANAGER.isLoadBlocked();
+    }
+
+    /** BS-378: tells an admin whose delete or reopen was refused why; does nothing while the investments are fine. */
+    public void tellRefused(@Nullable UUID player)
+    {
+        if (player != null && investmentsBlocked())
+            net.kroia.stockmarket.investment.InvestmentMessagePacket.send(List.of(player),
+                    net.minecraft.network.chat.Component.translatable("message.stockmarket.investments_unreadable_refused"));
     }
 
     /** BS-378: a new market would be lost, and money locked in it would never be released. */

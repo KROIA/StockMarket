@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -141,6 +142,14 @@ public final class NewsHistoryChunkStore {
 
     /** BS-378: a chunk could not be read: no chunk file is written or deleted, or a later append overwrites one. */
     private boolean damaged;
+
+    /** Test hook: listing the directory with this pattern fails, like an I/O error. */
+    public static @Nullable String test_failListing;
+
+    private static DirectoryStream<Path> list(Path dir, String glob) throws IOException {
+        if (glob.equals(test_failListing)) throw new IOException("test: listing " + glob + " failed");
+        return Files.newDirectoryStream(dir, glob);
+    }
 
     boolean isDamaged() {
         return damaged;
@@ -339,7 +348,7 @@ public final class NewsHistoryChunkStore {
 
     /** Scans the directory for all sidecar files, populating {@link #metadata}. */
     private void loadSidecars(Path dir) {
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*" + SIDECAR_SUFFIX)) {
+        try (DirectoryStream<Path> stream = list(dir, "*" + SIDECAR_SUFFIX)) {
             for (Path file : stream) {
                 Integer idx = parseSidecarIndex(file);
                 if (idx == null) continue;
@@ -349,7 +358,8 @@ public final class NewsHistoryChunkStore {
                     totalRecords += meta.recordCount;
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | DirectoryIteratorException e) {
+            damaged = true; // BS-378: chunks unknown to us must not be overwritten
             StockMarketMod.LOGGER.error(
                     "[NewsHistoryChunkStore] Failed to scan chunk directory '{}' — starting with an empty history",
                     dir, e);
@@ -358,7 +368,7 @@ public final class NewsHistoryChunkStore {
         // Recovery: for every chunk file that lacks a valid sidecar, load the chunk
         // once and rebuild the sidecar. Failure to rebuild leaves the chunk stranded
         // (skip-and-continue) — its GC contribution is missing until fixed manually.
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*" + CHUNK_SUFFIX)) {
+        try (DirectoryStream<Path> stream = list(dir, "*" + CHUNK_SUFFIX)) {
             for (Path file : stream) {
                 Integer idx = parseChunkIndex(file);
                 if (idx == null) continue;
@@ -377,7 +387,8 @@ public final class NewsHistoryChunkStore {
                 metadata.put(idx, meta);
                 totalRecords += meta.recordCount;
             }
-        } catch (IOException e) {
+        } catch (IOException | DirectoryIteratorException e) {
+            damaged = true; // BS-378: chunks unknown to us must not be overwritten
             StockMarketMod.LOGGER.error(
                     "[NewsHistoryChunkStore] Failed to rebuild missing sidecars in '{}'",
                     dir, e);

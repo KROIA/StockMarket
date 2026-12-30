@@ -317,6 +317,10 @@ public class DataManager extends DataPersistence {
             info("No saved StockMarket data yet, starting fresh.");
             return true;
         }
+        // BS-378: a server killed during its very first save leaves the folder without any entry
+        Map<String, ListTag> saved = readDataCompoundListMap(absPath);
+        if(saved != null && saved.isEmpty())
+            return true;
         return Boolean.TRUE.equals(loadListMap(marketManager, absPath));
     }
 

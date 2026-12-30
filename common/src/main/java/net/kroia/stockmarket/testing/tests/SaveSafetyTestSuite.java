@@ -3,9 +3,13 @@ package net.kroia.stockmarket.testing.tests;
 import net.kroia.banksystem.api.bank.IServerBank;
 import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.banksystem.util.ItemStackNbt;
 import net.kroia.modutilities.UtilitiesPlatform;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.data.DataManager;
+import net.kroia.stockmarket.data.DatabaseManager;
+import net.kroia.stockmarket.news.NewsHistoryChunkStore;
+import net.kroia.stockmarket.util.AdminFlagSync;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.RemovedItemReport;
 import net.kroia.stockmarket.news.NewsHistory;
@@ -22,18 +26,26 @@ import net.kroia.stockmarket.testing.TestFixture;
 import net.kroia.testkit.TestCategory;
 import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
@@ -67,6 +79,13 @@ public class SaveSafetyTestSuite extends TestSuite {
         addTest("damagedNewsHistoryChunk_notOverwritten", () -> guard(this::test_damagedHistory));
         addTest("missingFolder_loadsAndSaves", () -> guard(this::test_missingFolder));
         addTest("unreadablePresetFiles_notOverwritten", () -> guard(this::test_unreadablePresets));
+        addTest("unreadInvestments_marketNotDeletedOrMerged", () -> guard(this::test_refusedDelete));
+        addTest("unreadInvestments_itemNotAccepted", () -> guard(this::test_refusedAccept));
+        addTest("unreadInvestments_removedItemKeepsHistory", () -> guard(this::test_refusedRemoval));
+        addTest("currencyMarket_positionsClosedAtLaterStart", () -> guard(this::test_currencyClosedLater));
+        addTest("emptyMarketFolder_isFresh_partialIsBlocked", () -> guard(this::test_emptyMarketFolder));
+        addTest("unknownPluginType_notBlocked_stillSaved", () -> guard(this::test_unknownPluginType));
+        addTest("failedNewsListing_noChunkWritten", () -> guard(this::test_failedListing));
         addTest("categoryName_badRefused_normalWorks", () -> guard(this::test_categoryNames));
         addTest("categoryName_oddExisting_staysInFolder", () -> guard(this::test_oddExistingName));
     }
@@ -272,6 +291,155 @@ public class SaveSafetyTestSuite extends TestSuite {
             if (IndexPresetManager.save(dir, preset)) return fail("index preset overwrote an unreadable file");
             return assertTrue("files unchanged", new String(GARBAGE).equals(Files.readString(broken))
                     && new String(GARBAGE).equals(Files.readString(index)));
+        } finally {
+            delete(dir);
+        }
+    }
+
+    private TestResult test_refusedDelete() throws Exception {
+        ServerMarket aliasMarket = (ServerMarket) fixture.createMarket("alias");
+        ItemID alias = aliasMarket.getItemID(), canonical = fixture.createMarket("canonical").getItemID();
+        IServerBankAccount account = fixture.createBankAccount("merged");
+        IServerBank bank = account.createBank(alias, 500);
+        bank.lockAmount(200);
+        aliasMarket.test_setCurrentMarketPrice(100);
+        aliasMarket.getOrderbook().putOrder(new Order(alias, Order.Type.LIMIT, -200, 100_000, 0, UUID.randomUUID(), account.getAccountNumber()));
+        ServerMarketManager markets = backend.MARKET_MANAGER.getServerMarketManager();
+        return onTempSave(false, (temp, root, server) -> {
+            backend.INVESTMENT_MANAGER.block();
+            StockMarketModBackend.onItemIDsMerged(Map.of(alias, canonical));
+            if (markets.getServerMarket(alias) == null) return fail("alias market merged away");
+            if (bank.getLockedBalance() != 200) return fail("order of the alias cancelled");
+            if (markets.deleteMarket(canonical)) return fail("deleted");
+            return assertTrue("markets kept", markets.getServerMarket(canonical) != null);
+        });
+    }
+
+    private TestResult test_refusedAccept() throws Exception {
+        ItemID id = fixture.createMarket("accept").getItemID();
+        CompoundTag tag = new CompoundTag();
+        backend.MARKET_MANAGER.getServerMarketManager().getServerMarket(id).save(tag);
+        tag.put("item", (CompoundTag) ItemStackNbt.save(new ItemStack(Items.STICK),
+                UtilitiesPlatform.getRegistryAccessServerSide(), new CompoundTag()));
+        ServerMarket market = new ServerMarket(id);
+        market.load(tag);
+        if (!market.hasWrongItem()) return fail("setup: not a wrong-item market");
+        return onTempSave(false, (temp, root, server) -> {
+            backend.INVESTMENT_MANAGER.block();
+            if (market.setMaintenance(false)) return fail("item accepted");
+            return assertTrue("still closed", market.hasWrongItem() && market.isUnderMaintenance());
+        });
+    }
+
+    private TestResult test_refusedRemoval() throws Exception {
+        ItemID id = fixture.createMarket("removed").getItemID();
+        ServerMarketManager markets = backend.MARKET_MANAGER.getServerMarketManager();
+        return onTempSave(false, (temp, root, server) -> {
+            backend.INVESTMENT_MANAGER.block();
+            // a history cleanup cannot finish while the database thread waits, so a queued one is visible
+            CountDownLatch release = new CountDownLatch(1);
+            backend.DATABASE_MANAGER.getDatabaseThread().execute((DatabaseManager.SelfTimedJob) () -> {
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            try {
+                if (!StockMarketModBackend.onItemIDsRemoved(Set.of(id)).isDone()) return fail("history deletion queued");
+                ServerMarket market = markets.getServerMarket(id);
+                return assertTrue("market kept and closed", market != null && market.isUnderMaintenance());
+            } finally {
+                release.countDown();
+            }
+        });
+    }
+
+    private TestResult test_currencyClosedLater() throws Exception {
+        ServerMarketManager markets = backend.MARKET_MANAGER.getServerMarketManager();
+        InvestmentManager investments = backend.INVESTMENT_MANAGER;
+        ItemID currency = markets.getTradingCurrencyID();
+        IServerBankAccount account = fixture.createBankAccount("currency");
+        account.createBank(currency, 1000);
+        int nr = account.getAccountNumber();
+        boolean enabled = backend.SERVER_SETTINGS.INVESTMENT.ENABLED.get();
+        backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(true);
+        try {
+            return onTempSave(false, (temp, root, server) -> {
+                Map<ItemID, ServerMarket> withCurrency = markets.test_getMarkets();
+                withCurrency.put(currency, new ServerMarket(currency));
+                markets.test_setMarkets(withCurrency);
+                if (investments.transfer(nr, InvestmentManager.TransferKind.BANK_TO_MAIN, null, 100, null) != InvestmentManager.Result.SUCCESS
+                        || investments.transfer(nr, InvestmentManager.TransferKind.MAIN_TO_ISOLATED, currency, 100, null) != InvestmentManager.Result.SUCCESS
+                        || !investments.save()) return fail("setup: no position");
+                investments.block();
+                markets.disableCurrencyMarket(); // closes the market while the positions are unread
+                if (!investments.load()) return fail("load failed");
+                markets.disableCurrencyMarket(); // the next start
+                return assertTrue("position closed", !investments.getAccount(nr).items.containsKey(currency));
+            });
+        } finally {
+            backend.SERVER_SETTINGS.INVESTMENT.ENABLED.set(enabled);
+        }
+    }
+
+    private TestResult test_emptyMarketFolder() throws Exception {
+        return onTempSave(false, (temp, root, server) -> {
+            Path folder = Files.createDirectories(root.resolve("MarketManager"));
+            if (!temp.loadTradingData() || temp.isMarketsBlocked()) return fail("empty folder blocked");
+            if (!AdminFlagSync.canMigrate()) return fail("admin migration refused");
+            Files.createDirectories(folder.resolve("users"));
+            if (temp.loadTradingData() || !temp.isMarketsBlocked()) return fail("folder without markets not blocked");
+            return assertTrue("no admin migration with an unread user list", !AdminFlagSync.canMigrate());
+        });
+    }
+
+    private TestResult test_unknownPluginType() throws Exception {
+        return onTempSave(false, (temp, root, server) -> {
+            // the flags keep the load from running the one-time plugin migrations on the live plugins
+            CompoundTag flags = new CompoundTag();
+            flags.putBoolean("newsPluginAutoCreateDone", true);
+            flags.putBoolean("netFlowPluginMigrationDone", true);
+            flags.putBoolean("loggerEnabled", false);
+            CompoundTag unknown = new CompoundTag();
+            unknown.putString("pluginTypeID", "sm_test:unknown");
+            ListTag plugins = new ListTag(), managerData = new ListTag();
+            plugins.add(unknown);
+            managerData.add(flags);
+            Path folder = root.resolve("PluginManager");
+            Files.createDirectories(root);
+            if (!temp.saveDataCompoundListMap(folder, Map.of("plugins", plugins, "managerData", managerData)))
+                return fail("setup: not written");
+            Map<String, String> before = snapshot(root, "PluginManager");
+            if (temp.loadPluginManager()) return fail("unknown type not reported");
+            if (temp.isBlocked("PluginManager")) return fail("saving blocked");
+            if (!temp.save(server)) return fail("save failed");
+            return assertTrue("plugins saved again", !before.equals(snapshot(root, "PluginManager")));
+        });
+    }
+
+    private TestResult test_failedListing() throws Exception {
+        Path dir = Files.createTempDirectory("sm_save_safety_listing");
+        try {
+            NewsRecord record = new NewsRecord(1, "event", 1L, 1, Map.of(), Map.of(), List.of(), "shock", 0.1f, "ramp", 1);
+            NewsHistory first = new NewsHistory();
+            first.setDirectory(dir, null);
+            first.append(record);
+            Path chunk = dir.resolve("000.nbt");
+            byte[] good = Files.readAllBytes(chunk);
+            for (String glob : new String[]{"*.hashes.nbt", "*.nbt"}) {
+                NewsHistory history = new NewsHistory();
+                NewsHistoryChunkStore.test_failListing = glob;
+                try {
+                    history.setDirectory(dir, null);
+                } finally {
+                    NewsHistoryChunkStore.test_failListing = null;
+                }
+                if (!history.isDamaged()) return fail("not reported: " + glob);
+                history.append(record);
+                if (!Arrays.equals(good, Files.readAllBytes(chunk))) return fail("chunk written: " + glob);
+            }
+            return pass("no chunk is written after a failed listing");
         } finally {
             delete(dir);
         }

@@ -783,14 +783,16 @@ public class StockMarketModBackend implements StockMarketAPI {
             }
             investments.setRemovedPrices(byId);
         }
-        // BS-378: with unreadable markets the history of a removed item may still belong to a market in the file
-        boolean marketsBlocked = SERVER_INSTANCES.DATA_MANAGER != null && SERVER_INSTANCES.DATA_MANAGER.isMarketsBlocked();
+        // BS-378: keep the history while a market of a removed item may survive (unreadable markets or investments)
+        boolean keepHistory = SERVER_INSTANCES.DATA_MANAGER != null && SERVER_INSTANCES.DATA_MANAGER.isMarketsBlocked()
+                || smm.investmentsBlocked();
         try {
         for (ItemID id : removed) {
             var market = smm.getServerMarket(id);
             if (market != null) {
                 ordersCancelled += market.cancelAllPlayerOrdersAndBuffers(); // SM-269: book + buffers, real count
                 if (smm.deleteMarket(id)) marketsDeleted++; // closes its investment positions at the last price
+                else market.setMaintenance(true); // BS-378: stays closed; wrong-item market at the next start
             }
             else if (SERVER_INSTANCES.INVESTMENT_MANAGER != null) // SM-436: positions without a market
                 SERVER_INSTANCES.INVESTMENT_MANAGER.closeMarketPositions(id, "item removed");
@@ -804,7 +806,7 @@ public class StockMarketModBackend implements StockMarketAPI {
         // (console, and chat to SM admins). Queued after the order records of the cancels above.
         // SM-415: the IDs are written to the pending list first, so a stop before the commit resumes on the next start.
         MinecraftServer server = UtilitiesPlatform.getServer();
-        CompletableFuture<Void> deletes = SERVER_INSTANCES.DATABASE_MANAGER == null || marketsBlocked
+        CompletableFuture<Void> deletes = SERVER_INSTANCES.DATABASE_MANAGER == null || keepHistory
                 ? CompletableFuture.completedFuture(null)
                 : MarketHistoryCleanupProgress.run(SERVER_INSTANCES.DATABASE_MANAGER, removedShorts,
                         server != null ? MarketHistoryCleanupProgress.pendingFile(server) : null);
@@ -820,7 +822,8 @@ public class StockMarketModBackend implements StockMarketAPI {
 
         SERVER_INSTANCES.LOGGER.info("Removed items of missing mods: " + removed.size()
                 + " ItemID(s), " + marketsDeleted + " market(s) deleted, " + ordersCancelled
-                + " player order(s) cancelled (locked money refunded, items not refunded), price and order history dropped");
+                + " player order(s) cancelled (locked money refunded, items not refunded), price and order history "
+                + (keepHistory ? "kept (saved trading data is unreadable)" : "dropped"));
         return deletes;
     }
 
@@ -844,14 +847,17 @@ public class StockMarketModBackend implements StockMarketAPI {
                 s -> smm.getServerMarket(new ItemID(s)) != null || new ItemID(s).isValid());
     }
 
-    private static void onItemIDsMerged(Map<ItemID, ItemID> aliasToCanonical) {
+    public static void onItemIDsMerged(Map<ItemID, ItemID> aliasToCanonical) {
         if (SERVER_INSTANCES == null || SERVER_INSTANCES.MARKET_MANAGER == null) return;
         var serverMarketManager = SERVER_INSTANCES.MARKET_MANAGER.getServerMarketManager();
         if (serverMarketManager == null) return; // slave; guard is redundant here but cheap
-        // SM-436: investment positions follow the merge before the alias markets are deleted
-        if (SERVER_INSTANCES.INVESTMENT_MANAGER != null)
-            SERVER_INSTANCES.INVESTMENT_MANAGER.onItemIDsMerged(aliasToCanonical);
-        serverMarketManager.consolidateMergedMarkets(aliasToCanonical);
+        // BS-378: with unreadable investments nothing is merged now; the next start applies the whole alias table
+        if (!serverMarketManager.investmentsBlocked()) {
+            // SM-436: investment positions follow the merge before the alias markets are deleted
+            if (SERVER_INSTANCES.INVESTMENT_MANAGER != null)
+                SERVER_INSTANCES.INVESTMENT_MANAGER.onItemIDsMerged(aliasToCanonical);
+            serverMarketManager.consolidateMergedMarkets(aliasToCanonical);
+        }
 
         // Refresh the currency id used by BankSystem's Total-Wealth balance-history
         // calculation. It MUST equal the market TRADING currency (the item short where
