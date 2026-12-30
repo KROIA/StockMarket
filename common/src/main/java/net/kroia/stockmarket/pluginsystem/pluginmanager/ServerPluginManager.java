@@ -55,6 +55,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
      */
     private boolean netFlowMigrationDone = true;
     @SuppressWarnings("rawtypes")
+    /** SM-545: saved plugins that could not be created (their mod is missing); written back unchanged at every save. */
+    private final List<CompoundTag> missingPlugins = new ArrayList<>();
     private Map<UUID, ServerPlugin> plugins = new LinkedHashMap<>();    // Contains all plugin instances. UUID: plugin instanceID
 
     /**
@@ -480,6 +482,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
 
             pluginsTag.add(pluginTag);
         }
+        for (CompoundTag missing : missingPlugins)
+            pluginsTag.add(missing.copy());
         listTags.put("plugins", pluginsTag);
 
         // Manager-level flags. "newsPluginAutoCreateDone" marks that this world has been
@@ -502,6 +506,7 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
     public boolean load(Map<String, ListTag> listTags) {
         // SM-329: first, so the load's own log lines already follow the saved switch (missing = off)
         loggerEnabled = readManagerFlag(listTags, "loggerEnabled");
+        missingPlugins.clear();
         ListTag pluginsTag = listTags.get("plugins");
 
         // First-run fallback: no save data exists, create default plugins
@@ -522,7 +527,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             String pluginTypeID = NbtCompat.getString(pluginTag, "pluginTypeID");
             PluginRegistryObject registryObject = PluginRegistry.findPlugin(pluginTypeID);
             if (registryObject == null) {
-                warn("load(): Unknown plugin type '" + pluginTypeID + "', skipping");
+                warn("load(): Unknown plugin type '" + pluginTypeID + "' (is its mod missing?), its settings are kept");
+                missingPlugins.add(pluginTag.copy());
                 success = false;
                 continue;
             }
@@ -533,7 +539,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             // Instantiate and register the plugin
             ServerPlugin plugin = addPluginFromSave(registryObject, savedInstanceID);
             if (plugin == null) {
-                warn("load(): Failed to instantiate plugin '" + pluginTypeID + "'");
+                warn("load(): Failed to instantiate plugin '" + pluginTypeID + "', its settings are kept");
+                missingPlugins.add(pluginTag.copy());
                 success = false;
                 continue;
             }

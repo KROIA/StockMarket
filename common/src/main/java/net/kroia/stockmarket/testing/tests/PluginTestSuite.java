@@ -159,6 +159,7 @@ public class PluginTestSuite extends TestSuite {
         // SM-329: plugin manager logger switch (request path, save data, old saves)
         addTest("pluginManagerLogger_setViaClientRequest", this::test_pluginManagerLogger_setViaClientRequest);
         addTest("pluginManagerLogger_loadsFromSave_oldSaveOff", this::test_pluginManagerLogger_loadsFromSave);
+        addTest("missingPluginType_dataKept", this::test_missingPluginType_dataKept); // SM-545
 
         // TargetPriceBot scenarios
         addTest("targetPriceBot_noOvershootAfterWindup", this::test_targetPriceBot_noOvershootAfterWindup);
@@ -5506,6 +5507,39 @@ public class PluginTestSuite extends TestSuite {
             if (!r.passed()) return r;
         }
         return pass("missing flag loads off, true/false load as saved");
+    }
+
+    /** SM-545: the saved data of a plugin whose mod is missing survives any number of loads and saves unchanged. */
+    private TestResult test_missingPluginType_dataKept() {
+        CompoundTag unknown = new CompoundTag();
+        unknown.putString("pluginTypeID", "sm545_missing_plugin_type");
+        unknown.putString("name", "Add-on plugin");
+        CompoundTag data = new CompoundTag();
+        data.putLong("counter", 42);
+        unknown.put("pluginData", data);
+        CompoundTag flags = new CompoundTag();
+        flags.putBoolean("newsPluginAutoCreateDone", true);
+        flags.putBoolean("netFlowPluginMigrationDone", true);
+        ListTag plugins = new ListTag();
+        plugins.add(unknown.copy());
+        ListTag managerData = new ListTag();
+        managerData.add(flags);
+        java.util.Map<String, ListTag> save = new java.util.HashMap<>();
+        save.put("plugins", plugins);
+        save.put("managerData", managerData);
+        for (int i = 1; i <= 2; i++) {
+            ServerPluginManager fresh = new ServerPluginManager();
+            fresh.load(save);
+            if (!fresh.getPlugins().isEmpty()) return fail("a plugin was created");
+            save = new java.util.HashMap<>();
+            fresh.save(save);
+            ListTag saved = save.get("plugins");
+            TestResult r = assertEquals("saved plugins after round " + i, 1, saved.size());
+            if (!r.passed()) return r;
+            r = assertEquals("saved data after round " + i, unknown, saved.get(0));
+            if (!r.passed()) return r;
+        }
+        return pass("the data of the missing plugin is kept");
     }
 
     // ── MU-181 news recovery simulation ─────────────────────────────────────
