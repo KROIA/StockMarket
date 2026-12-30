@@ -50,9 +50,9 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private ItemID selectedItemID;
     private ItemID selectedSecondItemID;
     /** SM-550: what the block shows now, to tell whether there is something to save. */
-    private final StockMarketDisplayBlockEntity.DisplayType savedType;
-    private final ItemID savedItemID;
-    private final ItemID savedSecondItemID;
+    private StockMarketDisplayBlockEntity.DisplayType savedType;
+    private ItemID savedItemID;
+    private ItemID savedSecondItemID;
 
     private final Label titleLabel;
     private final Label typeLabel;
@@ -77,10 +77,12 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
 
     /** SM-550: how long a save may take before it counts as refused or unanswered. */
     private static final long SAVE_TIMEOUT_MS = 3000;
-    /** SM-550: when Save was sent (0 = not waiting) and what it sent. */
+    /** SM-550: when Save was sent (0 = nothing to wait for) and what it sent. */
     private long sentAt;
     private StockMarketDisplayBlockEntity.DisplayType sentType;
-    private Short sentItem, sentSecondItem;
+    private ItemID sentItem, sentSecondItem;
+    /** SM-550: the "not saved (yet)" notice of this save was shown. */
+    private boolean saveNoticeShown;
     private final StockMarketGuiElement ticker = new StockMarketGuiElement() {
         { setEnableBackground(false); }
         @Override
@@ -490,17 +492,19 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
             return;
         }
         sentType = selectedType;
-        sentItem = selectedItemID.getShort();
-        sentSecondItem = selectedSecondItemID != null && !isIndex(selectedItemID) ? selectedSecondItemID.getShort() : null;
+        sentItem = selectedItemID;
+        sentSecondItem = secondToSend();
         sentAt = System.currentTimeMillis();
+        saveNoticeShown = false;
         applyButton.setClickable(false);
         UpdateStockMarketDisplayConfigPacket.sendToServer(
-                blockPos, sentType.getId(), sentItem, sentSecondItem != null ? sentSecondItem : (short) -1);
+                blockPos, sentType.getId(), sentItem.getShort(), sentSecondItem != null ? sentSecondItem.getShort() : (short) -1);
     }
 
     /**
-     * SM-550: the packet has no answer, so the screen closes when the block's update shows the sent setup. A refused
-     * or lost save keeps the screen open and says why. Also keeps Save amber while there is something to save.
+     * SM-550: the packet has no answer, so the block's update showing the sent setup counts as saved, however late;
+     * the screen then closes unless the choice was changed meanwhile. A save without it after a few seconds says why
+     * and unlocks Save. Also keeps Save amber while there is something to save.
      */
     private void tickSave() {
         GuiColors.setButtonColor(applyButton, unchanged() ? GuiColors.POSITIVE : GuiColors.UNSAVED);
@@ -509,12 +513,17 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         StockMarketDisplayBlockEntity display = mc.level != null && mc.level.getBlockEntity(blockPos)
                 instanceof StockMarketDisplayBlockEntity d ? d : null;
         if (display != null && display.getDisplayType() == sentType
-                && Objects.equals(shortOf(display.getSelectedItemID()), sentItem)
-                && Objects.equals(shortOf(display.getSecondItemID()), sentSecondItem)) {
+                && Objects.equals(shortOf(display.getSelectedItemID()), shortOf(sentItem))
+                && Objects.equals(shortOf(display.getSecondItemID()), shortOf(sentSecondItem))) {
             sentAt = 0;
-            super.onClose();
-        } else if (System.currentTimeMillis() - sentAt > SAVE_TIMEOUT_MS) {
-            sentAt = 0;
+            savedType = sentType;
+            savedItemID = sentItem;
+            savedSecondItemID = sentSecondItem;
+            if (saveNoticeShown) ScreenNotice.show(null); // null clears the notice
+            if (unchanged()) super.onClose();
+            else applyButton.setClickable(true);
+        } else if (!saveNoticeShown && System.currentTimeMillis() - sentAt > SAVE_TIMEOUT_MS) {
+            saveNoticeShown = true;
             applyButton.setClickable(true);
             String reason = display == null ? "apply.gone"
                     : mc.player != null && !display.isWithinReach(mc.player.position()) ? "apply.too_far" : "apply.no_answer";
@@ -525,7 +534,12 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     /** @return true while the selection is what the block already shows */
     private boolean unchanged() {
         return selectedType == savedType && Objects.equals(shortOf(selectedItemID), shortOf(savedItemID))
-                && Objects.equals(shortOf(selectedSecondItemID), shortOf(savedSecondItemID));
+                && Objects.equals(shortOf(secondToSend()), shortOf(savedSecondItemID));
+    }
+
+    /** @return the pair item a save sends: an index has no pair mode */
+    private ItemID secondToSend() {
+        return isIndex(selectedItemID) ? null : selectedSecondItemID;
     }
 
     /** SM-550: X, Esc and the close key ask while the choice differs from what the block shows. */

@@ -38,6 +38,7 @@ public class IndexWalkTestSuite extends TestSuite
         addTest("walk_emptyBook_fillsNothing", this::test_empty);
         addTest("walk_priceCanBeNegative", this::test_negativePrice);
         addTest("walk_moneyRoundsLikeTheOrders", this::test_rounding); // SM-554
+        addTest("walk_carriedFraction_doesNotPassTheLimit", this::test_limitWithFraction); // SM-554
         addTest("definition_shapeLimits", this::test_shape);
         addTest("definition_commonTradingHours", this::test_hours);
     }
@@ -151,6 +152,16 @@ public class IndexWalkTestSuite extends TestSuite
         var sell = IndexWalk.walk(new int[]{1}, new IndexWalk.Depth[]{a}, false, null, 37, Long.MAX_VALUE, SF);
         if (buy.legMoney()[0] != 56 || sell.legMoney()[0] != 55) return fail("money " + buy.legMoney()[0] + "/" + sell.legMoney()[0]);
         return pass("the quote rounds like the execution");
+    }
+
+    // SM-554: the last step takes 0.01 at 1.01 and 0.01 at 1.50 = 2.51 > 2.10, although only 0.02 more is charged
+    private TestResult test_limitWithFraction()
+    {
+        var a = depth(new long[]{101, 150}, new long[]{1003, 1000});
+        var r = IndexWalk.walk(new int[]{2}, new IndexWalk.Depth[]{a}, true, 210L, Long.MAX_VALUE, Long.MAX_VALUE, SF);
+        if (r.units() != 501 || r.legVolume()[0] != 1002 || r.legMoney()[0] != 1013)
+            return fail("units " + r.units() + " volume " + r.legVolume()[0] + " money " + r.legMoney()[0]);
+        return pass("a step over the limit is not taken");
     }
 
     private TestResult test_shape()

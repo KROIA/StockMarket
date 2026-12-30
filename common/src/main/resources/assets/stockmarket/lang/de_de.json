@@ -594,7 +594,7 @@
   "gui.stockmarket.display_config_screen.apply.no_market": "Zuerst einen Markt wählen.",
   "gui.stockmarket.display_config_screen.apply.gone": "Nicht gespeichert: Die Anzeige ist nicht mehr da.",
   "gui.stockmarket.display_config_screen.apply.too_far": "Nicht gespeichert: Du bist zu weit von der Anzeige entfernt.",
-  "gui.stockmarket.display_config_screen.apply.no_answer": "Nicht gespeichert: Keine Antwort vom Server.",
+  "gui.stockmarket.display_config_screen.apply.no_answer": "Noch keine Antwort vom Server",
   "gui.stockmarket.display_config_screen.selected": "Ausgewählt: %s",
   "gui.stockmarket.display_config_screen.no_market_selected": "Kein Markt ausgewählt",
   "gui.stockmarket.display_config_screen.pair": "Paar: %s / %s",

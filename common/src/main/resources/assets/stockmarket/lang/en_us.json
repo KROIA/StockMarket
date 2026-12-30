@@ -594,7 +594,7 @@
   "gui.stockmarket.display_config_screen.apply.no_market": "Choose a market first.",
   "gui.stockmarket.display_config_screen.apply.gone": "Not saved: the display is no longer there.",
   "gui.stockmarket.display_config_screen.apply.too_far": "Not saved: you are too far from the display.",
-  "gui.stockmarket.display_config_screen.apply.no_answer": "Not saved: no answer from the server.",
+  "gui.stockmarket.display_config_screen.apply.no_answer": "No answer from the server yet",
   "gui.stockmarket.display_config_screen.selected": "Selected: %s",
   "gui.stockmarket.display_config_screen.no_market_selected": "No market selected",
   "gui.stockmarket.display_config_screen.pair": "Pair: %s / %s",

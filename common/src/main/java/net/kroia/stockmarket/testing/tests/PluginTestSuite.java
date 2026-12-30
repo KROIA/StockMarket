@@ -2055,8 +2055,12 @@ public class PluginTestSuite extends TestSuite {
 
     /** Golden hash of the scripted flow series over all {@link #GOLDEN_SCALES} x flow x calculator x maxMult configs. */
     private static final long GOLDEN_SCRIPT_HASH = 0x7ca4b1a5d1bba416L;
+    // SM-554: price path and pumper profit are checked apart, so a change of money can't hide one of the path.
+    // Before SM-554 the one golden value 0x0e4ab53190bfaf9d was goldenMix(path hash, profit).
     /** Golden hash of the t208 diamond_default pump30 price path (volatility scale 0, book refill on). */
-    private static final long GOLDEN_PUMP_HASH = 0x0e4ab53190bfaf9dL;
+    private static final long GOLDEN_PUMP_PATH_HASH = 0L; // SM-554: placeholder, take "pumpPath" from the first run
+    /** The pumper's profit of that run (real money, exact). */
+    private static final double GOLDEN_PUMP_PROFIT = Double.NaN; // SM-554: placeholder, take "pumpProfit"
     /** Volatility scales of the golden configs (they enter the flow capacity as 1 + scale). */
     private static final float[] GOLDEN_SCALES = {0f, 0.3f, 1.5f};
 
@@ -2147,24 +2151,25 @@ public class PluginTestSuite extends TestSuite {
             market.test_setCurrentMarketPrice(originalPrice);
             market.resetNetPlayerItemFlow();
         }
-        long pump = 1125899906842597L;
+        long pumpPath = 1125899906842597L;
+        double pumpProfit;
         harnessRefill = true;
         harnessAnchor = false;
         try {
             ReplaySetup s = t208Market("diamond_default");
             PlayersResult r = replayPlayers(s, T208_WARMUP, 0, null, 0, null, true, t208Scenario("pump30", s.maxOrder()).plans());
-            for (float p : r.pricePath()) pump = 31 * pump + Float.floatToIntBits(p);
-            for (double p : r.profit()) pump = goldenMix(pump, p);
+            for (float p : r.pricePath()) pumpPath = 31 * pumpPath + Float.floatToIntBits(p);
+            pumpProfit = r.profit()[0]; // one plan, one player
             out.append(String.format(Locale.ROOT, " pump30 ticks %d end %.6g profit %.6g", r.pricePath().length, r.endPrice(), r.profit()[0]));
         } finally {
             harnessRefill = false;
             harnessAnchor = null;
         }
-        String hashes = String.format(Locale.ROOT, "script %016x pump %016x;", script, pump);
+        String hashes = String.format(Locale.ROOT, "script %016x pumpPath %016x pumpProfit %s;", script, pumpPath, pumpProfit);
         StockMarketMod.LOGGER.info("[T-213 golden] {}{}", hashes, out);
-        if (script != GOLDEN_SCRIPT_HASH || pump != GOLDEN_PUMP_HASH)
-            return fail(String.format(Locale.ROOT, "golden mismatch (expected script %016x pump %016x): ", GOLDEN_SCRIPT_HASH,
-                    GOLDEN_PUMP_HASH) + hashes + out);
+        if (script != GOLDEN_SCRIPT_HASH || pumpPath != GOLDEN_PUMP_PATH_HASH || pumpProfit != GOLDEN_PUMP_PROFIT)
+            return fail(String.format(Locale.ROOT, "golden mismatch (expected script %016x pumpPath %016x pumpProfit %s): ",
+                    GOLDEN_SCRIPT_HASH, GOLDEN_PUMP_PATH_HASH, GOLDEN_PUMP_PROFIT) + hashes + out);
         return pass(hashes + out);
     }
 

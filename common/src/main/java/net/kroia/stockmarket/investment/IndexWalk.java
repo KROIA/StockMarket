@@ -140,6 +140,8 @@ public final class IndexWalk
                     if (lv[i] >= depths[i].volumes().length) { limiting = i; enough = false; break; }
                     long take = Math.min(need, lf[i]);
                     stepMoney[i] += tried[i].cost(depths[i].prices()[lv[i]], take);
+                    // SM-554: the step's price is the exact one, the carried fraction must not move it past a limit
+                    stepPrice += Integer.signum(quantities[i]) * (double) depths[i].prices()[lv[i]] * take / step;
                     lf[i] -= take;
                     need -= take;
                     if (lf[i] == 0)
@@ -149,7 +151,6 @@ public final class IndexWalk
                     }
                 }
                 stepGross += stepMoney[i];
-                stepPrice += Integer.signum(quantities[i]) * stepMoney[i] * (double) scaleFactor / step;
             }
             if (!enough) break;
             long stepIndexPrice = Math.round(stepPrice);

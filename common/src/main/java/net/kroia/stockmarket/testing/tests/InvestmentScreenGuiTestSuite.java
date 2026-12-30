@@ -149,6 +149,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("index_settings_save_on_close_leaves_no_subscription", () -> settingsTest(this::test_indexSaveOnClose));
         addTest("index_template_delete_keeps_edits_unselected", () -> settingsTest(this::test_templateDeleteWithEdits));
         addTest("display_setup_refused_save_stays_open", () -> settingsTest(this::test_displayRefusedSave));
+        addTest("display_setup_late_save_keeps_newer_choice", () -> settingsTest(this::test_displayLateSave));
         addTest("index_switch_keeps_typed_name", () -> settingsTest(this::test_indexSwitchKeepsName));
         addTest("index_delete_waits_for_the_confirm", () -> settingsTest(this::test_indexDeleteAsks));
         addTest("index_template_replace_and_delete_ask", () -> settingsTest(this::test_templateAsks));
@@ -1725,6 +1726,56 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
             return pass("a refused save keeps the screen open; Save is marked while there are changes");
         } finally {
             discardScreen();
+        }
+    }
+
+    /**
+     * SM-550: the server refuses (player out of reach), then stores the sent setup itself, which stands for a late
+     * answer: a choice made meanwhile keeps the screen open; a match after the notice still closes it.
+     */
+    private TestResult test_displayLateSave(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        var type = StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART;
+        net.minecraft.core.BlockPos pos = Gui.onClient(() -> Minecraft.getInstance().player.blockPosition().above(20));
+        var before = await(c.server().submit(() -> c.server().overworld().getBlockState(pos)), WAIT_MS);
+        java.util.function.Consumer<ItemID> serverStores = second -> await(c.server().submit(() -> {
+            if (c.server().overworld().getBlockEntity(pos) instanceof StockMarketDisplayBlockEntity d) d.setConfig(type, id, second);
+            return null;
+        }), WAIT_MS);
+        try {
+            await(c.server().submit(() -> {
+                c.server().overworld().setBlockAndUpdate(pos, net.kroia.stockmarket.minecraft.block.StockMarketBlocks.STOCKMARKET_DISPLAY_BLOCK.get()
+                        .defaultBlockState().setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, net.minecraft.core.Direction.NORTH));
+                return null;
+            }), WAIT_MS);
+            if (!Gui.waitUntil(() -> Minecraft.getInstance().level.getBlockEntity(pos) instanceof StockMarketDisplayBlockEntity, DATA_TICKS))
+                return fail("the display did not reach the client");
+            show(() -> new DisplayConfigScreen(pos, type, id, id));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            Button save = ((DisplayConfigScreen) screen).getSaveButton();
+
+            // the choice changes while the save runs
+            String problem = click(save);
+            if (problem == null) problem = click((Button) field(screen, "clearSecondButton"));
+            if (problem != null) return fail(problem);
+            serverStores.accept(id);
+            if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked");
+            if (!Gui.waitUntil(() -> (Long) field(screen, "sentAt") == 0, DATA_TICKS)) return fail("the sent setup never arrived");
+            if (currentScreen() != screen) return fail("the newer choice was dropped");
+
+            // the sent setup arrives after the notice
+            problem = click(save);
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked without an answer");
+            if (currentScreen() != screen) return fail("closed without an answer");
+            serverStores.accept(null);
+            if (!Gui.waitUntil(() -> ClientCompat.screen() != screen, DATA_TICKS)) return fail("the late answer was ignored");
+            if (questionOpen()) return fail("asked about a setup that is saved");
+            return pass("a late answer counts and a newer choice survives it");
+        } finally {
+            discardScreen();
+            await(c.server().submit(() -> { c.server().overworld().setBlockAndUpdate(pos, before); return null; }), WAIT_MS);
         }
     }
 

@@ -594,7 +594,7 @@
   "gui.stockmarket.display_config_screen.apply.no_market": "Zerscht en Märt uswähle.",
   "gui.stockmarket.display_config_screen.apply.gone": "Nöd gspeicheret: D Aazeig isch nümm da.",
   "gui.stockmarket.display_config_screen.apply.too_far": "Nöd gspeicheret: Du bisch z wiit vo dr Aazeig eweg.",
-  "gui.stockmarket.display_config_screen.apply.no_answer": "Nöd gspeicheret: Kei Antwort vom Server.",
+  "gui.stockmarket.display_config_screen.apply.no_answer": "No kei Antwort vom Server",
   "gui.stockmarket.display_config_screen.selected": "Uusgwählt: %s",
   "gui.stockmarket.display_config_screen.no_market_selected": "Kei Märt uusgwählt",
   "gui.stockmarket.display_config_screen.pair": "Paar: %s / %s",

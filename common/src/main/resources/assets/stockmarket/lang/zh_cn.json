@@ -756,7 +756,7 @@
   "gui.stockmarket.display_config_screen.apply.no_market": "请先选择市场。",
   "gui.stockmarket.display_config_screen.apply.gone": "未保存：显示屏已不存在。",
   "gui.stockmarket.display_config_screen.apply.too_far": "未保存：你离显示屏太远。",
-  "gui.stockmarket.display_config_screen.apply.no_answer": "未保存：服务器无响应。",
+  "gui.stockmarket.display_config_screen.apply.no_answer": "服务器尚未响应",
   "gui.stockmarket.display_config_screen.selected": "已选：%s",
   "gui.stockmarket.display_config_screen.no_market_selected": "未选择市场",
   "gui.stockmarket.display_config_screen.pair": "交易对：%s / %s",

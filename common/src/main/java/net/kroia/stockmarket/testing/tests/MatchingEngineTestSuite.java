@@ -154,6 +154,7 @@ public class MatchingEngineTestSuite extends TestSuite {
         addTest("split_limitBuyFilledBelowLimit_freesRestOfLock", this::test_split_buyBelowLimit); // SM-554
         addTest("split_partlyFilledBuyCancelled_releasesExactlyRest", this::test_split_buyCancelled); // SM-554
         addTest("rounding_thinLevels_onceForTheWholeOrder", this::test_rounding_thinLevels); // SM-554
+        addTest("rounding_playerBotAndVirtual_bothSides", this::test_rounding_mixedWalk); // SM-554
 
         // SM-432: investment orders (settle outside the bank, no player flow, fills reported to a listener)
         addTest("investment_virtualDepth_noBankNoFlow_reported", this::test_investment_virtualDepth);
@@ -2074,6 +2075,40 @@ public class MatchingEngineTestSuite extends TestSuite {
                 return fail((buys ? "paid " : "got ") + moved + " expected " + expected);
         }
         return pass("thin levels are rounded once per order");
+    }
+
+    /**
+     * SM-554: one walk over bot orders, waiting player orders and virtual volume. Each player order is rounded for
+     * itself, bots and virtual volume once together: both players get exactly these sums.
+     */
+    private TestResult test_rounding_mixedWalk() {
+        ItemID item = serverMarket.getItemID();
+        for (boolean buys : new boolean[]{true, false}) {
+            resetRich(buys ? 81 : 92);
+            serverMarket.test_setDefaultVolumeProviderFunction(p -> Math.abs(p - 0.85) < 0.001 ? 0.095f : 0f); // 9 raw at 0.85
+            serverMarket.test_resetVirtualOrderBookVolume();
+            long sign = buys ? -9 : 9;
+            for (long price : new long[]{82, buys ? 88 : 91}) // bot orders
+                place(new Order(item, Order.Type.LIMIT, sign, price, 0));
+            for (long price : new long[]{buys ? 83 : 84, buys ? 86 : 89}) // the other player
+                place(buys ? playerOrder(Order.Type.LIMIT, -9, price, bankAccountNr1) : lockedBuy(9, price));
+            // buy: ceil(22.95) = 23 + floor(7.47) + floor(7.74) = 37; sell: floor(23.22) = 23 + ceil(7.56) + ceil(8.01) = 40
+            long taker = buys ? 37 : 40, waiting = buys ? 14 : 17;
+            long simulated = buys ? DepthSimulation.simulateBuy(sm().getOrderbook(), 1000, 81).dollarAmount()
+                    : DepthSimulation.simulateSell(sm().getOrderbook(), 45, 92).dollarAmount();
+            long money1 = balance(bankAccount1, moneyID), money2 = balance(bankAccount2, moneyID);
+            long items1 = balance(bankAccount1, item), items2 = balance(bankAccount2, item);
+            place(playerOrder(Order.Type.MARKET, buys ? 45 : -45, buys ? 81 : 92, bankAccountNr2));
+            serverMarket.test_setDefaultVolumeProviderFunction(this::emptyVolumeDistribution);
+            serverMarket.test_resetVirtualOrderBookVolume();
+            long paid1 = balance(bankAccount1, moneyID) - money1, paid2 = balance(bankAccount2, moneyID) - money2;
+            long got1 = balance(bankAccount1, item) - items1, got2 = balance(bankAccount2, item) - items2;
+            if (simulated != taker || paid2 != (buys ? -taker : taker) || paid1 != (buys ? waiting : -waiting)
+                    || got2 != (buys ? 45 : -45) || got1 != (buys ? -18 : 18))
+                return fail("buys=" + buys + " simulated=" + simulated + " taker=" + paid2 + " waiting=" + paid1
+                        + " items=" + got2 + "/" + got1);
+        }
+        return pass("mixed walk: both sides get exactly their sums");
     }
 
     // ── SM-432: investment orders ─────────────────────────────────────────────
