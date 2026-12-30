@@ -1306,6 +1306,17 @@ public class ServerMarketManager implements ServerSaveableChunked, IServerMarket
             return;
         }
 
+        // SM-547: less is locked after an admin set the balance below the locked amount. unlockAmount would refuse the
+        // whole amount and the rest would stay locked for good, so release what is there.
+        long locked = itemBank.getLockedBalance();
+        if (toUnlock > locked)
+        {
+            warn("Inter-market order on account " + order.getBankAccountNr() + " should unlock " + toUnlock
+                    + " items but only " + locked + " are locked; unlocking " + locked);
+            toUnlock = locked;
+            if (toUnlock <= 0) return;
+        }
+
         BankStatus status = itemBank.unlockAmount(toUnlock);
         if (status != BankStatus.SUCCESS)
         {

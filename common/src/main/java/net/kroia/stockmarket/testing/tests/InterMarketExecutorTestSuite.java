@@ -91,6 +91,7 @@ public class InterMarketExecutorTestSuite extends TestSuite {
         addTest("limit_order_rate_slightly_unfavorable", this::test_limit_order_rate_slightly_unfavorable);
         addTest("rate_enforced_with_thin_depth", this::test_rate_enforced_with_thin_depth);
         addTest("player_receives_target_amount", this::test_player_receives_target_amount);
+        addTest("cancel_after_balance_set_below_lock", this::test_cancelAfterBalanceSetBelowLock); // SM-547
         addTest("cumulative_rate_across_many_ticks", this::test_cumulative_rate_across_many_ticks);
         addTest("simulation_prevents_boundary_execution", this::test_simulation_prevents_boundary_execution);
 
@@ -1286,6 +1287,34 @@ public class InterMarketExecutorTestSuite extends TestSuite {
     // ═══════════════════════════════════════════════════════════════════════════
     //  Test 26: Player receives target amount
     // ═══════════════════════════════════════════════════════════════════════════
+
+    /**
+     * SM-547: an admin sets the item balance below what a pending order holds locked, which lowers the lock too. The
+     * cancel then releases what is still locked. With enough locked, a cancel releases only the order's own part.
+     */
+    private TestResult test_cancelAfterBalanceSetBelowLock() {
+        resetState(100, 80);
+        IServerBank bank = bankAccount.getBank(itemA_ID);
+        long volume = 10 * scaleFactor;
+
+        if (!enqueueIMO(createIMO(volume, scaleFactor))) return fail("order not enqueued");
+        bank.setBalance(volume / 2);
+        TestResult r = assertEquals("setup: lock lowered with the balance", volume / 2, bank.getLockedBalance());
+        if (!r.passed()) return r;
+        marketManager.cancelInterMarketOrdersForMarket(itemA_ID);
+        r = assertEquals("still locked after the cancel", 0L, bank.getLockedBalance());
+        if (!r.passed()) return r;
+        r = assertEquals("free after the cancel", volume / 2, bank.getBalance());
+        if (!r.passed()) return r;
+
+        resetState(100, 80);
+        bank.lockAmount(volume); // another order's items
+        if (!enqueueIMO(createIMO(volume, scaleFactor))) return fail("second order not enqueued");
+        marketManager.cancelInterMarketOrdersForMarket(itemA_ID);
+        r = assertEquals("the other order's items stay locked", volume, bank.getLockedBalance());
+        bank.unlockAmount(volume);
+        return r;
+    }
 
     /**
      * With a very favorable rate (priceA=100, priceB=50, rate=0.5 vs limit=0.6),
