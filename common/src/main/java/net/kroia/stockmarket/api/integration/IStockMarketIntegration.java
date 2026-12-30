@@ -168,4 +168,14 @@ public interface IStockMarketIntegration {
      * @param accountNr the bank account number
      */
     void closeInvestmentAccount(int accountNr);
+
+    /**
+     * BS-382: BankSystem asks this (by reflection, name and signature fixed) before it deletes a bank account or
+     * removes a user, and refuses while it is false, because the orders and investments of the account are unknown.
+     * <p>
+     * Server-thread only, master only; true on a slave.
+     *
+     * @return false while the saved markets or investments could not be read
+     */
+    boolean isAccountDataReadable();
 }
