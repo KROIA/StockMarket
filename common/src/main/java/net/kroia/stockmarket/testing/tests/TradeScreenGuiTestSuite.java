@@ -1,5 +1,13 @@
 package net.kroia.stockmarket.testing.tests;
 
+import java.util.Locale;
+import net.kroia.modutilities.gui.elements.TabElement;
+import net.kroia.modutilities.gui.elements.VerticalListView;
+import net.kroia.stockmarket.screen.uiElements.Numbers;
+import net.kroia.stockmarket.screen.uiElements.PendingOrdersPanel;
+import net.kroia.stockmarket.screen.uiElements.TransactionHistoryPanel;
+import net.kroia.stockmarket.networking.request.CreateOrderRequest;
+import net.kroia.modutilities.NbtCompat;
 import net.kroia.banksystem.banking.bankmanager.BankManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.client.ClientCompat;
@@ -46,6 +54,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -105,19 +114,35 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     @Override
     public void registerTests() {
         addTest("layout_full_hd_scale_2_and_3", this::test_layout);
+        addTest("german_button_texts_fit", this::test_germanButtonTexts); // SM-550
+        addTest("german_order_row_columns_do_not_touch", this::test_germanOrderRow); // SM-550
         addTest("removed_market_answers_maintenance", this::test_removedMarketAnswersMaintenance); // SM-533
         addTest("layout_market_closed", this::test_layoutMarketClosed); // SM-367
         addTest("chart_texts_do_not_overlap", this::test_chartTexts); // SM-367
         addTest("chart_widens_to_new_price", this::test_chartWidensToNewPrice); // SM-368
+        addTest("chart_ignores_undrawable_view", this::test_chartIgnoresUndrawableView); // SM-539
+        addTest("chart_zoom_and_centre_tiny_rates", this::test_chartTinyRates); // SM-544
         addTest("new_market_chart_has_no_zero_candle", this::test_newMarketChartHasNoZeroCandle); // SM-386
         addTest("pair_rate_shows_item_names", this::test_pairRateNames); // SM-368
         addTest("plus10_button_raises_quantity", this::test_plus10);
+        addTest("chart_key_hint_only_on_operated_charts", this::test_chartKeyHint); // SM-550
+        addTest("order_boxes_read_back_with_german_locale", this::test_orderBoxNumbers); // SM-552
+        addTest("order_buttons_grey_out_with_reason", this::test_orderButtonReasons); // SM-551
+        addTest("lists_show_loading_then_empty_line", this::test_emptyListLines); // SM-551
+        addTest("every_order_refusal_has_a_text", this::test_refusalTexts); // SM-550
         addTest("management_no_duplicate_markets", this::test_management_no_duplicate_markets);
         addTest("management_create_from_presets", this::test_management_create_from_presets); // SM-362
         addTest("display_chart_configure_button", this::test_display_chart_configure_button); // SM-360
         addTest("display_sneak_use_opens_setup", this::test_display_sneak_use_opens_setup); // SM-360
         addTest("display_config_from_far_corner", this::test_display_config_from_far_corner); // SM-376
         addTest("display_reconfigure_through_ui", this::test_display_reconfigure_through_ui); // SM-360, SM-364
+    }
+
+    /** SM-550 (R11): a chart names its controls; a wall display's chart does not. */
+    private TestResult test_chartKeyHint() {
+        boolean chart = Gui.onClient(() -> new CandlestickChart().isKeyHintVisible());
+        boolean display = Gui.onClient(() -> new DisplayCandlestickChart().isKeyHintVisible());
+        return assertTrue("key hint on the trade chart (" + chart + ") and not on a display (" + display + ")", chart && !display);
     }
 
     /**
@@ -180,7 +205,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return assertTrue("market chosen below the west end " + westEnd + " shown by the screen (controller "
                         + controller + ")", applied);
             } finally {
-                Gui.close();
+                Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> {
                     for (int i = 0; i < row.length; i++) server.overworld().setBlock(row[i], before[i], Block.UPDATE_ALL);
                 }), WAIT_MS);
@@ -316,7 +341,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return assertTrue("after the switch the display's chart shows market B's price and not A's (" + priceA
                         + "): " + chartState(client, pos, b), showsB);
             } finally {
-                Gui.close();
+                Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> {
                     server.overworld().setBlock(pos, before[0], Block.UPDATE_ALL);
                     server.overworld().setBlock(between, before[1], Block.UPDATE_ALL);
@@ -542,7 +567,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 Gui.waitForScreen(DisplayChartScreen.class, DATA_TICKS);
                 return pass("sneak + right-click opened the setup, right-click the chart");
             } finally {
-                Gui.close();
+                Gui.onClient(() -> ClientCompat.setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> { server.overworld().setBlock(pos, before, Block.UPDATE_ALL); }), WAIT_MS);
             }
         });
@@ -590,6 +615,99 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             return assertTrue("1920x1080 @3: " + scale3, scale3.isEmpty());
         } finally {
             Gui.close();
+        }
+    }
+
+    /**
+     * SM-550: a screen opened after a switch to German reads German texts, and each button showing one of them is
+     * wide enough for it.
+     */
+    private TestResult test_germanButtonTexts() {
+        return LangTextInGameTestSuite.withLanguage("de_de", () -> {
+            try {
+                String skip = open();
+                if (skip != null) return skip(skip);
+                String news = Gui.onClient(() -> Component.translatable("gui.stockmarket.trade_screen.news").getString());
+                List<GuiNode> buttons = Gui.findAll(n -> n.visible() && n.handle() instanceof Button && news.equals(n.text()));
+                TestResult r = assertEquals("visible '" + news + "' buttons", 1, buttons.size());
+                if (!r.passed()) return r;
+                Button b = (Button) buttons.get(0).handle();
+                int[] size = Gui.onClient(() -> new int[]{b.getTextWidth(news), b.getWidth()});
+                return assertTrue("'" + news + "' is " + size[0] + " wide in a button of " + size[1], size[0] <= size[1] - 2);
+            } finally {
+                Gui.close();
+            }
+        });
+    }
+
+    /** SM-550: in pending, history and market trade rows the amount starts after the whole German "Verkauf". */
+    private TestResult test_germanOrderRow() {
+        StockMarketModBackend.ClientInstances client = StockMarketModBackend.getClientInstances();
+        if (client == null) return skip("not in a world");
+        return withTemporaryMarket(client, id -> LangTextInGameTestSuite.withLanguage("de_de", () -> {
+            try {
+                OrderRows screen = Gui.onClient(() -> new OrderRows(id));
+                Gui.open(screen); // without a screen nothing is laid out
+                Gui.waitTicks(5); // first layout
+                String problem = Gui.onClient(screen::problem);
+                return assertTrue(String.valueOf(problem), problem == null);
+            } finally {
+                Gui.close();
+            }
+        }));
+    }
+
+    /** The three order lists, each with one sell of 3. */
+    static final class OrderRows extends StockMarketGuiScreen {
+        private final List<GuiElement> panels;
+        private final Runnable fill;
+
+        OrderRows(ItemID id) {
+            super(Component.literal("Order row test"));
+            var player = Minecraft.getInstance().player.getUUID();
+            long now = System.currentTimeMillis();
+            var pending = new net.kroia.stockmarket.screen.uiElements.PendingOrdersPanel();
+            var history = new net.kroia.stockmarket.screen.uiElements.OrderHistoryPanel();
+            var trades = new net.kroia.stockmarket.screen.uiElements.TransactionHistoryPanel();
+            panels = List.of(pending, history, trades);
+            panels.forEach(this::addElement);
+            fill = () -> {
+                pending.updateOrders(List.of(new net.kroia.stockmarket.stockmarket.market.core.order.Order(id,
+                        net.kroia.stockmarket.stockmarket.market.core.order.Order.Type.LIMIT, -3, 100, now, player, 1)));
+                var records = List.of(new net.kroia.stockmarket.data.table.record.OrderRecordStruct(id.getShort(), 1, player, 0, -3, 100, now));
+                history.updateRecords(records);
+                trades.updateRecords(records);
+                pending.applyPendingOrders();
+                history.applyPendingRecords();
+                trades.applyPendingRecords();
+            };
+        }
+
+        @Override
+        protected void updateLayout(net.kroia.modutilities.gui.Gui gui) {
+            for (int i = 0; i < panels.size(); i++) panels.get(i).setBounds(4, 4 + i * 64, getWidth() - 8, 60);
+        }
+
+        /** @return what is wrong with a row, or null */
+        @Nullable String problem() {
+            fill.run(); // here, in one client task: the panels' own server request cannot replace the rows in between
+            String sell = Component.translatable("gui.stockmarket.order_row.sell").getString();
+            for (GuiElement panel : panels) {
+                String where = panel.getClass().getSimpleName() + ": ";
+                List<GuiElement> all = new java.util.ArrayList<>(panel.getChilds());
+                for (int i = 0; i < all.size(); i++) all.addAll(all.get(i).getChilds());
+                Label type = null;
+                for (GuiElement e : all)
+                    if (e instanceof Label l && sell.equals(l.getText())) type = l;
+                if (type == null) return where + "no row with '" + sell + "'";
+                List<GuiElement> row = type.getParent().getChilds();
+                GuiElement amount = row.get(row.indexOf(type) + 1);
+                if (type.getWidth() <= 0 || type.getTextWidth(sell) > type.getWidth() - 2 * type.getPadding())
+                    return where + "'" + sell + "' is cut in " + type.getWidth();
+                if (amount.getLeft() < type.getRight())
+                    return where + "the amount starts at " + amount.getLeft() + ", '" + sell + "' ends at " + type.getRight();
+            }
+            return null;
         }
     }
 
@@ -715,6 +833,98 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         } finally {
             Gui.close();
         }
+    }
+
+    /**
+     * SM-539: a view with extreme values (saved in a world or sent to the display) is ignored and the chart keeps
+     * drawing. A normal view still loads. Each bad view is checked and undone in one client task, so no frame is
+     * drawn with it even if the chart takes it (that frame would hang the game).
+     */
+    private TestResult test_chartIgnoresUndrawableView() {
+        try {
+            LoadableChart chart = Gui.onClient(LoadableChart::new);
+            ChartScreen screen = Gui.onClient(() -> new ChartScreen(false, 157.95, chart));
+            Gui.open(screen);
+            Gui.waitTicks(10);
+            String problem = Gui.onClient(() -> {
+                CompoundTag before = chart.state();
+                for (CompoundTag bad : PortSmokeTestSuite.undrawableViewports()) {
+                    chart.load(bad);
+                    if (!before.equals(chart.state())) {
+                        chart.load(before);
+                        return "took the view " + bad;
+                    }
+                }
+                return null;
+            });
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(5);
+            if (Gui.onClient(() -> chart.getDrawnTextBoxes().isEmpty())) return fail("the chart drew nothing");
+            CompoundTag wanted = Gui.onClient(() -> {
+                CompoundTag tag = chart.state();
+                tag.putDouble("viewY", 100);
+                tag.putDouble("viewH", 100);
+                chart.load(tag);
+                return tag;
+            });
+            Gui.waitTicks(5);
+            TestResult r = assertEquals("a normal view after loading and drawing", wanted, Gui.onClient(chart::state));
+            // small ranges (item/item rates), also the smallest one at a huge price: loaded, kept, and the frames return
+            for (double[] view : new double[][]{{0.001, 1e-4}, {1e6, 1e-7}, {1e15, 1e-7}}) {
+                if (!r.passed()) return r;
+                CompoundTag small = Gui.onClient(() -> {
+                    CompoundTag tag = chart.state();
+                    tag.putDouble("viewY", view[0]);
+                    tag.putDouble("viewH", view[1]);
+                    chart.load(tag);
+                    return tag;
+                });
+                Gui.waitTicks(5);
+                r = assertEquals("a small view after loading and drawing", small, Gui.onClient(chart::state));
+            }
+            return r;
+        } finally {
+            Gui.close();
+        }
+    }
+
+    /**
+     * SM-544: a pair chart with rates around 0.0015 (moving by 0.0001) can be centred on its candles and zoomed in
+     * vertically; a price far outside a tiny range is drawn on its own side of the chart.
+     */
+    private TestResult test_chartTinyRates() {
+        try {
+            LoadableChart chart = Gui.onClient(LoadableChart::new);
+            ChartScreen screen = Gui.onClient(() -> new ChartScreen(false, 0.00155, chart, 10_000_000));
+            Gui.open(screen);
+            Gui.waitTicks(10);
+            String problem = Gui.onClient(() -> {
+                chart.setAutoScaleY(false);
+                chart.autoCenterView();
+                double height = NbtCompat.getDouble(chart.state(), "viewH");
+                if (!(height > 1e-6 && height < 0.001)) return "centred view height " + height;
+                chart.scroll(1);
+                double zoomed = NbtCompat.getDouble(chart.state(), "viewH");
+                if (!(zoomed < height)) return "zooming in changed the height from " + height + " to " + zoomed;
+                CompoundTag tag = chart.state();
+                tag.putDouble("viewY", 0.0015);
+                tag.putDouble("viewH", 1e-7);
+                chart.load(tag);
+                int above = chart.toCanvasSpaceY(1000), top = chart.toCanvasSpaceY(0.0015001), below = chart.toCanvasSpaceY(-1000);
+                return above < top && top < below ? null : "wrong side: above " + above + ", top " + top + ", below " + below;
+            });
+            Gui.waitTicks(5);
+            return problem == null ? pass("tiny rates are centred, zoomed and placed") : fail(problem);
+        } finally {
+            Gui.close();
+        }
+    }
+
+    /** SM-539: a chart whose stored view a test can load and read. */
+    private static final class LoadableChart extends CandlestickChart {
+        void scroll(double delta) { mouseScrolledOverElement(delta); }
+        void load(CompoundTag tag) { deserializeViewport(tag); }
+        CompoundTag state() { return serializeViewport(); }
     }
 
     /**
@@ -913,14 +1123,24 @@ public class TradeScreenGuiTestSuite extends TestSuite {
      * {@code mini} gives the chart the news mini chart's size, otherwise the trade screen's.
      */
     static final class ChartScreen extends StockMarketGuiScreen {
-        final CandlestickChart chart = new CandlestickChart();
+        final CandlestickChart chart;
         /** The chart's candles; a test may move the price (client thread). */
         final PriceHistoryData data;
         private final boolean mini;
 
         /** @param currentPrice the live price (close of the newest candle) */
         ChartScreen(boolean mini, double currentPrice) {
+            this(mini, currentPrice, new CandlestickChart());
+        }
+
+        ChartScreen(boolean mini, double currentPrice, CandlestickChart chart) {
+            this(mini, currentPrice, chart, 100);
+        }
+
+        /** @param scale raw price units per 1.0: the candles are at raw 15000 to 16000 */
+        ChartScreen(boolean mini, double currentPrice, CandlestickChart chart, int scale) {
             super(Component.literal("Chart test"));
+            this.chart = chart;
             this.mini = mini;
             addElement(chart);
             long start = LocalDate.of(2026, 11, 24).atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
@@ -931,7 +1151,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 candles.add(new PriceHistoryData.Candle(start + i * 300_000L, open,
                         Math.max(open, close) + 20, Math.min(open, close) - 20, 10 + i % 7));
             }
-            data = new PriceHistoryData(ItemID.INVALID_ID, 100, candles, Math.round(currentPrice * 100));
+            data = new PriceHistoryData(ItemID.INVALID_ID, scale, candles, Math.round(currentPrice * scale));
             String key = "test:chart:" + System.identityHashCode(data); // own viewport, nothing restored from an earlier run
             chart.setPriceDataProvider(new IPriceDataProvider() {
                 @Override public PriceHistoryData getPriceHistoryData(long candleTimeDelta) { return data; }
@@ -983,6 +1203,136 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             double after = Gui.onClient(box::getDouble);
             return assertEquals("amount after +10 (was " + before + ")", before + 10, after);
         });
+    }
+
+    /**
+     * SM-552: on a computer with a decimal comma the order boxes still hold plain numbers with a point, without
+     * exponent or ".0", and read their own text back. Also checks the list number forms (SM-550).
+     */
+    private TestResult test_orderBoxNumbers() {
+        Locale before = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.GERMANY);
+            List<String> texts = Gui.onClient(() -> {
+                TradingPanel money = new TradingPanel(q -> {}, q -> {}, (q, p) -> {}, (q, p) -> {});
+                money.setMarketQuantity(10_000_000);
+                money.setLimitPrice(15.67);
+                money.setLimitQuantity(5);
+                InterMarketTradingPanel pair = new InterMarketTradingPanel(q -> {}, q -> {}, (q, p) -> {}, (q, p) -> {});
+                pair.setQuantity(12.5);
+                List<String> found = new ArrayList<>();
+                for (TabElement tabs : List.of(money, pair))
+                    for (int i = 0; i < tabs.getTabCount(); i++)
+                        for (GuiElement e : tabs.getTabElement(i).getChilds())
+                            if (e instanceof TextBox box && !box.getText().isEmpty())
+                                found.add(box.getText() + "=" + box.getDouble());
+                return found;
+            });
+            for (String expected : List.of("10000000=1.0E7", "15.67=15.67", "5=5.0", "12.5=12.5")) {
+                TestResult r = assertTrue("a box reads " + expected + "; boxes: " + texts, texts.contains(expected));
+                if (!r.passed()) return r;
+            }
+            return assertEquals("list number forms", "12'450.00 1'280 12.5",
+                    Numbers.money(1_245_000L) + " " + Numbers.amount(128_000L) + " " + Numbers.amount(1_250L));
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
+
+    /** SM-551: Buy, Sell and the minus row stay in place; when unusable they are greyed with the reason. */
+    private TestResult test_orderButtonReasons() {
+        String problem = Gui.onClient(() -> {
+            TradingPanel panel = new TradingPanel(q -> {}, q -> {}, (q, p) -> {}, (q, p) -> {});
+            GuiElement market = panel.getTabElement(0);
+            Button buy = buttonOf(market, "gui.stockmarket.market_order_panel.buy");
+            Button sell = buttonOf(market, "gui.stockmarket.market_order_panel.sell");
+            Button minus10 = null;
+            for (GuiElement e : market.getChilds())
+                if (e instanceof Button b && "-10".equals(b.getText())) minus10 = b;
+            if (buy == null || sell == null || minus10 == null) return "buttons missing";
+            List<String> bad = new ArrayList<>();
+            expect(bad, "no quantity", buy, "enter_quantity");
+            expect(bad, "-10 at 0", minus10, "enter_quantity");
+            panel.setMarketQuantity(5);
+            expect(bad, "no balance answer", buy, "loading");
+            expect(bad, "-10 at 5", minus10, "below_step");
+            panel.setCurrentMarketPrice(10);
+            panel.setMoneyBalance(40);
+            panel.setItemBalance(3);
+            expect(bad, "40 money for 50", buy, "not_enough_money");
+            expect(bad, "3 of 5 items", sell, "not_enough_items");
+            panel.setMoneyBalance(50);
+            panel.setItemBalance(5);
+            expect(bad, "exactly enough money", buy, null);
+            expect(bad, "exactly enough items", sell, null);
+            panel.setMarketOpen(false);
+            expect(bad, "closed", buy, "market_closed");
+            return bad.isEmpty() ? null : String.join("; ", bad);
+        });
+        return assertNull("order button states", problem);
+    }
+
+    private static void expect(List<String> bad, String state, Button button, @Nullable String reason) {
+        String text = button.getHoverTooltipSupplier() == null ? "" : button.getHoverTooltipSupplier().get();
+        String expected = reason == null ? "" : Component.translatable("gui.stockmarket.trade_panel.reason." + reason).getString();
+        if (!button.isEnabled() || button.isInteractive() != (reason == null) || !expected.equals(text))
+            bad.add(state + ": shown " + button.isEnabled() + ", usable " + button.isInteractive() + ", tooltip '" + text + "'");
+    }
+
+    private static @Nullable Button buttonOf(GuiElement panel, String key) {
+        String text = Component.translatable(key).getString();
+        for (GuiElement e : panel.getChilds())
+            if (e instanceof Button b && text.equals(b.getText())) return b;
+        return null;
+    }
+
+    /** SM-551: a list says "Loading..." until its first answer, then what is missing. */
+    private TestResult test_emptyListLines() {
+        String got = Gui.onClient(() -> {
+            PendingOrdersPanel pending = new PendingOrdersPanel();
+            TransactionHistoryPanel trades = new TransactionHistoryPanel();
+            pending.applyPendingOrders();
+            trades.applyPendingRecords();
+            String before = pending.getRowCount() + " " + lineOf(pending) + " " + lineOf(trades);
+            pending.updateOrders(List.of());
+            trades.updateRecords(List.of());
+            pending.applyPendingOrders();
+            trades.applyPendingRecords();
+            return before + " | " + pending.getRowCount() + " " + lineOf(pending) + " " + lineOf(trades);
+        });
+        String expected = Gui.onClient(() -> {
+            String loading = Component.translatable("gui.stockmarket.list.loading").getString();
+            return "-1 " + loading + " " + loading + " | 0 "
+                    + Component.translatable("gui.stockmarket.pending_orders_panel.empty").getString() + " "
+                    + Component.translatable("gui.stockmarket.transaction_history_panel.empty").getString();
+        });
+        return assertEquals("empty list lines", expected, got);
+    }
+
+    /** @return the text of the label inside the panel's list, or "" */
+    private static String lineOf(GuiElement panel) {
+        for (GuiElement child : panel.getChilds())
+            if (child instanceof VerticalListView list)
+                for (GuiElement row : list.getChilds())
+                    if (row instanceof Label l) return l.getText();
+        return "";
+    }
+
+    /** SM-550: every refusal the server can answer has its own translated text. */
+    private TestResult test_refusalTexts() {
+        List<String> missing = Gui.onClient(() -> {
+            List<String> codes = new ArrayList<>(List.of("NO_SUCH_MARKET_HAVE", "MARKET_CLOSED_WANT", "NOT_ENOUGH_ITEMS",
+                    "UNABLE_TO_LOCK_ITEMS", "NO_SERVER", "UNTRUSTED_SLAVE", "ENQUEUE_FAILED"));
+            for (CreateOrderRequest.Status status : CreateOrderRequest.Status.values())
+                if (status != CreateOrderRequest.Status.CREATED) codes.add(status.name());
+            String general = TradeScreen.orderRefusal("NOT_A_CODE", 0).getString();
+            codes.removeIf(code -> {
+                String text = TradeScreen.orderRefusal(code, 5).getString();
+                return !text.equals(general) && !text.startsWith("message.") && !text.startsWith("Order refused (");
+            });
+            return codes;
+        });
+        return assertTrue("refusals without a text: " + missing, missing.isEmpty());
     }
 
     /**
@@ -1204,7 +1554,8 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             if (skip != null) return skip(skip);
             String banner = Gui.onClient(() -> Component.translatable("gui.stockmarket.untrusted_slave.banner_line1").getString());
             TestResult r = assertTrue("untrusted-slave banner shown; trading area: " + describeTradingArea(),
-                    !Gui.findAll(n -> n.visible() && "Label".equals(n.type()) && banner.equals(n.text())).isEmpty());
+                    !Gui.findAll(n -> n.visible() && n.height() > 0
+                            && n.handle() instanceof net.kroia.stockmarket.screen.uiElements.WrappedText w && banner.equals(w.getText())).isEmpty());
             if (!r.passed()) return r;
             return assertNull("no visible '+10' button on an untrusted slave", findPlus10());
         } finally {

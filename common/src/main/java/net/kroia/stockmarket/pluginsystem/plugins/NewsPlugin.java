@@ -2781,11 +2781,13 @@ public class NewsPlugin extends ServerPlugin<NewsPlugin.Settings, NewsPlugin.Run
                 + (library.getCounterparts(reverted).isEmpty() ? "no counterpart (stays blocked)" : next), false);
     }
 
-    /** @return a wait as {@code "5 d"}, {@code "7 h"} or {@code "12 min"} */
-    private static String formatWait(long ms) {
-        if (ms >= 86_400_000L) return Math.round(ms / 86_400_000.0) + " d";
-        if (ms >= 3_600_000L) return Math.round(ms / 3_600_000.0) + " h";
-        return Math.max(1, Math.round(ms / 60_000.0)) + " min";
+    /** @return a wait as its largest two units, e.g. {@code "1d 2h"}, {@code "3h 20m"} or {@code "12m"} (SM-550) */
+    public static String formatWait(long ms) {
+        long total = Math.max(1, Math.round(ms / 60_000.0));
+        long days = total / 1440, hours = total / 60 % 24, minutes = total % 60;
+        if (days > 0) return days + "d" + (hours > 0 ? " " + hours + "h" : "");
+        if (hours > 0) return hours + "h" + (minutes > 0 ? " " + minutes + "m" : "");
+        return minutes + "m";
     }
 
     // ── Library ──────────────────────────────────────────────────────────

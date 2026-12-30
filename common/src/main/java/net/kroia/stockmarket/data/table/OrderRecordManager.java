@@ -163,6 +163,35 @@ public class OrderRecordManager implements ITableManager<OrderRecordStruct>{
 
     }
 
+    /**
+     * SM-540: the newest records of one market, sorted by time descending (equal times: oldest row first).
+     *
+     * @param itemID the market
+     * @param limit  the most records to read
+     */
+    public CompletableFuture<List<OrderRecordStruct>> getNewest(short itemID, int limit) {
+        sealBatch(); // the result holds the records saved before this call, not later ones
+        return CompletableFuture.supplyAsync(() -> {
+            try (PreparedStatement statement = databaseManager.getConnection()
+                    .prepareStatement(SELECT + " WHERE itemid = ? ORDER BY time DESC, id LIMIT ?")) {
+                statement.setShort(1, itemID);
+                statement.setInt(2, limit);
+                List<OrderRecordStruct> result = new ArrayList<>();
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    while (resultSet.next()) {
+                        OrderRecordStruct row = mapRow(resultSet);
+                        if (row != null)
+                            result.add(row);
+                    }
+                }
+                return result;
+            } catch (SQLException e) {
+                StockMarketMod.LOGGER.warn("Failed to query OrderHistory: {}", e.getMessage());
+                return List.of();
+            }
+        }, databaseManager.getDatabaseThread());
+    }
+
     public CompletableFuture<Void> removeHistory(Optional<DateFilter> dateFilter, Optional<EqualityFilter> accountFilter, Optional<UUIDFilter> userFilter, Optional<EqualityFilter> marketFilter) {
         sealBatch(); // records saved after this delete must not be written before it
         return CompletableFuture.runAsync(() -> {

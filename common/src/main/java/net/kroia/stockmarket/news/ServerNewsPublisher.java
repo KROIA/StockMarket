@@ -141,7 +141,8 @@ public class ServerNewsPublisher implements NewsPublisher {
         // pictures of just-pruned records are dropped, the fresh snapshot survives
         // because the record referencing it is now in the history.
         if (pictureStore != null) {
-            pictureStore.retainOnly(history.referencedPictureHashes());
+            if (!history.isDamaged()) // BS-378
+                pictureStore.retainOnly(history.referencedPictureHashes());
         }
 
         StockMarketMod.LOGGER.info(

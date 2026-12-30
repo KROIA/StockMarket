@@ -383,7 +383,7 @@ public class PluginPerformanceBar extends StockMarketGuiElement {
           .append(pctLine).append('\n')
           .append(marketsLine);
 
-        drawTooltip(sb.toString(), mx, my, hoverToolTipFontSize);
+        drawTooltip(sb.toString(), mx, my);
     }
 
     @Override
