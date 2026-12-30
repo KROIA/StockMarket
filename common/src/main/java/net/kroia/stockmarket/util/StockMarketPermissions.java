@@ -31,7 +31,7 @@ public final class StockMarketPermissions {
 
     /** {@code /stockmarket op} and {@code /stockmarket deop} (sets the per-user StockMarket admin flag). Op level 2. */
     public static final String COMMAND_OP = "stockmarket.admin.command.op";
-    /** {@code /stockmarket manage}. Flag-gated: every player by default, deny hides it; the admin flag is required. */
+    /** {@code /stockmarket manage} and {@code /stockmarket stuckmoney} (SM-542). Flag-gated: every player by default, deny hides it; the admin flag is required. */
     public static final String COMMAND_MANAGE = "stockmarket.admin.command.manage";
     /** {@code /stockmarket preset ...}. Flag-gated: every player by default, deny hides it; the admin flag is required. */
     public static final String COMMAND_PRESET = "stockmarket.admin.command.preset";
