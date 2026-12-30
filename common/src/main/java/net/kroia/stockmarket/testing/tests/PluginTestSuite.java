@@ -2058,9 +2058,9 @@ public class PluginTestSuite extends TestSuite {
     // SM-554: price path and pumper profit are checked apart, so a change of money can't hide one of the path.
     // Before SM-554 the one golden value 0x0e4ab53190bfaf9d was goldenMix(path hash, profit).
     /** Golden hash of the t208 diamond_default pump30 price path (volatility scale 0, book refill on). */
-    private static final long GOLDEN_PUMP_PATH_HASH = 0L; // SM-554: placeholder, take "pumpPath" from the first run
+    private static final long GOLDEN_PUMP_PATH_HASH = 0x130041d1ff2d7de7L; // SM-554: solved from the old value: same path before the rounding change (TR-0849)
     /** The pumper's profit of that run (real money, exact). */
-    private static final double GOLDEN_PUMP_PROFIT = Double.NaN; // SM-554: placeholder, take "pumpProfit"
+    private static final double GOLDEN_PUMP_PROFIT = -2455943.16; // SM-554: was -2455943.33
     /** Volatility scales of the golden configs (they enter the flow capacity as 1 + scale). */
     private static final float[] GOLDEN_SCALES = {0f, 0.3f, 1.5f};
 
