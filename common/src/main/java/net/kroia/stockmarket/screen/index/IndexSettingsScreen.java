@@ -67,7 +67,9 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
     private final Label createdValue = new Label("");
     private final Label legNote = new Label("");
     private final Label banner = new Label("");
-    private final Button apply = IndexClient.tip(new Button(IndexClient.tr("settings.apply"), this::onApply), "settings.apply.tooltip");
+    private boolean applyEnabled;
+    private final Button apply = IndexClient.tipText(new Button(IndexClient.tr("settings.apply"), this::onApply),
+            () -> IndexClient.tr(applyEnabled ? "settings.apply.tooltip" : "settings.apply.unchanged"));
     private final Button help = IndexClient.tip(new Button("?", () -> IndexClient.openWiki("index-settings")), "help.tooltip");
     private final Ticker ticker = new Ticker();
     private final List<ClientMarket> subscribed = new ArrayList<>();
@@ -86,6 +88,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         legNote.setTextColor(0xFFE8901C);
         nameBox.setMaxChars(IndexDefinition.MAX_NAME);
         nameBox.setOnTextChanged(t -> refreshButtons());
+        setApplyEnabled(false); // nothing to save until the index is loaded
         maintenance.setOnStateChanged(on -> { if (!loading) setFlag(IndexAdminRequest.Kind.SET_MAINTENANCE, on); });
         allowed.setOnStateChanged(on -> { if (!loading) setFlag(IndexAdminRequest.Kind.SET_ALLOWED, on); });
         for (var e : List.of(title, chart, depth, oiLabel, oiValue, composition, maintenance, allowed, nameLabel, nameBox, iconLabel, iconView, changeIcon,
@@ -120,7 +123,8 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         StringBuilder lev = new StringBuilder();
         for (int l : d.leverages) lev.append(lev.length() == 0 ? "" : ", ").append(l).append('x');
         leverageValue.setText(lev.toString());
-        createdValue.setText(new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date(d.createdMs)) + "  -  ID " + d.id);
+        createdValue.setText(IndexClient.tr("settings.created_value",
+                new SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(new Date(d.createdMs)), d.id));
         boolean legClosed = info.state() != IndexTrading.State.OPEN && !d.maintenance && d.allowed;
         legNote.setText(legClosed ? IndexClient.tr("settings.leg_closes") : "");
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
@@ -175,7 +179,7 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         String problem = nameProblem(name);
         nameBox.setTextColor(problem == null ? 0xFFFFFFFF : 0xFFFF6060);
         boolean changed = !name.equals(info.def().name) || !iconText.equals(info.def().icon);
-        apply.setClickable(changed && problem == null);
+        setApplyEnabled(changed && problem == null);
         if (problem != null) banner.setText(problem);
         else if (banner.getText().equals(IndexClient.tr("problem.name_taken"))) banner.setText("");
     }
@@ -198,8 +202,14 @@ public class IndexSettingsScreen extends StockMarketGuiScreen {
         IndexIconEditor.open(this, iconText, text -> { iconText = text; iconView.setItemStack(IndexIcons.stackFor(text)); refreshButtons(); });
     }
 
+    private void setApplyEnabled(boolean enabled) {
+        applyEnabled = enabled;
+        apply.setClickable(enabled);
+        apply.setInteractive(enabled); // SM-550: greyed, with the reason
+    }
+
     private void onApply() {
-        apply.setClickable(false);
+        setApplyEnabled(false);
         IndexClient.onMain(IndexClient.admin(new IndexAdminRequest.InputData(IndexAdminRequest.Kind.EDIT, indexId, nameBox.getText().trim(),
                 iconText, List.of(), List.of(), false)), out -> {
             if (out != null && out.success()) { banner.setText(""); reload(); }

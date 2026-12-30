@@ -109,6 +109,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
     // tabs: open positions, pending orders, history, events
     private final TabElement tabs = new TabElement();
     private final Label pendingTitle = tabTitle(InvestmentUi.tr("tab.pending", 999));
+    private final Label historyTitle = tabTitle(InvestmentUi.tr("tab.history"));
     private final Label eventsTitle = tabTitle(InvestmentUi.tr("tab.events_unread", 999));
     private final SortableListHeader<PendingRow> pendingHeader = new SortableListHeader<>();
     private final VerticalListView pendingList = InvestmentTable.listView();
@@ -200,7 +201,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
                 col("pl", 1.6f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
                 col("col.liq_price", 1f, Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
                 col("col.tpsl", 1.3f, Alignment.LEFT, Comparator.comparing(PositionRow::tpsl), "tip.tpsl"),
-                Column.<PositionRow>fixed("", 70, Alignment.CENTER, null)));
+                Column.<PositionRow>fixed("", buttonsWidth("trade", "close"), Alignment.CENTER, null)));
         positionsHeader.setSort(6, false); // P/L, largest first (mockup "P/L ▼")
         positionsHeader.setOnSortChanged(this::refillPositions);
         footnote.setTextColor(InvestmentUi.TEXT_DIM);
@@ -237,7 +238,8 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         tabs.setTextFontScale(InvestmentUi.FONT);
         tabs.addTab(positionsTitle, new ListTab(positionsHeader, positionsList, footnote));
         tabs.addTab(pendingTitle, new ListTab(pendingHeader, pendingList, null));
-        tabs.addTab(InvestmentUi.tr("tab.history"), new ListTab(historyHeader, historyList, null));
+        historyTitle.setText(InvestmentUi.tr("tab.history")); // the count follows with the data
+        tabs.addTab(historyTitle, new ListTab(historyHeader, historyList, null));
         tabs.addTab(eventsTitle, new ListTab(eventsHeader, eventsList, null));
         tabs.setTitleElementHoverTooltipSupplier(k -> InvestmentUi.tr(k == TAB_POSITIONS ? "tip.tab_positions"
                 : k == TAB_PENDING ? "tip.tab_pending" : k == TAB_HISTORY ? "tip.tab_history" : "tip.tab_events"));
@@ -641,6 +643,12 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
     // ── list fills ───────────────────────────────────────────────────────────
 
+    /** @return the width of a column with the two row buttons of these texts */
+    private int buttonsWidth(String a, String b)
+    {
+        return (int) ((getTextWidth(InvestmentUi.tr(a)) + getTextWidth(InvestmentUi.tr(b))) * InvestmentUi.FONT) + 14;
+    }
+
     private void refillPositions()
     {
         InvestmentTable.refill(positionsHeader, positionsList, positionRows, r -> List.of(
@@ -684,6 +692,7 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
 
     private void refillHistory()
     {
+        historyTitle.setText(InvestmentUi.tr("tab.history") + " (" + historyRows.size() + ")"); // SM-551
         InvestmentTable.refill(historyHeader, historyList, historyRows, c -> {
             Label endedBy = InvestmentUi.label("   " + InvestmentUi.cause(c.endedBy())); // SM-503: indent so the right-aligned duration before it does not run into it
             if (c.endedBy() == InvestmentHistory.Cause.LIQUIDATION)
@@ -916,9 +925,10 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
         @Override
         protected void layoutChanged()
         {
-            int half = (getWidth() - 2) / 2;
-            a.setBounds(0, 0, half, getHeight());
-            b.setBounds(half + 2, 0, getWidth() - half - 2, getHeight());
+            int ta = a.getTextWidth(a.getText()), tb = b.getTextWidth(b.getText());
+            int wa = (getWidth() - 2) * ta / Math.max(1, ta + tb); // SM-550: by text width
+            a.setBounds(0, 0, wa, getHeight());
+            b.setBounds(wa + 2, 0, getWidth() - wa - 2, getHeight());
         }
     }
 

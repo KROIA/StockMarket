@@ -183,6 +183,9 @@ public class StockMarketTestCategories {
     public static final TestCategory MARKET_INTERFACE_SLAVE = new TestCategory(
             "stockmarket", "sm_market_interface_slave", "Market Interface list() on a slave: open comes from the master's trading state", SLAVE_ONLY, true);
 
+    public static final TestCategory UX_TEXTS = new TestCategory(
+            "stockmarket", "sm_ux", "Preset editor unsaved changes, newspaper empty line, time spans (SM-550..552)", BOTH, true);
+
     public static final TestCategory DISPLAY_VIEW = new TestCategory(
             "stockmarket", "sm_display_view", "StockMarket display CC view control logic tests (SM-447)", MASTER_ONLY, true);
 

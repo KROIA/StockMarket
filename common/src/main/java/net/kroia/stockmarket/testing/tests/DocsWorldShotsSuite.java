@@ -702,7 +702,7 @@ public class DocsWorldShotsSuite extends DocsScreenshotSuite {
                 Gui.waitTicks(10);
                 click(n -> "Buy".equals(n.text()), "Buy button", true);
                 Gui.waitTicks(20);
-                Gui.click("My History");
+                Gui.click("My history");
                 Gui.waitTicks(30);
             });
             return pass(gif + ", " + Files.size(gif) / 1024 + " KB");

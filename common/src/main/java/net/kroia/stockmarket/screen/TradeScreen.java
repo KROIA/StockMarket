@@ -8,6 +8,7 @@ import net.kroia.banksystem.screen.custom.BankAccountSelectionScreen;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.networking.packet.MarketChangedPacket;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.Label;
@@ -150,6 +151,10 @@ public class TradeScreen extends StockMarketGuiScreen {
     private final Label untrustedSlaveBanner2;
     private final Label untrustedSlaveBanner3;
     private @Nullable UUID activeOrdersStreamID = null;
+    /** SM-551: true once the active-orders stream answered. */
+    private boolean ordersReceived = false;
+    /** SM-550: whether a trade screen is open (a result then shows on it, else in the chat). */
+    private static volatile boolean screenOpen = false;
     private @Nullable ItemID currentMarketID = null;
     private int selectedBankAccountNr = -1;
 
@@ -255,6 +260,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     public TradeScreen(@Nullable ItemID preselect)
     {
         super(Texts.TITLE);
+        screenOpen = true;
 
         // Mode toggle buttons
         moneyModeButton = new Button(Texts.MONEY_MODE, () -> setMode(false));
@@ -508,6 +514,12 @@ public class TradeScreen extends StockMarketGuiScreen {
             pairSelectorWidget.setWantMarketID(pairWantMarketID);
         }
 
+        // SM-551: once the server answered, an empty market list means "No market found"
+        getMarketManager().requestMarkets().whenComplete((list, error) -> {
+            if (error == null)
+                Minecraft.getInstance().execute(favoritesBar::setMarketsLoaded);
+        });
+
         // Build favorites bar with all markets and current selection
         favoritesBar.rebuild(markets, prefs.getFavoriteMarketIDs(), currentMarketID);
         knownMarketCount = markets.size();
@@ -568,6 +580,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                     // carries orders from EVERY account the player owns. Cache the raw
                     // lists and push them through the per-account filter so the panel /
                     // chart markers only show the currently selected account's orders.
+                    ordersReceived = true;
                     lastStreamedOrders = (data.orders != null) ? data.orders : new java.util.ArrayList<>();
                     lastStreamedInterMarketOrders = (data.interMarketOrders != null) ? data.interMarketOrders : new java.util.ArrayList<>();
                     applyOrdersToPanels();
@@ -656,6 +669,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             }
         }
 
+        updateOrderTabTitles(); // SM-551
         // T-158: trading state + hours/clock line (cheap; only touches widgets on change)
         updateTradingStatusUI();
         // T-179: amount-box limits + trade cooldown on the buy/sell buttons
@@ -682,6 +696,23 @@ public class TradeScreen extends StockMarketGuiScreen {
                     interMarketTradingPanel.setCurrentRate(wantPrice / havePrice);
                 }
             }
+        }
+    }
+
+    /** SM-551: appends the row count to the titles of the order tabs, once a list has its first answer. */
+    private void updateOrderTabTitles() {
+        setTabTitle(0, Texts.TAB_PENDING_ORDERS, pendingOrdersPanel.getRowCount());
+        setTabTitle(1, Texts.TAB_MY_HISTORY, orderHistoryPanel.getRowCount());
+        setTabTitle(2, Texts.TAB_MARKET_TRADES, transactionHistoryPanel.getRowCount());
+    }
+
+    private void setTabTitle(int tab, String title, int rows) {
+        String text = rows < 0 ? title : title + " (" + rows + ")";
+        if (ordersTabElement.getTabTitleElement(tab) instanceof Label label && !text.equals(label.getText())) {
+            label.setText(text);
+            label.setWidth(label.getTextWidth(text) + 6);
+            ordersTabElement.setBounds(ordersTabElement.getLeft(), ordersTabElement.getTop(),
+                    ordersTabElement.getWidth(), ordersTabElement.getHeight());
         }
     }
 
@@ -807,11 +838,13 @@ public class TradeScreen extends StockMarketGuiScreen {
             appliedMaintenanceReason = reason;
             // SM-429: a frozen account gates the buttons like a closed market and shows its own banner text.
             boolean open = state == MarketSettings.TradingState.OPEN && !selectedAccountFrozen;
+            Component bannerText = selectedAccountFrozen ? Texts.ACCOUNT_FROZEN : !reason.isEmpty() ? Component.translatable(reason)
+                    : state == MarketSettings.TradingState.MAINTENANCE ? Texts.MAINTENANCE : Texts.MARKET_CLOSED;
+            tradingPanel.setClosedReason(bannerText.getString()); // SM-551: tooltip of the greyed buttons
+            interMarketTradingPanel.setClosedReason(bannerText.getString());
             // Only gates the buy/sell buttons; cancelling pending orders (orders panel / chart) stays usable.
             tradingPanel.setMarketOpen(open);
             interMarketTradingPanel.setMarketOpen(open);
-            Component bannerText = selectedAccountFrozen ? Texts.ACCOUNT_FROZEN : !reason.isEmpty() ? Component.translatable(reason)
-                    : state == MarketSettings.TradingState.MAINTENANCE ? Texts.MAINTENANCE : Texts.MARKET_CLOSED;
             marketClosedLabel.setText(bannerText.getString());
             if (marketClosedLabel.isEnabled() == open) {
                 marketClosedLabel.setEnabled(!open);
@@ -961,6 +994,10 @@ public class TradeScreen extends StockMarketGuiScreen {
                 double haveBal = haveBalance != null ? haveBalance.getRealBalance() : 0.0;
                 interMarketTradingPanel.setHaveBalance(haveBal);
             }
+            if (isPairMode && pairWantMarketID != null) { // SM-551: the sell side of Max
+                BankData wantBalance = bankAccountData.bankData.get(pairWantMarketID);
+                interMarketTradingPanel.setWantBalance(wantBalance != null ? wantBalance.getRealBalance() : 0.0);
+            }
         });
     }
 
@@ -1054,6 +1091,7 @@ public class TradeScreen extends StockMarketGuiScreen {
      * selected account changes.
      */
     private void applyOrdersToPanels() {
+        if (!ordersReceived) return; // SM-551: the panel keeps "Loading..." until the stream's first answer
         List<Order> orders = filterOrdersBySelectedAccount(lastStreamedOrders);
         List<InterMarketOrder> interMarketOrders =
                 filterInterMarketOrdersBySelectedAccount(lastStreamedInterMarketOrders);
@@ -1316,6 +1354,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     @Override
     public void onClose()
     {
+        screenOpen = false;
         investmentsTab.deactivate(); // SM-486
         // Unsubscribe from active orders stream
         if (activeOrdersStreamID != null) {
@@ -1683,100 +1722,101 @@ public class TradeScreen extends StockMarketGuiScreen {
         if(selectedBankAccountNr == -1)
         {
             warn("No bank account selected yet");
+            showNotice(orderRefusal("NO_BANK_ACCOUNT", 0)); // SM-550
             return null;
         }
         ClientMarket market = getMarket(currentMarketID);
         if(market == null)
         {
             warn("Market is no longer available: " + currentMarketID);
+            showNotice(orderRefusal("NO_SUCH_MARKET", 0));
             return null;
         }
         return market;
     }
     /**
-     * T-131 (Bug A diagnostics): reports the outcome of a create-order request.
-     * Previously the buy/sell/limit callbacks logged the status at INFO regardless of
-     * outcome, so a server rejection (e.g. NOT_ENOUGH_MONEY, or NO_BANK_USER on the
-     * selected account) produced no signal at the default log level and the order
-     * simply never appeared. A non-CREATED status is now logged at WARN so the actual
-     * rejection reason is visible when diagnosing "the order was not placed".
+     * T-131 (Bug A diagnostics): reports the outcome of a create-order request: every refusal is logged and shown
+     * to the player (SM-550).
      * @param result the server response for the create-order request
      */
     private void logOrderResult(CreateOrderRequest.OutputData result) {
         if (result.status != CreateOrderRequest.Status.CREATED) {
             warn("Order rejected: " + result.status);
-            // Tell the player why: the market is outside its trading hours.
-            if (result.status == CreateOrderRequest.Status.MARKET_CLOSED)
-                Minecraft.getInstance().execute(this::showMarketClosedMessage);
-            else if (result.status == CreateOrderRequest.Status.ORDER_TOO_LARGE)
-                showActionBar(Component.translatable("message.stockmarket.order_status.order_too_large", result.detail));
-            else if (result.status == CreateOrderRequest.Status.TRADING_TOO_FAST)
-                showActionBar(tradingTooFastMessage(result.detail));
-            else if (result.status == CreateOrderRequest.Status.ACCOUNT_FROZEN)
-                showActionBar(Component.translatable("message.stockmarket.order_status.account_frozen"));
-            else if (result.status == CreateOrderRequest.Status.CURRENCY_CHANGE_PENDING) // SM-430
-                showActionBar(Component.translatable("message.stockmarket.order_status.currency_change_pending"));
+            showNotice(orderRefusal(result.status.name(), result.detail));
         }
     }
 
     /**
-     * T-166: shows a translated message for the inter-market order error codes that carry a
-     * number after a colon ("ORDER_TOO_LARGE:&lt;limit&gt;", "TRADING_TOO_FAST:&lt;remaining ms&gt;"),
-     * and for "ACCOUNT_FROZEN" (T-195). Other codes are only logged.
-     * @param errorMessage the error code from {@link PlaceInterMarketOrderRequest.OutputData#errorMessage}, may be null
+     * SM-550: the text for a refused order.
+     *
+     * @param code   a {@link CreateOrderRequest.Status} name or an error code of
+     *               {@link PlaceInterMarketOrderRequest.OutputData#errorMessage} (without its number)
+     * @param detail the max order size for ORDER_TOO_LARGE, the remaining ms for TRADING_TOO_FAST, else unused
+     * @return the translated reason; a general "refused" text for an unknown code
      */
+    public static Component orderRefusal(String code, long detail) {
+        String key = code.replaceFirst("_(HAVE|WANT)$", "").replaceFirst("_ITEMS$", "_ITEM").toLowerCase(java.util.Locale.ROOT);
+        String full = "message.stockmarket.order_status." + key;
+        if (!net.minecraft.locale.Language.getInstance().has(full))
+            return Component.translatable("message.stockmarket.order_status.refused", code);
+        if (key.equals("order_too_large"))
+            return Component.translatable(full, detail);
+        if (key.equals("trading_too_fast")) // seconds with one decimal, e.g. "0.3"
+            return Component.translatable(full, String.format(java.util.Locale.ROOT, "%.1f", Math.max(0.1, detail / 1000.0)));
+        return Component.translatable(full);
+    }
+
+    /** Shows why an inter-market order was refused; codes may carry a number after a colon (T-166). */
     private static void showInterMarketError(@Nullable String errorMessage) {
-        if (errorMessage == null) return;
-        if (errorMessage.equals("ACCOUNT_FROZEN")) { // T-195
-            showActionBar(Component.translatable("message.stockmarket.order_status.account_frozen"));
-            return;
-        }
-        if (errorMessage.equals("CURRENCY_CHANGE_PENDING")) { // SM-430
-            showActionBar(Component.translatable("message.stockmarket.order_status.currency_change_pending"));
-            return;
-        }
+        if (errorMessage == null) errorMessage = "UNKNOWN";
         int colon = errorMessage.indexOf(':');
-        if (colon < 0) return;
-        long value;
-        try {
-            value = Long.parseLong(errorMessage.substring(colon + 1));
-        } catch (NumberFormatException e) {
-            return;
+        long value = 0;
+        if (colon >= 0) {
+            try {
+                value = Long.parseLong(errorMessage.substring(colon + 1));
+            } catch (NumberFormatException ignored) {
+                // the text then shows 0
+            }
+            errorMessage = errorMessage.substring(0, colon);
         }
-        String code = errorMessage.substring(0, colon);
-        if (code.equals("ORDER_TOO_LARGE"))
-            showActionBar(Component.translatable("message.stockmarket.order_status.order_too_large", value));
-        else if (code.equals("TRADING_TOO_FAST"))
-            showActionBar(tradingTooFastMessage(value));
+        showNotice(orderRefusal(errorMessage, value));
     }
 
-    /** @param remainingMs remaining cooldown; shown as seconds with one decimal (e.g. "0.3") */
-    private static Component tradingTooFastMessage(long remainingMs) {
-        return Component.translatable("message.stockmarket.order_status.trading_too_fast",
-                String.format(java.util.Locale.ROOT, "%.1f", Math.max(0.1, remainingMs / 1000.0)));
-    }
-
-    /** Shows an action-bar message to the local player. Safe to call from any thread. */
-    private static void showActionBar(Component message) {
+    /** SM-550: a result on the open screen ({@link ScreenNotice}), in the chat if it was closed. Any thread. */
+    private static void showNotice(Component message) {
         Minecraft.getInstance().execute(() -> {
-            if (Minecraft.getInstance().player != null)
-                net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player, message, true);
+            if (screenOpen)
+                ScreenNotice.show(message);
+            else if (Minecraft.getInstance().player != null)
+                net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player, message, false);
         });
     }
 
     /**
-     * T-227: action-bar message for an order request that got no answer: it may have been placed, so the
-     * player should check their orders before trying again. Safe to call from any thread.
+     * T-227: an order request that got no answer: it may have been placed, so the player should check their orders
+     * before trying again. Safe to call from any thread.
      */
     private static void showOrderOutcomeUnknown() {
-        showActionBar(Component.translatable("message.stockmarket.order_status.outcome_unknown"));
+        showNotice(Component.translatable("message.stockmarket.order_status.outcome_unknown"));
     }
 
-    /** T-158: action-bar message telling the player the market is closed. Main thread only. */
+    /** T-158: tells the player the market is closed. */
     private void showMarketClosedMessage() {
-        if (Minecraft.getInstance().player != null)
-            net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player,
-                    Component.translatable("message.stockmarket.order_status.market_closed"), true);
+        showNotice(orderRefusal("MARKET_CLOSED", 0));
+    }
+
+    /**
+     * SM-550: shows a refused or unanswered cancel request.
+     *
+     * @param cancel the answer of a cancel request
+     */
+    public static void reportCancel(CompletableFuture<Boolean> cancel) {
+        cancel.whenComplete((cancelled, error) -> {
+            if (error != null || cancelled == null)
+                showNotice(Component.translatable("message.stockmarket.order_status.cancel_unknown"));
+            else if (!cancelled)
+                showNotice(Component.translatable("message.stockmarket.order_status.cancel_failed"));
+        });
     }
 
     private void onBuyMarket(double quantity)
@@ -1904,14 +1944,14 @@ public class TradeScreen extends StockMarketGuiScreen {
                 order.getStartPrice(),
                 order.getTargetVolume()
         );
-        BACKEND_INSTANCES.NETWORKING.CANCEL_ORDER_REQUEST.sendRequestToServer(input);
+        reportCancel(BACKEND_INSTANCES.NETWORKING.CANCEL_ORDER_REQUEST.sendRequestToServer(input));
     }
 
     /**
      * Cancels an inter-market order directly from the chart overlay cancel button.
      */
     private void onCancelInterMarketOrderFromChart(InterMarketOrder order) {
-        BACKEND_INSTANCES.NETWORKING.CANCEL_INTER_MARKET_ORDER_REQUEST.sendRequestToServer(order.getInterMarketGroupID());
+        reportCancel(BACKEND_INSTANCES.NETWORKING.CANCEL_INTER_MARKET_ORDER_REQUEST.sendRequestToServer(order.getInterMarketGroupID()));
     }
 
     /**
@@ -1940,6 +1980,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                     Minecraft.getInstance().execute(() -> {
                         if (!success) {
                             warn("Failed to cancel inter-market order for move");
+                            showNotice(Component.translatable("message.stockmarket.order_status.cancel_failed"));
                             return;
                         }
 
@@ -1978,6 +2019,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                                                 .thenAccept(fb -> {
                                                     if (!fb.success) {
                                                         error("Failed to restore original inter-market order: " + fb.errorMessage);
+                                                        showNotice(Component.translatable("message.stockmarket.order_status.restore_failed"));
                                                     }
                                                 });
                                     }
@@ -2009,6 +2051,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                 .thenAccept(success -> {
                     if (!success) {
                         warn("Failed to cancel order for move operation");
+                        showNotice(Component.translatable("message.stockmarket.order_status.cancel_failed"));
                         return;
                     }
                     double remainingVolume = MarketManager.convertToRealAmountStatic(order.getRemainingVolume());
@@ -2028,6 +2071,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                                             .thenAccept(fallback -> {
                                                 if (fallback.status != CreateOrderRequest.Status.CREATED) {
                                                     error("Failed to restore original order: " + fallback.status);
+                                                    showNotice(Component.translatable("message.stockmarket.order_status.restore_failed"));
                                                 }
                                             });
                                 }

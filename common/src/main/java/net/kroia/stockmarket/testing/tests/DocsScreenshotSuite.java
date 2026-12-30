@@ -423,7 +423,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String priceChart() {
         tradeScreen();
-        click(n -> "Pending Orders".equals(n.text()), "Pending Orders tab", false);
+        click(n -> "Pending orders".equals(n.text()), "Pending Orders tab", false);
         click(n -> "5m".equals(n.text()), "5m timeframe", false);
         Gui.waitTicks(DATA_TICKS);
         return null;
@@ -437,7 +437,7 @@ public class DocsScreenshotSuite extends TestSuite {
             StockMarketGuiElement.updatePlayerPreferences(prefs);
         });
         tradeScreen();
-        Gui.click("Item / Item");
+        Gui.click("Item / item");
         Gui.waitTicks(DATA_TICKS);
         click(n -> "Exchange".equals(n.text()), "Exchange tab", false);
         Gui.waitTicks(10);
@@ -483,14 +483,14 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String marketSettings() {
         managementOverview();
-        Gui.click("Market Settings");
+        Gui.click("Market settings");
         Gui.waitTicks(DATA_TICKS);
         return null;
     }
 
     private @Nullable String createMarkets() {
         management();
-        Gui.click("Create Markets");
+        Gui.click("Create markets");
         Gui.waitTicks(20);
         Gui.click("Food");
         Gui.waitTicks(20);
@@ -521,7 +521,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     private @Nullable String modSettings() {
         management();
-        Gui.click("Mod Settings");
+        Gui.click("Mod settings");
         Gui.waitTicks(DATA_TICKS);
         scrollTo(Gui.find(n -> "Market".equals(n.text()) && "Label".equals(n.type()), "Market group heading"));
         return null;
@@ -529,11 +529,11 @@ public class DocsScreenshotSuite extends TestSuite {
 
     @Nullable String pluginManagement() {
         management();
-        Gui.click("Manage Plugins");
+        Gui.click("Manage plugins");
         Gui.waitTicks(DATA_TICKS);
         // the order book's debug lines are on by default (for the session): unticked like a player would
         List<GuiNode> debug = Gui.findAll(n -> n.visible() && n.handle() instanceof CheckBox box && box.isChecked()
-                && "Orderbook debug markers".equals(box.getText()));
+                && "Order book debug markers".equals(box.getText()));
         if (!debug.isEmpty()) { // only its box (the right end) takes the click
             GuiNode box = debug.get(0);
             Gui.click(box.x() + box.width() - box.height() / 2, box.centerY(), GLFW.GLFW_MOUSE_BUTTON_LEFT);
@@ -573,12 +573,12 @@ public class DocsScreenshotSuite extends TestSuite {
         return null;
     }
 
-    /** The plugin's own settings screen ("Open Plugin Settings" in its entry). */
+    /** The plugin's own settings screen ("Open plugin settings" in its entry). */
     private @Nullable String pluginScreen(String keyword) {
         pluginManagement();
         GuiNode entry = entry(keyword);
         scrollTo(entry);
-        GuiNode button = findIn(entry(keyword), n -> n.visible() && "Open Plugin Settings".equals(n.text()));
+        GuiNode button = findIn(entry(keyword), n -> n.visible() && "Open plugin settings".equals(n.text()));
         if (button == null) return "no 'Open Plugin Settings' in the " + keyword + " entry";
         Gui.click(button);
         Gui.waitTicks(DATA_TICKS);
@@ -655,7 +655,7 @@ public class DocsScreenshotSuite extends TestSuite {
             boolean closed = false;
             for (int i = 0; i < 40 && !closed; i++) { // Gui.findAll belongs on the test thread, not inside waitUntil
                 Gui.waitTicks(10);
-                closed = !Gui.findAll(n -> n.visible() && "Market Closed".equals(n.text())).isEmpty();
+                closed = !Gui.findAll(n -> n.visible() && "Market closed".equals(n.text())).isEmpty();
             }
             Gui.waitTicks(DATA_TICKS);
             return closed ? null : "no Market Closed banner on wheat at 20:00";
@@ -671,7 +671,7 @@ public class DocsScreenshotSuite extends TestSuite {
 
     /**
      * The plugin entry whose name label contains {@code keyword} (case-insensitive). Plugin names have no spaces
-     * (NetFlowPlugin), which keeps setting labels such as "Capacity Volatility Scale" from matching.
+     * (NetFlowPlugin), which keeps setting labels such as "Capacity volatility scale" from matching.
      */
     private static GuiNode entry(String keyword) {
         return Gui.find(n -> "PluginEntryWidget".equals(n.type())

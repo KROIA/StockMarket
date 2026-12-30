@@ -28,12 +28,13 @@ public class TransactionHistoryPanel extends StockMarketGuiElement {
     private static final int MAX_RESULTS = 100;
     private static final long AUTO_REFRESH_INTERVAL_MS = 3000;
     private static final DateTimeFormatter TIME_FORMATTER =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault());
+            DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.systemDefault());
 
     private final VerticalListView recordListView;
 
     // Dirty-flag for deferred rebuild
-    private boolean needsRebuild = false;
+    private boolean needsRebuild = true; // SM-551: builds the "Loading..." line
+    private boolean loaded = false;
     private List<OrderRecordStruct> pendingRecords = new ArrayList<>();
     private long lastRefreshMs = 0;
     /** One {@link TransactionHistoryRequest} at a time, released even when the request fails. */
@@ -61,6 +62,11 @@ public class TransactionHistoryPanel extends StockMarketGuiElement {
      */
     public void refresh(ItemID marketID) {
         if (marketID == null) return;
+        if (!marketID.equals(currentMarketID)) { // SM-551: another market's rows are not this market's
+            loaded = false;
+            pendingRecords = new ArrayList<>();
+            needsRebuild = true;
+        }
         this.currentMarketID = marketID;
         // At most one request in flight (the master reads the history on its DB executor, which can
         // be slow). A refresh asked for meanwhile, e.g. after a market switch, runs on the first
@@ -90,9 +96,15 @@ public class TransactionHistoryPanel extends StockMarketGuiElement {
      */
     public void updateRecords(List<OrderRecordStruct> records) {
         List<OrderRecordStruct> next = records != null ? new ArrayList<>(records) : new ArrayList<>();
-        if (next.equals(pendingRecords)) return; // unchanged -> keep current widgets
+        if (loaded && next.equals(pendingRecords)) return; // unchanged -> keep current widgets
+        loaded = true;
         pendingRecords = next;
         needsRebuild = true;
+    }
+
+    /** @return the number of listed trades, -1 before the first answer (SM-551) */
+    public int getRowCount() {
+        return loaded ? pendingRecords.size() : -1;
     }
 
     /**
@@ -132,6 +144,8 @@ public class TransactionHistoryPanel extends StockMarketGuiElement {
             TradeEntryWidget entry = new TradeEntryWidget(record);
             recordListView.addChild(entry);
         }
+        if (records.isEmpty())
+            recordListView.addChild(UiTexts.emptyLine(loaded, "transaction_history_panel.empty"));
 
         layoutChanged();
     }
@@ -165,14 +179,12 @@ public class TransactionHistoryPanel extends StockMarketGuiElement {
             addChild(typeLabel);
 
             // Amount (convert from backend to display values)
-            double realAmount = Math.abs(MarketManager.convertToRealAmountStatic(record.amount()));
-            amountLabel = new Label(String.format(Locale.ROOT, "%.2f", realAmount));
+            amountLabel = new Label(Numbers.amount(Math.abs(record.amount())));
             amountLabel.setTextFontScale(0.8f);
             addChild(amountLabel);
 
             // Price (convert from backend to display values)
-            double realPrice = MarketManager.convertToRealAmountStatic(record.price());
-            priceLabel = new Label("@ " + String.format(Locale.ROOT, "%.2f", realPrice));
+            priceLabel = new Label("@ " + Numbers.money(record.price()));
             priceLabel.setTextFontScale(0.8f);
             addChild(priceLabel);
 

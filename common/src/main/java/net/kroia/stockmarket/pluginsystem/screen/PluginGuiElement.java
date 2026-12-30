@@ -16,6 +16,8 @@ import net.kroia.stockmarket.screen.widgets.OrderbookVolumeHistogram;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.banksystem.util.ItemID;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.Minecraft;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.Nullable;
 
@@ -227,12 +229,14 @@ public class PluginGuiElement<TSettings, TRuntimeData> extends StockMarketGuiEle
             codec.encode(buf, settings);
             byte[] bytes = new byte[buf.readableBytes()];
             buf.readBytes(bytes);
-            getPluginManager().requestUpdateCustomSettings(id, marketID, bytes).thenAccept(response -> {
-                if (response.success() && response.confirmedPayload() != null) {
+            getPluginManager().requestUpdateCustomSettings(id, marketID, bytes).whenComplete((response, error) -> {
+                if (error == null && response != null && response.success() && response.confirmedPayload() != null) {
                     TSettings confirmed = decodeSettings(response.confirmedPayload());
                     onCustomSettingsResponse(true, response.marketID(), confirmed);
                 } else {
                     StockMarketMod.LOGGER.warn("[PluginGuiElement] Custom settings update failed for plugin {} market {}", id, marketID);
+                    Minecraft.getInstance().execute(() -> ScreenNotice.show(
+                            Component.translatable("gui." + StockMarketMod.MOD_ID + ".plugin_gui.save_failed"))); // SM-550
                     onCustomSettingsResponse(false, marketID, null);
                 }
             });

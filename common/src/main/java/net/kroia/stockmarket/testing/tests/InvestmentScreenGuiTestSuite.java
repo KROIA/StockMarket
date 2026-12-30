@@ -4,6 +4,13 @@ import net.kroia.banksystem.api.bank.IServerBank;
 import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.CheckBox;
+import net.kroia.stockmarket.screen.MarketManagementScreen;
+import net.kroia.stockmarket.screen.custom.DisplayConfigScreen;
+import net.kroia.stockmarket.screen.index.ManualMarketDialog;
+import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
@@ -49,6 +56,7 @@ import net.kroia.testkit.gui.Screenshots;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -120,6 +128,12 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("create_index_manual_market_keeps_item_data", () -> settingsTest(this::test_manualMarketItemData));
         addTest("preset_category_rename_delete_shows_in_create_markets", () -> settingsTest(this::test_categoryChangesShown));
         // SM-530: the news filter box
+        // SM-550..552: admin screens
+        addTest("market_settings_maintenance_applies_at_once_and_save_keeps_it", () -> settingsTest(this::test_maintenanceAtOnce));
+        addTest("preset_autosubscribe_box_is_inverse_of_stored_flag", () -> settingsTest(this::test_presetAutosubscribeBox));
+        addTest("create_markets_shows_autosubscribe_inverted", () -> settingsTest(this::test_createMarketsAutosubscribe));
+        addTest("manual_market_autosubscribe_box_is_inverse_of_stored_flag", () -> settingsTest(this::test_manualAutosubscribeBox));
+        addTest("display_setup_save_needs_a_market", () -> settingsTest(this::test_displaySave));
         addTest("news_filter_finds_displayed_name_and_enchantment", () -> settingsTest(this::test_newsFilter));
     }
 
@@ -1260,6 +1274,190 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 if (!hadPlain && markets.marketExists(plain)) markets.deleteMarket(plain);
             }), WAIT_MS);
         }
+    }
+
+    /** SM-551: the maintenance box acts without Save, and a later Save keeps the market's state. */
+    private TestResult test_maintenanceAtOnce(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        var client = StockMarketModBackend.getClientInstances();
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS))
+            Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS))
+            return fail("the client does not know the fixture market");
+        String problem = openManagement(null);
+        if (problem != null) return fail(problem);
+        Gui.onClient(() -> ClientCompat.setScreen(new MarketManagementScreen((ManagementScreen) ClientCompat.screen(), id)));
+        Gui.waitTicks(SETTLE_TICKS);
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        Object widget = field(Gui.onClient(() -> ClientCompat.screen()), "marketSettingsWidget");
+        if (!Gui.waitUntil(() -> field(widget, "savedFormState") != null, DATA_TICKS)) return fail("the settings never arrived");
+        CheckBox box = (CheckBox) field(widget, "maintenanceCheckBox");
+        java.util.function.Supplier<net.kroia.stockmarket.stockmarket.market.MarketSettings> settings =
+                () -> backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings(); // read anew each time: a Save may replace the object
+
+        problem = click(box);
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> settings.get().maintenance)) return fail("maintenance not set without Save");
+
+        TextBox maxOrder = (TextBox) field(widget, "maxOrderTextBox");
+        Button save = (Button) field(widget, "applyButton");
+        Gui.onClient(() -> maxOrder.setText("1234"));
+        scrollIntoList(save);
+        problem = click(save);
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> settings.get().maxOrderVolume == 1234)) return fail("Save did not store the max order size");
+        if (!await(c.server().submit(() -> settings.get().maintenance), WAIT_MS)) return fail("Save changed maintenance back");
+
+        // switched off elsewhere while the screen is open: the box follows, and Save does not switch it on again
+        await(c.server().submit(() -> { settings.get().maintenance = false; return null; }), WAIT_MS);
+        if (!Gui.waitUntil(() -> !box.isChecked(), DATA_TICKS)) return fail("the box does not follow the server");
+        Gui.onClient(() -> maxOrder.setText("4321"));
+        problem = click(save);
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> settings.get().maxOrderVolume == 4321)) return fail("the second Save did not arrive");
+        return assertFalse("Save sent the old maintenance state", await(c.server().submit(() -> settings.get().maintenance), WAIT_MS));
+    }
+
+    private static final String SUBSCRIBE_CATEGORY = "GuiTestSubscribe";
+
+    private void saveSubscribeCategory(MarketPreset... presets) {
+        await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER
+                .saveCategoryAsync(new MarketPresetCategory(SUBSCRIBE_CATEGORY, new ArrayList<>(List.of(presets))))), WAIT_MS);
+    }
+
+    private void deleteSubscribeCategory() {
+        await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER
+                .deleteCategoryAsync(SUBSCRIBE_CATEGORY)), WAIT_MS);
+    }
+
+    /** @return the stored "ignore plugin autosubscribe" flag of the test category's preset */
+    private boolean storedIgnore() {
+        return await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER.getCategoriesAsync()), WAIT_MS)
+                .stream().filter(p -> p.getCategory().equals(SUBSCRIBE_CATEGORY))
+                .findFirst().orElseThrow().getPresets().get(0).isIgnorePluginAutosubscribe();
+    }
+
+    /** SM-551: in the preset editor a checked box stores "do not ignore", an unchecked one "ignore". */
+    private TestResult test_presetAutosubscribeBox(Ctx2 c) throws Exception {
+        try {
+            saveSubscribeCategory(new MarketPreset("minecraft:dead_bush", null, 10f, 100f));
+            String problem = openManagement("gui.stockmarket.management_screen.tab_presets");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object editor = field(Gui.onClient(() -> ClientCompat.screen()), "presetEditorTab");
+            Button category = categoryButton(editor, SUBSCRIBE_CATEGORY);
+            if (category == null) return fail("the test category is not listed");
+            scrollIntoList(category);
+            problem = click(category);
+            if (problem != null) return fail(problem);
+            ListView rows = (ListView) field(editor, "itemGridView");
+            for (boolean checked : new boolean[]{false, true}) {
+                Gui.waitTicks(SETTLE_TICKS);
+                Object row = Gui.onClient(() -> rows.getChilds().get(0));
+                CheckBox box = (CheckBox) field(row, "autosubscribeCheckBox");
+                if (box.isChecked() == checked) return fail("the box does not show the stored flag");
+                problem = click(box);
+                if (problem != null) return fail(problem);
+                problem = click((Button) field(editor, "saveButton"));
+                if (problem != null) return fail(problem);
+                Gui.waitTicks(SETTLE_TICKS);
+                if (storedIgnore() == checked) return fail("box " + (checked ? "checked" : "unchecked") + " stored ignore=" + checked);
+            }
+            return pass("checked stores ignore=false, unchecked ignore=true");
+        } finally {
+            Gui.close();
+            deleteSubscribeCategory();
+        }
+    }
+
+    private static Button categoryButton(Object tab, String name) {
+        return Gui.onClient(() -> ((List<?>) field(tab, "categoryButtons")).stream().map(b -> (Button) b)
+                .filter(b -> b.getText().equals(name)).findFirst().orElse(null));
+    }
+
+    /** SM-551: Create Markets has no box; its "Plugins subscribe automatically" value is the inverse of the flag. */
+    private TestResult test_createMarketsAutosubscribe(Ctx2 c) throws Exception {
+        try {
+            saveSubscribeCategory(new MarketPreset("minecraft:dead_bush", null, 10f, 100f, true, false),
+                    new MarketPreset("minecraft:cobweb", null, 10f, 100f, true, true));
+            String problem = openManagement("gui.stockmarket.create_market_tab.title");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object tab = field(Gui.onClient(() -> ClientCompat.screen()), "createMarketTab");
+            Button category = categoryButton(tab, SUBSCRIBE_CATEGORY);
+            if (category == null) return fail("the test category is not listed");
+            scrollIntoList(category);
+            problem = click(category);
+            if (problem != null) return fail(problem);
+            problem = click((Button) field(tab, "selectAllButton"));
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(SETTLE_TICKS);
+            ListView selected = (ListView) field(tab, "selectedItemsView");
+            List<String> values = Gui.onClient(() -> selected.getChilds().stream()
+                    .map(e -> ((Label) field(e, "autosubValueLabel")).getText()).sorted().toList());
+            if (values.size() != 2) return skip("one of the test items already has a market");
+            return assertEquals("one on, one off",
+                    java.util.stream.Stream.of(translate("gui.stockmarket.create_market_tab.on"),
+                            translate("gui.stockmarket.create_market_tab.off")).sorted().toList(), values);
+        } finally {
+            Gui.close();
+            deleteSubscribeCategory();
+        }
+    }
+
+    /** SM-551: the manual market dialog starts checked and stores the inverse of its box. */
+    private TestResult test_manualAutosubscribeBox(Ctx2 c) throws Exception {
+        var markets = backend().MARKET_MANAGER.getSync();
+        ItemStack[] stacks = {new ItemStack(Items.DEAD_BUSH), new ItemStack(Items.COBWEB)};
+        List<ItemID> created = new ArrayList<>();
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            ManagementScreen parent = (ManagementScreen) Gui.onClient(() -> ClientCompat.screen());
+            for (int i = 0; i < stacks.length; i++) {
+                ItemStack stack = stacks[i];
+                boolean ignore = i == 1;
+                ItemID id = itemId(stack);
+                if (await(c.server().submit(() -> markets.marketExists(id)), WAIT_MS)) return skip("a test item already has a market");
+                created.add(id);
+                boolean[] done = {false};
+                Gui.onClient(() -> ClientCompat.setScreen(new ManualMarketDialog(parent, stack, ok -> done[0] = true)));
+                Gui.waitTicks(SETTLE_TICKS);
+                Object dialog = Gui.onClient(() -> ClientCompat.screen());
+                CheckBox box = (CheckBox) field(dialog, "autoSubscribe");
+                if (!box.isChecked()) return fail("the box does not start checked");
+                if (ignore) {
+                    problem = click(box);
+                    if (problem != null) return fail(problem);
+                }
+                problem = clickText(translate("gui.stockmarket.index_admin.manual.create"));
+                if (problem != null) return fail(problem);
+                if (!Gui.waitUntil(() -> done[0], DATA_TICKS)) return fail("the dialog did not finish");
+                boolean stored = await(c.server().submit(() -> backend().MARKET_MANAGER.getServerMarketManager()
+                        .getServerMarket(id).getSettings().ignorePluginAutosubscribe), WAIT_MS);
+                if (stored != ignore) return fail("box " + (ignore ? "unchecked" : "checked") + " stored ignore=" + stored);
+            }
+            return pass("checked stores ignore=false, unchecked ignore=true");
+        } finally {
+            Gui.close();
+            await(c.server().submit(() -> {
+                for (ItemID id : created)
+                    if (markets.marketExists(id)) markets.deleteMarket(id);
+            }), WAIT_MS);
+        }
+    }
+
+    /** SM-551: the display setup's Save is greyed until a market is chosen. */
+    private TestResult test_displaySave(Ctx2 c) {
+        ItemID id = c.setup().market;
+        for (ItemID chosen : new ItemID[]{null, id}) {
+            boolean interactive = Gui.onClient(() -> new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                    StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, chosen, null).getSaveButton().isInteractive());
+            if (interactive != (chosen != null))
+                return fail(chosen == null ? "Save is clickable without a market" : "Save is not clickable with a market");
+        }
+        return pass("Save needs a market");
     }
 
     private static List<String> createMarketCategories() {

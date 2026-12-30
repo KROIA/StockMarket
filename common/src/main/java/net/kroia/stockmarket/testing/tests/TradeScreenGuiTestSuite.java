@@ -1,5 +1,12 @@
 package net.kroia.stockmarket.testing.tests;
 
+import java.util.Locale;
+import net.kroia.modutilities.gui.elements.TabElement;
+import net.kroia.modutilities.gui.elements.VerticalListView;
+import net.kroia.stockmarket.screen.uiElements.Numbers;
+import net.kroia.stockmarket.screen.uiElements.PendingOrdersPanel;
+import net.kroia.stockmarket.screen.uiElements.TransactionHistoryPanel;
+import net.kroia.stockmarket.networking.request.CreateOrderRequest;
 import net.kroia.modutilities.NbtCompat;
 import net.kroia.banksystem.banking.bankmanager.BankManager;
 import net.kroia.banksystem.util.ItemID;
@@ -116,6 +123,10 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         addTest("new_market_chart_has_no_zero_candle", this::test_newMarketChartHasNoZeroCandle); // SM-386
         addTest("pair_rate_shows_item_names", this::test_pairRateNames); // SM-368
         addTest("plus10_button_raises_quantity", this::test_plus10);
+        addTest("order_boxes_read_back_with_german_locale", this::test_orderBoxNumbers); // SM-552
+        addTest("order_buttons_grey_out_with_reason", this::test_orderButtonReasons); // SM-551
+        addTest("lists_show_loading_then_empty_line", this::test_emptyListLines); // SM-551
+        addTest("every_order_refusal_has_a_text", this::test_refusalTexts); // SM-550
         addTest("management_no_duplicate_markets", this::test_management_no_duplicate_markets);
         addTest("management_create_from_presets", this::test_management_create_from_presets); // SM-362
         addTest("display_chart_configure_button", this::test_display_chart_configure_button); // SM-360
@@ -1089,6 +1100,136 @@ public class TradeScreenGuiTestSuite extends TestSuite {
             double after = Gui.onClient(box::getDouble);
             return assertEquals("amount after +10 (was " + before + ")", before + 10, after);
         });
+    }
+
+    /**
+     * SM-552: on a computer with a decimal comma the order boxes still hold plain numbers with a point, without
+     * exponent or ".0", and read their own text back. Also checks the list number forms (SM-550).
+     */
+    private TestResult test_orderBoxNumbers() {
+        Locale before = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.GERMANY);
+            List<String> texts = Gui.onClient(() -> {
+                TradingPanel money = new TradingPanel(q -> {}, q -> {}, (q, p) -> {}, (q, p) -> {});
+                money.setMarketQuantity(10_000_000);
+                money.setLimitPrice(15.67);
+                money.setLimitQuantity(5);
+                InterMarketTradingPanel pair = new InterMarketTradingPanel(q -> {}, q -> {}, (q, p) -> {}, (q, p) -> {});
+                pair.setQuantity(12.5);
+                List<String> found = new ArrayList<>();
+                for (TabElement tabs : List.of(money, pair))
+                    for (int i = 0; i < tabs.getTabCount(); i++)
+                        for (GuiElement e : tabs.getTabElement(i).getChilds())
+                            if (e instanceof TextBox box && !box.getText().isEmpty())
+                                found.add(box.getText() + "=" + box.getDouble());
+                return found;
+            });
+            for (String expected : List.of("10000000=1.0E7", "15.67=15.67", "5=5.0", "12.5=12.5")) {
+                TestResult r = assertTrue("a box reads " + expected + "; boxes: " + texts, texts.contains(expected));
+                if (!r.passed()) return r;
+            }
+            return assertEquals("list number forms", "12'450.00 1'280 12.5",
+                    Numbers.money(1_245_000L) + " " + Numbers.amount(128_000L) + " " + Numbers.amount(1_250L));
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
+
+    /** SM-551: Buy, Sell and the minus row stay in place; when unusable they are greyed with the reason. */
+    private TestResult test_orderButtonReasons() {
+        String problem = Gui.onClient(() -> {
+            TradingPanel panel = new TradingPanel(q -> {}, q -> {}, (q, p) -> {}, (q, p) -> {});
+            GuiElement market = panel.getTabElement(0);
+            Button buy = buttonOf(market, "gui.stockmarket.market_order_panel.buy");
+            Button sell = buttonOf(market, "gui.stockmarket.market_order_panel.sell");
+            Button minus10 = null;
+            for (GuiElement e : market.getChilds())
+                if (e instanceof Button b && "-10".equals(b.getText())) minus10 = b;
+            if (buy == null || sell == null || minus10 == null) return "buttons missing";
+            List<String> bad = new ArrayList<>();
+            expect(bad, "no quantity", buy, "enter_quantity");
+            expect(bad, "-10 at 0", minus10, "enter_quantity");
+            panel.setMarketQuantity(5);
+            expect(bad, "no balance answer", buy, "loading");
+            expect(bad, "-10 at 5", minus10, "below_step");
+            panel.setCurrentMarketPrice(10);
+            panel.setMoneyBalance(40);
+            panel.setItemBalance(3);
+            expect(bad, "40 money for 50", buy, "not_enough_money");
+            expect(bad, "3 of 5 items", sell, "not_enough_items");
+            panel.setMoneyBalance(50);
+            panel.setItemBalance(5);
+            expect(bad, "exactly enough money", buy, null);
+            expect(bad, "exactly enough items", sell, null);
+            panel.setMarketOpen(false);
+            expect(bad, "closed", buy, "market_closed");
+            return bad.isEmpty() ? null : String.join("; ", bad);
+        });
+        return assertNull("order button states", problem);
+    }
+
+    private static void expect(List<String> bad, String state, Button button, @Nullable String reason) {
+        String text = button.getHoverTooltipSupplier() == null ? "" : button.getHoverTooltipSupplier().get();
+        String expected = reason == null ? "" : Component.translatable("gui.stockmarket.trade_panel.reason." + reason).getString();
+        if (!button.isEnabled() || button.isInteractive() != (reason == null) || !expected.equals(text))
+            bad.add(state + ": shown " + button.isEnabled() + ", usable " + button.isInteractive() + ", tooltip '" + text + "'");
+    }
+
+    private static @Nullable Button buttonOf(GuiElement panel, String key) {
+        String text = Component.translatable(key).getString();
+        for (GuiElement e : panel.getChilds())
+            if (e instanceof Button b && text.equals(b.getText())) return b;
+        return null;
+    }
+
+    /** SM-551: a list says "Loading..." until its first answer, then what is missing. */
+    private TestResult test_emptyListLines() {
+        String got = Gui.onClient(() -> {
+            PendingOrdersPanel pending = new PendingOrdersPanel();
+            TransactionHistoryPanel trades = new TransactionHistoryPanel();
+            pending.applyPendingOrders();
+            trades.applyPendingRecords();
+            String before = pending.getRowCount() + " " + lineOf(pending) + " " + lineOf(trades);
+            pending.updateOrders(List.of());
+            trades.updateRecords(List.of());
+            pending.applyPendingOrders();
+            trades.applyPendingRecords();
+            return before + " | " + pending.getRowCount() + " " + lineOf(pending) + " " + lineOf(trades);
+        });
+        String expected = Gui.onClient(() -> {
+            String loading = Component.translatable("gui.stockmarket.list.loading").getString();
+            return "-1 " + loading + " " + loading + " | 0 "
+                    + Component.translatable("gui.stockmarket.pending_orders_panel.empty").getString() + " "
+                    + Component.translatable("gui.stockmarket.transaction_history_panel.empty").getString();
+        });
+        return assertEquals("empty list lines", expected, got);
+    }
+
+    /** @return the text of the label inside the panel's list, or "" */
+    private static String lineOf(GuiElement panel) {
+        for (GuiElement child : panel.getChilds())
+            if (child instanceof VerticalListView list)
+                for (GuiElement row : list.getChilds())
+                    if (row instanceof Label l) return l.getText();
+        return "";
+    }
+
+    /** SM-550: every refusal the server can answer has its own translated text. */
+    private TestResult test_refusalTexts() {
+        List<String> missing = Gui.onClient(() -> {
+            List<String> codes = new ArrayList<>(List.of("NO_SUCH_MARKET_HAVE", "MARKET_CLOSED_WANT", "NOT_ENOUGH_ITEMS",
+                    "UNABLE_TO_LOCK_ITEMS", "NO_SERVER", "UNTRUSTED_SLAVE", "ENQUEUE_FAILED"));
+            for (CreateOrderRequest.Status status : CreateOrderRequest.Status.values())
+                if (status != CreateOrderRequest.Status.CREATED) codes.add(status.name());
+            String general = TradeScreen.orderRefusal("NOT_A_CODE", 0).getString();
+            codes.removeIf(code -> {
+                String text = TradeScreen.orderRefusal(code, 5).getString();
+                return !text.equals(general) && !text.startsWith("message.") && !text.startsWith("Order refused (");
+            });
+            return codes;
+        });
+        return assertTrue("refusals without a text: " + missing, missing.isEmpty());
     }
 
     /**

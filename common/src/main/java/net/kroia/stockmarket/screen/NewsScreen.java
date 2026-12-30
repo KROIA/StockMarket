@@ -20,6 +20,7 @@ import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.kroia.stockmarket.news.NewsUiFormatting;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -73,6 +74,8 @@ public class NewsScreen extends StockMarketGuiScreen {
         public static final Component NO_MORE = Component.translatable(PREFIX + "no_more");
         public static final Component LOADING = Component.translatable(PREFIX + "loading");
         public static final Component EMPTY = Component.translatable(PREFIX + "empty");
+        public static final Component NO_MORE_TOOLTIP = Component.translatable(PREFIX + "no_more.tooltip");
+        public static final Component LOADING_TOOLTIP = Component.translatable(PREFIX + "loading.tooltip");
     }
 
     /** Page size requested from the server (clamped server-side to [1, 100]). */
@@ -148,7 +151,9 @@ public class NewsScreen extends StockMarketGuiScreen {
         mastheadRule.setOutlineColor(COLOR_RULE);
 
         toastCheckBox = new CheckBox(Texts.TOAST_CHECKBOX.getString(), this::onToastCheckBoxChanged);
-        toastCheckBox.setTextColor(COLOR_META_INK);
+        toastCheckBox.setTextColor(COLOR_INK); // SM-551: box and text in ink
+        toastCheckBox.setOutlineColor(COLOR_INK);
+        toastCheckBox.setBackgroundColor(COLOR_PAPER);
         toastCheckBox.setTextFontScale(0.8f);
         toastCheckBox.setHoverTooltipSupplier(Texts.TOAST_CHECKBOX_TOOLTIP::getString);
         toastCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
@@ -189,6 +194,9 @@ public class NewsScreen extends StockMarketGuiScreen {
         feedListView.setScrollbarBackgroundColor(COLOR_PAPER);
 
         loadMoreButton = new Button(Texts.LOAD_MORE.getString(), this::onLoadMoreClicked);
+        loadMoreButton.setHoverTooltipSupplier(() -> fetchInFlight ? Texts.LOADING_TOOLTIP.getString()
+                : endReached ? Texts.NO_MORE_TOOLTIP.getString() : "");
+        loadMoreButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         emptyLabel = new Label(Texts.EMPTY.getString());
         emptyLabel.setAlignment(Label.Alignment.CENTER);
@@ -540,10 +548,6 @@ public class NewsScreen extends StockMarketGuiScreen {
             feedListView.addChild(row);
         }
 
-        // T-109: "empty" label is a visible-empty check now — after Clear, entries
-        // may still hold records but nothing is visible; the placeholder should
-        // still show once the history is exhausted (endReached).
-        emptyLabel.setEnabled(visible.isEmpty() && endReached);
         updateLoadMoreButton();
 
         // T-091: background-prefetch every picture in the feed (plan §12.4). Visible
@@ -565,6 +569,12 @@ public class NewsScreen extends StockMarketGuiScreen {
 
     /** Updates the footer button text/clickability for the current fetch state. */
     private void updateLoadMoreButton() {
+        long clearedBeforeMs = StockMarketGuiElement.getPlayerPreferences().getNewsClearedBeforeMs();
+        boolean visible = entries.stream().anyMatch(r -> r.getTimestampEpochMs() > clearedBeforeMs);
+        String empty = visible ? null : NewsUiFormatting.emptyFeedKey(fetchInFlight, endReached, !entries.isEmpty(), clearedBeforeMs);
+        if (empty != null) emptyLabel.setText(Component.translatable(Texts.PREFIX + empty).getString());
+        emptyLabel.setEnabled(empty != null);
+        loadMoreButton.setInteractive(!fetchInFlight && !endReached);
         if (fetchInFlight) {
             loadMoreButton.setText(Texts.LOADING.getString());
             loadMoreButton.setClickable(false);

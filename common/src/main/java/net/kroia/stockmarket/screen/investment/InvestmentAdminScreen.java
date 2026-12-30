@@ -158,7 +158,8 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                 col("price", 0.9f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::price), "tip.price"),
                 col("pl", 1.6f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::pl), "tip.pl"),
                 col("col.liq_price", 1f, GuiElement.Alignment.RIGHT, Comparator.comparingLong(PositionRow::liquidation), "tip.liq_price"),
-                Column.<PositionRow>fixed("", 84, GuiElement.Alignment.CENTER, null)));
+                Column.<PositionRow>fixed("", (int) ((Math.max(positionsHeader.getTextWidth(InvestmentUi.tr("admin.lock_item")), positionsHeader.getTextWidth(InvestmentUi.tr("admin.unlock_item")))
+                        + positionsHeader.getTextWidth(InvestmentUi.tr("close"))) * InvestmentUi.FONT) + 14, GuiElement.Alignment.CENTER, null)));
         positionsHeader.setSort(6, false);
         positionsHeader.setOnSortChanged(this::refillPositions);
         ordersHeader.setColumns(List.of(
@@ -874,9 +875,10 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         @Override
         protected void layoutChanged()
         {
-            int half = (getWidth() - 2) / 2;
-            a.setBounds(0, 0, half, getHeight());
-            b.setBounds(half + 2, 0, getWidth() - half - 2, getHeight());
+            int ta = a.getTextWidth(a.getText()), tb = b.getTextWidth(b.getText());
+            int wa = (getWidth() - 2) * ta / Math.max(1, ta + tb); // SM-550: by text width
+            a.setBounds(0, 0, wa, getHeight());
+            b.setBounds(wa + 2, 0, getWidth() - wa - 2, getHeight());
         }
     }
 }

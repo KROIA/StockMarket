@@ -92,7 +92,7 @@ public class NewsEntryPanel extends StockMarketGuiElement {
     private static final int PICTURE_TEXT_GUTTER = 4;
 
     private static final DateTimeFormatter TIME_FORMATTER =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).withZone(ZoneId.systemDefault());
 
     private final NewsRecord record;
 

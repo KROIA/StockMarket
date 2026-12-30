@@ -288,6 +288,10 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
 
         reloadButton = new Button(Texts.RELOAD.getString(), this::loadFromServer);
         applyButton = new ApplyButton(Texts.APPLY.getString(), this::onApply);
+        applyButton.setHoverTooltipSupplier(() -> applyButton.isClickable() ? ""
+                : Component.translatable("gui.stockmarket.mod_settings_screen.apply.unavailable").getString());
+        applyButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        applyButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.BOTTOM_RIGHT);
 
         buildRows();
 
@@ -776,7 +780,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      */
     private void loadFromServer() {
         setStatus(Texts.STATUS_LOADING.getString(), STATUS_COLOR_NEUTRAL);
-        applyButton.setClickable(false);
+        setApplyEnabled(false);
         ModSettingsRequest.InputData input = new ModSettingsRequest.InputData(ModSettingsRequest.Action.GET, "");
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.MOD_SETTINGS_REQUEST, input)
                 .whenComplete((output, error) -> Minecraft.getInstance().execute(() -> {
@@ -810,10 +814,10 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             return;
         }
         setStatus(Texts.STATUS_LOADING.getString(), STATUS_COLOR_NEUTRAL);
-        applyButton.setClickable(false);
+        setApplyEnabled(false);
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_SETTINGS_REQUEST,
                 InvestmentSettingsRequest.InputData.get()).whenComplete((output, error) -> Minecraft.getInstance().execute(() -> {
-            applyButton.setClickable(true);
+            setApplyEnabled(true);
             if (error != null || output == null || !output.success()) {
                 setStatus(Texts.STATUS_NO_RESPONSE.getString(), STATUS_COLOR_ERROR); // nothing was changed
                 return;
@@ -836,14 +840,14 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     private void sendApply() {
         String payload = new SettingsStore().toJsonString(workingCopy.getEditableGroups());
         setStatus(Texts.STATUS_LOADING.getString(), STATUS_COLOR_NEUTRAL);
-        applyButton.setClickable(false);
+        setApplyEnabled(false);
         ModSettingsRequest.InputData input = new ModSettingsRequest.InputData(ModSettingsRequest.Action.SET, payload);
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.MOD_SETTINGS_REQUEST, input)
                 .whenComplete((output, error) -> Minecraft.getInstance().execute(() -> {
                     if (error != null || output == null) {
                         // May have been saved; nothing is resent. Apply is usable again: SET carries the
                         // full state, so pressing it again gives the same result.
-                        applyButton.setClickable(true);
+                        setApplyEnabled(true);
                         setStatus(Texts.STATUS_OUTCOME_UNKNOWN.getString(), STATUS_COLOR_ERROR);
                         return;
                     }
@@ -870,7 +874,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      * @param successStatus status text shown when the response reports success
      */
     private void handleResponse(ModSettingsRequest.OutputData output, String successStatus) {
-        applyButton.setClickable(true);
+        setApplyEnabled(true);
         if (output.settingsJson() != null && !output.settingsJson().isEmpty()) {
             try {
                 new SettingsStore().fromJson(workingCopy.getEditableGroups(),
@@ -998,6 +1002,11 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     /** @return the Apply button (GUI tests) */
     public ApplyButton getApplyButton() {
         return applyButton;
+    }
+
+    private void setApplyEnabled(boolean enabled) {
+        applyButton.setClickable(enabled);
+        applyButton.setInteractive(enabled); // SM-550: greyed, with the reason
     }
 
     private void setStatus(String text, int color) {

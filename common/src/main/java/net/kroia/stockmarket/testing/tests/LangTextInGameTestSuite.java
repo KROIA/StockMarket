@@ -19,12 +19,14 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -34,7 +36,9 @@ import java.util.stream.Collectors;
  *   <li>SM-372: the volatility plugin's Scale tooltip states the current random-walk model (checked against a
  *       simulation of {@link NormalizedRandomPriceGenerator} at the default scale).</li>
  *   <li>SM-373: preset category buttons ({@link MarketPresetCategory#displayName}) show the translated name.</li>
- *   <li>SM-374: the German "account frozen" order message says "gesperrt" (a lock, Sperren/Freigeben), like BankSystem's lock messages.</li>
+ *   <li>SM-374: the German "account frozen" order message says "eingefroren" (SM-553, R13), like BankSystem's freeze messages.</li>
+ *   <li>SM-553: all four lang files have the same keys and placeholders; SM-552: the zh_cn command texts keep their
+ *       argument order.</li>
  * </ul>
  */
 public class LangTextInGameTestSuite extends TestSuite {
@@ -42,6 +46,7 @@ public class LangTextInGameTestSuite extends TestSuite {
     private static final List<String> LANGUAGES = List.of("en_us", "de_de", "de_ch", "zh_cn");
     private static final String SCALE_TOOLTIP = "gui.stockmarket.volatility_plugin.scale.tooltip";
     private static final String FROZEN_MESSAGE = "message.stockmarket.order_status.account_frozen";
+    private static final Pattern PLACEHOLDER = Pattern.compile("%(?:\\d+\\$)?([sd])");
 
     @Override
     public TestCategory getCategory() {
@@ -53,6 +58,7 @@ public class LangTextInGameTestSuite extends TestSuite {
         addTest("sm372_scale_tooltip_matches_random_walk", this::test_scaleTooltip);
         addTest("sm373_preset_category_buttons_translated", this::test_presetCategoryNames);
         addTest("sm374_german_frozen_order_message", this::test_frozenOrderMessage);
+        addTest("sm553_lang_files_have_same_keys_and_placeholders", this::test_langParity);
     }
 
     /**
@@ -147,17 +153,60 @@ public class LangTextInGameTestSuite extends TestSuite {
         return new MarketPresetCategory(category, List.of()).displayName(null);
     }
 
-    /** SM-374: the order rejected on a frozen account reads "gesperrt" (de_de) / "gsperrt" (de_ch), as in BankSystem. */
+    /** SM-374/SM-553: the order rejected on a frozen account reads "eingefroren" (de_de) / "gsperrt" (de_ch). */
     private TestResult test_frozenOrderMessage() {
         String german = withLanguage("de_de", () -> Component.translatable(FROZEN_MESSAGE).getString());
-        TestResult r = assertTrue("de_de message says 'gesperrt', not 'eingefroren': " + german,
-                german.contains("gesperrt") && !german.contains("eingefroren"));
+        TestResult r = assertTrue("de_de message says 'eingefroren', not 'gesperrt': " + german,
+                german.contains("eingefroren") && !german.contains("gesperrt"));
         if (!r.passed()) return r;
         String swiss = withLanguage("de_ch", () -> Component.translatable(FROZEN_MESSAGE).getString());
         r = assertTrue("de_ch message says 'gsperrt', not 'igfrore': " + swiss,
                 swiss.contains("gsperrt") && !swiss.contains("igfrore"));
         if (!r.passed()) return r;
         return pass("de_de: " + german + " / de_ch: " + swiss);
+    }
+
+    /** SM-553: same keys and same %s placeholders in every lang file; SM-552: zh_cn argument order. */
+    private TestResult test_langParity() {
+        Map<String, String> english = langFile("en_us");
+        for (String lang : LANGUAGES) {
+            Map<String, String> texts = langFile(lang);
+            Set<String> diff = new HashSet<>(english.keySet());
+            diff.addAll(texts.keySet());
+            diff.removeIf(key -> english.containsKey(key) && texts.containsKey(key));
+            TestResult r = assertTrue(lang + " keys differ from en_us: " + diff, diff.isEmpty());
+            if (!r.passed()) return r;
+            List<String> wrong = english.keySet().stream()
+                    .filter(key -> !placeholders(english.get(key)).equals(placeholders(texts.get(key))))
+                    .toList();
+            r = assertTrue(lang + " placeholders differ from en_us: " + wrong, wrong.isEmpty());
+            if (!r.passed()) return r;
+        }
+        for (String key : List.of("message.stockmarket.command_preset_add_duplicate",
+                "message.stockmarket.command_async_result_failure")) {
+            String text = withLanguage("zh_cn", () -> Component.translatable(key, "first", "second").getString());
+            TestResult r = assertTrue("zh_cn " + key + " names the second argument first: " + text,
+                    text.indexOf("second") >= 0 && text.indexOf("second") < text.indexOf("first"));
+            if (!r.passed()) return r;
+        }
+        return pass(english.size() + " keys alike in " + LANGUAGES.size() + " languages");
+    }
+
+    /** @return the sorted format placeholders of {@code text}, without position numbers */
+    private static List<String> placeholders(String text) {
+        return PLACEHOLDER.matcher(text).results().map(m -> m.group(1)).sorted().toList();
+    }
+
+    /** @return the texts of one shipped lang file alone, without the en_us fallback */
+    private static Map<String, String> langFile(String lang) {
+        Map<String, String> texts = new HashMap<>();
+        try (InputStream in = LangTextInGameTestSuite.class.getResourceAsStream("/assets/stockmarket/lang/" + lang + ".json")) {
+            if (in == null) throw new IllegalStateException("missing lang file " + lang + ".json");
+            Language.loadFromJson(in, texts::put);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return texts;
     }
 
     /**
@@ -208,14 +257,8 @@ public class LangTextInGameTestSuite extends TestSuite {
      */
     private static Map<String, String> langTexts(String lang) {
         Map<String, String> texts = new HashMap<>();
-        for (String file : lang.equals("en_us") ? List.of("en_us") : List.of("en_us", lang)) {
-            try (InputStream in = LangTextInGameTestSuite.class.getResourceAsStream("/assets/stockmarket/lang/" + file + ".json")) {
-                if (in == null) throw new IllegalStateException("missing lang file " + file + ".json");
-                Language.loadFromJson(in, texts::put);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
+        texts.putAll(langFile("en_us"));
+        texts.putAll(langFile(lang));
         return texts;
     }
 }

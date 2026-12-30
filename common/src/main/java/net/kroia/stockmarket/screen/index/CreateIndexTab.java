@@ -83,7 +83,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Label templatesTitle = new Label(IndexClient.tr("create.templates"));
     private final TextBox templateSearch = IndexClient.tip(new TextBox(), "create.templates.search.tooltip");
     private final VerticalListView templateList = new VerticalListView();
-    private final Button deleteTemplate = IndexClient.tip(new Button(IndexClient.tr("create.delete_template"), this::onDeleteTemplate), "create.delete_template.tooltip");
+    private final Button deleteTemplate = IndexClient.tipText(new Button(IndexClient.tr("create.delete_template"), this::onDeleteTemplate),
+            () -> IndexClient.tr(selectedTemplate != null ? "create.delete_template.tooltip" : "create.template.none_selected"));
     // editor
     private final Label nameLabel = IndexClient.tip(new Label(IndexClient.tr("create.name")), "create.name.tooltip");
     private final TextBox nameBox = IndexClient.tip(new TextBox(), "create.name.tooltip");
@@ -107,7 +108,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final int defaultButtonColor = new Button("").getBackgroundColor();
     private final int defaultButtonHover = new Button("").getHoverColor();
     private final Label banner = new Label("");
-    private final Button saveTemplate = IndexClient.tip(new Button(IndexClient.tr("create.save_template"), this::onSaveTemplate), "create.save_template.tooltip");
+    private final Button saveTemplate = IndexClient.tipText(new Button(IndexClient.tr("create.save_template"), this::onSaveTemplate),
+            () -> IndexClient.tr(canSaveTemplate() ? "create.save_template.tooltip" : "create.template.no_input"));
     private final Button createIndex = IndexClient.tip(new Button(IndexClient.tr("create.create"), this::onCreate), "create.create.tooltip");
     private final Button help = IndexClient.tip(new Button("?", () -> IndexClient.openWiki("create-index")), "help.tooltip");
 
@@ -245,7 +247,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
             b.setBackgroundColor(sel ? 0xFF4E79C4 : defaultButtonColor);
             b.setHoverColor(sel ? 0xFF6A93DC : defaultButtonHover);
         }
-        deleteTemplate.setClickable(selectedTemplate != null);
+        enable(deleteTemplate, selectedTemplate != null);
     }
 
     /** Loads a template into the editor (null = Empty). Unsaved edits are replaced. */
@@ -403,8 +405,18 @@ public class CreateIndexTab extends StockMarketGuiElement {
         boolean taken = indexNames.contains(name.toLowerCase(Locale.ROOT));
         nameState.setText(name.isEmpty() ? "" : IndexClient.tr(taken ? "create.name_taken" : "create.name_free"));
         nameState.setTextColor(taken ? 0xFFFF6060 : 0xFF60E060);
-        saveTemplate.setClickable(!name.isEmpty() && !legs.isEmpty());
-        deleteTemplate.setClickable(selectedTemplate != null);
+        enable(saveTemplate, canSaveTemplate());
+        enable(deleteTemplate, selectedTemplate != null);
+    }
+
+    private boolean canSaveTemplate() {
+        return !nameBox.getText().trim().isEmpty() && !legs.isEmpty();
+    }
+
+    /** SM-550: a button that cannot be used is greyed (its tooltip says why). */
+    private static void enable(Button button, boolean enabled) {
+        button.setClickable(enabled);
+        button.setInteractive(enabled);
     }
 
     private void setBanner(String text, boolean info) {

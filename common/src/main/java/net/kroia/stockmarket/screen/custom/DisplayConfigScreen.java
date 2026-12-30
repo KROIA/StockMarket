@@ -80,6 +80,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private static final int GRID_CELL = ItemView.DEFAULT_WIDTH + GRID_SPACING;
 
     private static final int ACTIVE_COLOR = ColorUtilities.getRGB(40, 120, 80);
+    private static final int SELECTED_COLOR = 0xFF4a6fa5; // SM-551: like the selected category buttons
     private static final int INACTIVE_COLOR = ColorUtilities.getRGB(60, 60, 60);
     private static final int HOVER_COLOR = ColorUtilities.getRGB(60, 140, 100);
 
@@ -162,6 +163,12 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
 
         applyButton = new Button(Component.translatable(Texts.PREFIX + "apply").getString());
         applyButton.setOnFallingEdge(this::onApply);
+        // SM-551: Save is the button that stands out; greyed with the reason while no market is chosen
+        applyButton.setBackgroundColor(ACTIVE_COLOR);
+        applyButton.setHoverColor(HOVER_COLOR);
+        applyButton.setHoverTooltipSupplier(() -> selectedItemID != null ? ""
+                : Component.translatable(Texts.PREFIX + "apply.no_market").getString());
+        applyButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         addElement(applyButton);
 
         updateTypeButtons();
@@ -257,11 +264,12 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
 
     private void updateTypeButtons() {
         boolean isPriceChart = selectedType == StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART;
-        priceChartButton.setBackgroundColor(isPriceChart ? ACTIVE_COLOR : INACTIVE_COLOR);
-        priceChartButton.setHoverColor(isPriceChart ? ACTIVE_COLOR : HOVER_COLOR);
+        priceChartButton.setBackgroundColor(isPriceChart ? SELECTED_COLOR : INACTIVE_COLOR);
+        priceChartButton.setHoverColor(isPriceChart ? SELECTED_COLOR : HOVER_COLOR);
     }
 
     private void updateSelectedLabel() {
+        applyButton.setInteractive(selectedItemID != null);
         if (selectedItemID != null) {
             String name = isIndex(selectedItemID) ? InvestmentIndices.name(selectedItemID) : ClientMarketManager.marketStack(selectedItemID).getHoverName().getString();
             selectedLabel.setText(Component.translatable(Texts.PREFIX + "selected", name).getString());
@@ -447,6 +455,11 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private static boolean matchesFilter(ItemStack stack, String filter) {
         if (stack.getHoverName().getString().toLowerCase().contains(filter)) return true;
         return ClientPlayerUtilities.getItemDisplayText(stack).toLowerCase().contains(filter);
+    }
+
+    /** @return the Save button (GUI tests) */
+    public Button getSaveButton() {
+        return applyButton;
     }
 
     private void onApply() {

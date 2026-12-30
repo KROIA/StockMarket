@@ -77,13 +77,7 @@ final class InvestmentUi
      */
     static String amount(long raw)
     {
-        long scale = MoneyFormat.SCALE;
-        long abs = Math.abs(raw);
-        String whole = MoneyFormat.format((abs / scale) * scale);
-        whole = whole.substring(0, whole.length() - 3); // drop ".00": the grouping of MoneyFormat is reused
-        long frac = abs % scale;
-        String out = frac == 0 ? whole : whole + String.format(Locale.ROOT, ".%02d", frac).replaceAll("0+$", "");
-        return (raw < 0 ? "-" : "") + out;
+        return net.kroia.stockmarket.screen.uiElements.Numbers.amount(raw);
     }
 
     /** SM-441: translated cause of a fill or how a position ended ({@code cause.<name>}). */
@@ -93,7 +87,7 @@ final class InvestmentUi
     }
 
     private static final java.time.format.DateTimeFormatter TIME =
-            java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
+            java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT);
 
     /** SM-441: a point in time as {@code 12-07 09:02} (local time). */
     static String time(long epochMs)
@@ -101,11 +95,13 @@ final class InvestmentUi
         return TIME.format(java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()));
     }
 
-    /** SM-441: a duration as {@code 0 h 52 min} or {@code 1 d 3 h}. */
+    /** SM-550: a duration as its largest two units: {@code 1d 2h}, {@code 3h 20m}, {@code 5m 10s}, {@code 45s}. */
     static String duration(long ms)
     {
-        long min = Math.max(0, ms) / 60_000, h = min / 60, d = h / 24;
-        return d > 0 ? d + " d " + h % 24 + " h" : h + " h " + String.format(Locale.ROOT, "%02d", min % 60) + " min";
+        long s = Math.max(0, ms) / 1000, min = s / 60, h = min / 60, d = h / 24;
+        if (d > 0) return d + "d " + h % 24 + "h";
+        if (h > 0) return h + "h " + min % 60 + "m";
+        return min > 0 ? min + "m " + s % 60 + "s" : s + "s";
     }
 
     /** Raw price → real price for the chart. */

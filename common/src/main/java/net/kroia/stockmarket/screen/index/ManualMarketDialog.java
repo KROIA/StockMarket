@@ -31,7 +31,7 @@ public class ManualMarketDialog extends IndexDialog {
     private final Label status = new Label("");
     private final Label[] labels = new Label[4];
     private final TextBox price = new TextBox(), abundance = new TextBox(), maxOrder = new TextBox();
-    private final CheckBox virtual = new CheckBox(IndexClient.tr("manual.virtual")), noAuto = new CheckBox(IndexClient.tr("manual.no_autosubscribe")),
+    private final CheckBox virtual = new CheckBox(IndexClient.tr("manual.virtual")), autoSubscribe = new CheckBox(IndexClient.tr("manual.no_autosubscribe")),
             savePreset = new CheckBox(IndexClient.tr("manual.save_preset"));
     private final Button create, cancel;
     private final ItemView icon;
@@ -68,13 +68,14 @@ public class ManualMarketDialog extends IndexDialog {
         IndexClient.tip(abundance, "manual.abundance.tooltip");
         IndexClient.tip(maxOrder, "manual.max_order.tooltip");
         virtual.setChecked(true);
+        autoSubscribe.setChecked(true); // SM-551: the stored "ignore" flag stays off by default
         IndexClient.tip(virtual, "manual.virtual.tooltip");
-        IndexClient.tip(noAuto, "manual.no_autosubscribe.tooltip");
+        IndexClient.tip(autoSubscribe, "manual.no_autosubscribe.tooltip");
         IndexClient.tip(savePreset, "manual.save_preset.tooltip");
         create = IndexClient.tip(new Button(IndexClient.tr("manual.create"), this::onCreate), "manual.create.tooltip");
         cancel = IndexClient.tip(new Button(IndexClient.tr("cancel"), this::onClose), "manual.cancel.tooltip");
         status.setTextColor(0xFFFF6060);
-        for (var e : List.of(icon, price, abundance, maxOrder, virtual, noAuto, savePreset, create, cancel, status)) panel.addChild(e);
+        for (var e : List.of(icon, price, abundance, maxOrder, virtual, autoSubscribe, savePreset, create, cancel, status)) panel.addChild(e);
     }
 
     @Override
@@ -91,7 +92,7 @@ public class ManualMarketDialog extends IndexDialog {
             boxes[i].setBounds(fx, y, fw, EH);
             y += EH + S;
         }
-        for (CheckBox c : new CheckBox[]{virtual, noAuto, savePreset}) { c.setBounds(fx, y, fw, EH); y += EH + S; }
+        for (CheckBox c : new CheckBox[]{virtual, autoSubscribe, savePreset}) { c.setBounds(fx, y, fw, EH); y += EH + S; }
         status.setBounds(P, y, w - 2 * P, EH);
         int bw = (w - 2 * P - S) / 2;
         create.setBounds(P, h - P - EH, bw, EH);
@@ -106,9 +107,10 @@ public class ManualMarketDialog extends IndexDialog {
         }
         busy = true;
         create.setClickable(false);
+        create.setInteractive(false); // SM-550: greyed while busy
         status.setTextColor(0xFFDDDDDD);
         status.setText(IndexClient.tr("manual.working"));
-        MarketPreset preset = new MarketPreset(IndexClient.nameOf(stack), MarketPreset.serializeItemStack(stack).getAsJsonObject("components"), (float) price.getDouble(), (float) abundance.getDouble(), virtual.isChecked(), noAuto.isChecked());
+        MarketPreset preset = new MarketPreset(IndexClient.nameOf(stack), MarketPreset.serializeItemStack(stack).getAsJsonObject("components"), (float) price.getDouble(), (float) abundance.getDouble(), virtual.isChecked(), !autoSubscribe.isChecked()); // SM-551: shown inverted
         if (!maxOrder.getText().isEmpty()) preset.setMaxOrderVolume(maxOrder.getLong());
         CompletableFutureChain.run(this, preset, savePreset.isChecked());
     }
@@ -158,6 +160,7 @@ public class ManualMarketDialog extends IndexDialog {
     private void fail() {
         busy = false;
         create.setClickable(true);
+        create.setInteractive(true);
         status.setTextColor(0xFFFF6060);
         status.setText(IndexClient.tr("manual.failed"));
     }

@@ -40,8 +40,8 @@ public class CandlestickChart extends StockMarketGuiElement {
     public static final int colorZeroLine       = UI_Colors.candlestickChart_zeroLine;
     public static final int colorCurrentPrice   = UI_Colors.candlestickChart_currentPriceLine;
     /** SM-367: date line under a time label, shown where the day changes. */
-    public static final SimpleDateFormat dateFormat  = new SimpleDateFormat("dd. MMM", Locale.getDefault());
-    public static final SimpleDateFormat timeFormat  = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    public static final SimpleDateFormat dateFormat  = new SimpleDateFormat("dd.MM.", Locale.ROOT); // SM-550: numbers only
+    public static final SimpleDateFormat timeFormat  = new SimpleDateFormat("HH:mm", Locale.ROOT);
     /** Top of the current-price badge while it is not shown. */
     private static final int NO_BADGE = Integer.MIN_VALUE;
     /** Minimum horizontal gap between two time labels. */
@@ -798,7 +798,7 @@ public class CandlestickChart extends StockMarketGuiElement {
 
     /**
      * Draws the time axis under the volume bars. SM-367: every label shows the time ("HH:mm", or the in-game hour)
-     * and, on a second row, the date ("dd. MMM", or "Day N") where the day changes from the label before it. Labels
+     * and, on a second row, the date ("dd.MM.", or "Day N") where the day changes from the label before it. Labels
      * are picked from the newest visible candle backwards; one that would overlap the label to its right is left out,
      * so the newest candle always has a label and nothing collides on narrow charts.
      */

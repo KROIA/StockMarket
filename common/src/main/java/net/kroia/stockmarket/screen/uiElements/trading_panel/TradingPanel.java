@@ -2,6 +2,8 @@ package net.kroia.stockmarket.screen.uiElements.trading_panel;
 
 import net.kroia.modutilities.ColorUtilities;
 import net.kroia.modutilities.gui.elements.*;
+import net.kroia.modutilities.gui.elements.base.GuiElement;
+import org.jetbrains.annotations.Nullable;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.screen.UI_Colors;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
@@ -38,6 +40,7 @@ public class TradingPanel extends TabElement {
 
         limitOrderPanel = new LimitOrderPanel(onLimitBuy, onLimitSell);
         addTab(Texts.LIMIT_ORDER_TAB_TITLE.getString(), limitOrderPanel);
+        setTitleElementHoverTooltipSupplier(tab -> text(tab == LIMIT_ORDER_TAB ? "limit_order_tab.tooltip" : "market_order_tab.tooltip")); // SM-550
 
         //addChild(tabElement);
     }
@@ -92,6 +95,12 @@ public class TradingPanel extends TabElement {
         return limitOrderPanel.getPrice();
     }
 
+    /** @param reason why the market blocks trading; shown on the greyed Buy/Sell buttons (SM-551) */
+    public void setClosedReason(String reason) {
+        marketOrderPanel.setClosedReason(reason);
+        limitOrderPanel.setClosedReason(reason);
+    }
+
     public void setMarketOpen(boolean open) {
         marketOrderPanel.setMarketOpen(open);
         limitOrderPanel.setMarketOpen(open);
@@ -136,6 +145,29 @@ public class TradingPanel extends TabElement {
                     drawRect(0, 0, getWidth(), getHeight(), TRADE_COOLDOWN_OVERLAY_COLOR);
             }
         };
+    }
+
+    /** @return the translated text of {@code gui.stockmarket.trade_panel.<key>} */
+    static String text(String key) {
+        return Component.translatable("gui." + StockMarketMod.MOD_ID + ".trade_panel." + key).getString();
+    }
+
+    /** @return why a button cannot be used, {@code gui.stockmarket.trade_panel.reason.<key>} */
+    static String reason(String key) {
+        return text("reason." + key);
+    }
+
+    /** SM-551: greys {@code button} out (it stays in place) with {@code reason} as tooltip; null = usable. */
+    static void gate(Button button, @Nullable String reason) {
+        gate(button, reason, "");
+    }
+
+    /** Like {@link #gate(Button, String)} with a tooltip for the usable button. */
+    static void gate(Button button, @Nullable String reason, String usableTooltip) {
+        button.setInteractive(reason == null);
+        button.setHoverTooltipSupplier(() -> reason != null ? reason : button.isClickable() ? usableTooltip : reason("cooldown"));
+        button.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
+        button.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
     }
 
     /**

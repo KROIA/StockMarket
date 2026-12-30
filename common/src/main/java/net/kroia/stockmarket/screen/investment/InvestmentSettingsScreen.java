@@ -120,7 +120,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         legendOff.setTextColor(InvestmentUi.TEXT_DIM);
         legendOwn.setTextFontScale(HINT);
         legendOff.setTextFontScale(HINT);
-        saveButton.setClickable(false);
+        saveUsable(false);
         for (GuiElement e : new GuiElement[]{titleLabel, closeButton, globalHeading, leverageRow, marginRow, liquidationRow,
                 factorRow, marketsHeading, search, grid, legendOwn, legendOff, detail, statusLabel, reloadButton, statsButton, saveButton})
             addElement(e);
@@ -148,7 +148,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     /** Fetches the settings (GET) and refills every editor. Unsaved edits are dropped. */
     private void load()
     {
-        saveButton.setClickable(false);
+        saveUsable(false);
         setStatus(InvestmentUi.tr("settings.loading"), STATUS_NEUTRAL);
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_SETTINGS_REQUEST,
                 InvestmentSettingsRequest.InputData.get()).whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
@@ -183,7 +183,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         if (selected != null && !rows.containsKey(selected)) selected = null;
         rebuildGrid();
         select(selected);
-        saveButton.setClickable(!busy);
+        saveUsable(!busy);
     }
 
     /** Validates and sends the global values and every changed market (SET). */
@@ -200,14 +200,14 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         Global g = new Global(loaded.global().enabled(), leverageRow.box.getText().trim(),
                 (float) marginRow.box.getDouble(), (float) liquidationRow.box.getDouble(), factorRow.box.getLong());
         busy = true;
-        saveButton.setClickable(false);
+        saveUsable(false);
         setStatus(InvestmentUi.tr("settings.loading"), STATUS_NEUTRAL);
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_SETTINGS_REQUEST,
                 new InvestmentSettingsRequest.InputData(true, g, changed)).whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
             busy = false;
             if (err != null || out == null)
             {
-                saveButton.setClickable(true); // the master may have applied it; saving again gives the same result
+                saveUsable(true); // the master may have applied it; saving again gives the same result
                 setStatus(InvestmentUi.tr("settings.outcome_unknown"), STATUS_ERROR);
                 return;
             }
@@ -667,6 +667,13 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
 
     // ── screen ───────────────────────────────────────────────────────────────
 
+    /** SM-551: Save stays in place, greyed out while the settings are not loaded; the tooltip shows the status line. */
+    private void saveUsable(boolean usable)
+    {
+        saveButton.setInteractive(usable);
+        saveButton.setHoverTooltipSupplier(usable ? null : statusLabel::getText);
+    }
+
     private void setStatus(String text, int color)
     {
         statusLabel.setText(text);
@@ -680,7 +687,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         detail.sync();
         boolean unsaved = hasUnsavedChanges();
         saveButton.setUnsaved(unsaved);
-        if (loaded != null && !busy) saveButton.setClickable(true);
+        if (loaded != null && !busy) saveUsable(true);
     }
 
     @Override

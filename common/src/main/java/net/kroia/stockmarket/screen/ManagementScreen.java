@@ -31,6 +31,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
@@ -52,9 +53,6 @@ public class ManagementScreen extends StockMarketGuiScreen {
         private static final Component TITLE = Component.translatable(PREFIX +"title");
 
 
-        public static final Component NEW_MARKET_TITLE = Component.translatable(PREFIX + "new_market_title");
-        public static final Component NEW_CUSTOM_MARKET_BUTTON = Component.translatable(PREFIX + "new_custom_market");
-        public static final Component NEW_MARKET_BY_CATEGORY = Component.translatable(PREFIX + "new_market_by_category");
         public static final Component SELECTED_MARKET_TITLE = Component.translatable(PREFIX + "selected_market_title");
         public static final Component REMOVE_MARKET_BUTTON = Component.translatable(PREFIX + "remove_market");
 
@@ -64,10 +62,7 @@ public class ManagementScreen extends StockMarketGuiScreen {
         public static final Component MAINTENANCE = Component.translatable(PREFIX + "maintenance");
         /** Shared with MarketSettingsWidget's maintenance checkbox. */
         public static final Component MAINTENANCE_TOOLTIP = Component.translatable("gui." + StockMarketMod.MOD_ID + ".market_settings_widget.maintenance.tooltip");
-        public static final Component TOOLTIP_NEW_CUSTOM_MARKET = Component.translatable(PREFIX + "new_custom_market.tooltip");
-        public static final Component TOOLTIP_NEW_MARKET_BY_CATEGORY = Component.translatable(PREFIX + "new_market_by_category.tooltip");
         public static final Component TOOLTIP_REMOVE_SELECTED_TRADING_PAIR = Component.translatable(PREFIX + "remove_selected_trading_pair.tooltip");
-        //public static final Component TOOLTIP_SELECTED_TRADING_PAIR = Component.translatable(PREFIX + "selected_trading_pair.tooltip");
 
         // "Broken market" placeholder texts: shown when a market's ItemID can no
         // longer be resolved to an ItemStack (dangling registry entry, e.g. caused
@@ -79,19 +74,10 @@ public class ManagementScreen extends StockMarketGuiScreen {
         public static final Component BROKEN_MARKET_TOOLTIP_LINE2 = Component.translatable(PREFIX + "broken_market.tooltip_line2");
 
 
-        public static final Component GENERAL_TITLE = Component.translatable(PREFIX + "general.title");
         public static final Component GENERAL_MAINTENANCE_ALL_MARKETS = Component.translatable(PREFIX + "general.maintenance_all_markets");
         public static final Component GENERAL_MAINTENANCE_ALL_MARKETS_TOOLTIP = Component.translatable(PREFIX + "general.maintenance_all_markets.tooltip");
         public static final Component GENERAL_END_MAINTENANCE_ALL_MARKETS = Component.translatable(PREFIX + "general.end_maintenance_all_markets");
         public static final Component GENERAL_END_MAINTENANCE_ALL_MARKETS_TOOLTIP = Component.translatable(PREFIX + "general.end_maintenance_all_markets.tooltip");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART = Component.translatable(PREFIX + "general.reset_all_markets_price_chart");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART_TOOLTIP = Component.translatable(PREFIX + "general.reset_all_markets_price_chart.tooltip");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART_POPUP_ASK = Component.translatable(PREFIX + "general.reset_all_markets_price_chart_popup_ask");
-        public static final Component GENERAL_RESET_ALL_MARKETS_PRICE_CHART_POPUP_MSG = Component.translatable(PREFIX + "general.reset_all_markets_price_chart_popup_msg");
-        public static final Component GENERAL_DELETE_ALL_MARKETS = Component.translatable(PREFIX + "general.delete_all_markets");
-        public static final Component GENERAL_DELETE_ALL_MARKETS_TOOLTIP = Component.translatable(PREFIX + "general.delete_all_markets.tooltip");
-        public static final Component GENERAL_DELETE_ALL_MARKETS_POPUP_ASK = Component.translatable(PREFIX + "general.delete_all_markets_popup_ask");
-        public static final Component GENERAL_DELETE_ALL_MARKETS_POPUP_MSG = Component.translatable(PREFIX + "general.delete_all_markets_popup_msg");
 
         public static final Component PLUGINS_TITLE = Component.translatable(PREFIX + "plugins.title");
         public static final Component PLUGINS_ENABLED = Component.translatable(PREFIX + "plugins.enabled");
@@ -321,6 +307,9 @@ public class ManagementScreen extends StockMarketGuiScreen {
             // whenComplete: also after a failed request (no answer; it may have been applied) the tiles
             // re-read the real state from the server. Nothing is undone or resent.
             currentMarket.setMaintenanceAsync(maintenance).whenComplete((success, error) -> {
+                if (error != null || !Boolean.TRUE.equals(success)) // SM-550: tell the admin
+                    Minecraft.getInstance().execute(() -> ScreenNotice.show(
+                            Component.translatable(Texts.PREFIX + "maintenance_failed")));
                 if (error != null || Boolean.TRUE.equals(success)) {
                     Minecraft.getInstance().execute(() -> overviewTab.refreshMarketStates());
                 } else {

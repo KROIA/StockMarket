@@ -20,7 +20,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -48,7 +47,9 @@ public class FavoritesBar extends StockMarketGuiElement {
     /** All market buttons in display order, kept for search filtering. */
     private final List<MarketFavoriteButton> allMarketButtons = new ArrayList<>();
 
-    // Bank balance display section
+    // Bank balance display section
+    private final Label emptyLabel;
+    private boolean marketsLoaded = false;
     private final Frame balanceFrame;
     private final Label balanceTitleLabel;
     private final ItemView currencyIcon;
@@ -132,6 +133,11 @@ public class FavoritesBar extends StockMarketGuiElement {
         marketGrid.setLayout(gridLayout);
         addChild(marketGrid);
 
+        // SM-551: line over the empty grid (not a grid child: the cells are icon sized)
+        emptyLabel = UiTexts.emptyLine(false, "list.no_market");
+        emptyLabel.setEnabled(false);
+        addChild(emptyLabel);
+
         // Bank balance frame below the grid
         balanceFrame = new Frame();
         balanceFrame.setEnableBackground(true);
@@ -140,6 +146,7 @@ public class FavoritesBar extends StockMarketGuiElement {
         balanceTitleLabel = new Label(Component.translatable("gui.stockmarket.favorites_bar.bank_balance").getString());
         balanceTitleLabel.setAlignment(Label.Alignment.CENTER);
         balanceTitleLabel.setTextFontScale(0.7f);
+        UiTexts.tip(balanceTitleLabel, "gui.stockmarket.favorites_bar.bank_balance.tooltip");
         balanceFrame.addChild(balanceTitleLabel);
 
         currencyIcon = new ItemView();
@@ -292,6 +299,21 @@ public class FavoritesBar extends StockMarketGuiElement {
                 marketGrid.addChild(btn);
             }
         }
+        updateEmptyLabel();
+    }
+
+    /** SM-551: "Loading..." until the market list arrived, "No market found" when nothing matches. */
+    private void updateEmptyLabel() {
+        boolean empty = marketGrid.getChilds().isEmpty();
+        boolean loading = allMarketButtons.isEmpty() && !marketsLoaded;
+        emptyLabel.setText(Component.translatable(loading ? "gui.stockmarket.list.loading" : "gui.stockmarket.list.no_market").getString());
+        emptyLabel.setEnabled(empty);
+    }
+
+    /** SM-551: the server answered the market list request. */
+    public void setMarketsLoaded() {
+        marketsLoaded = true;
+        updateEmptyLabel();
     }
 
     /**
@@ -348,13 +370,13 @@ public class FavoritesBar extends StockMarketGuiElement {
             // Currency balance
             if (tradingCurrencyID != null) {
                 BankData currencyBalance = bankAccountData.bankData.get(tradingCurrencyID);
-                currencyBalanceLabel.setText(currencyBalance != null ? currencyBalance.getFormattedBalance() : "0");
+                currencyBalanceLabel.setText(Numbers.money(currencyBalance != null ? currencyBalance.balance() : 0L)); // SM-550
             }
 
             // Market item balance
             if (currentMarketID != null) {
                 BankData itemBalance = bankAccountData.bankData.get(currentMarketID);
-                marketItemBalanceLabel.setText(itemBalance != null ? itemBalance.getFormattedBalance() : "0");
+                marketItemBalanceLabel.setText(Numbers.amount(itemBalance != null ? itemBalance.getRealBalance() : 0.0));
             }
         });
     }
@@ -370,7 +392,8 @@ public class FavoritesBar extends StockMarketGuiElement {
         if (currentMarketID != null) {
             ClientMarket market = getMarket(currentMarketID);
             if (market != null) {
-                priceLabel.setText(formatPriceWithSeparators(market.getCurrentMarketRealPrice()));
+                double price = market.getCurrentMarketRealPrice();
+                priceLabel.setText(Double.isFinite(price) ? Numbers.money(price) : "--");
             }
         }
 
@@ -380,24 +403,6 @@ public class FavoritesBar extends StockMarketGuiElement {
             lastBalanceRefreshMs = now;
             refreshBalances();
         }
-    }
-
-    private static String formatPriceWithSeparators(double price) {
-        if (!Double.isFinite(price)) return "--";
-        // Locale.ROOT keeps '.' as the decimal separator regardless of JVM locale.
-        String str = String.format(Locale.ROOT, "%.2f", price);
-        int dot = str.indexOf('.');
-        if (dot < 0) return str;
-        String intPart = str.substring(0, dot);
-        String decPart = str.substring(dot);
-        StringBuilder sb = new StringBuilder();
-        int count = 0;
-        for (int i = intPart.length() - 1; i >= 0; i--) {
-            if (count > 0 && count % 3 == 0) sb.insert(0, '\'');
-            sb.insert(0, intPart.charAt(i));
-            count++;
-        }
-        return sb.toString() + decPart;
     }
 
     /**
@@ -440,6 +445,7 @@ public class FavoritesBar extends StockMarketGuiElement {
         int gridWidth = w - 2 * p;
         int gridHeight = getHeight() - y - s - balanceFrameHeight - p;
         marketGrid.setBounds(p, y, gridWidth, Math.max(0, gridHeight));
+        emptyLabel.setBounds(p, y, gridWidth, Math.min(24, Math.max(0, gridHeight)));
 
         // Update grid columns
         int containerWidth = marketGrid.getContainerWidth();
