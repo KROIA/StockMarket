@@ -752,7 +752,21 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return tag;
             });
             Gui.waitTicks(5);
-            return assertEquals("a normal view after loading and drawing", wanted, Gui.onClient(chart::state));
+            TestResult r = assertEquals("a normal view after loading and drawing", wanted, Gui.onClient(chart::state));
+            // small ranges (item/item rates), also the smallest one at a huge price: loaded, kept, and the frames return
+            for (double[] view : new double[][]{{0.001, 1e-4}, {1e6, 1e-7}, {1e15, 1e-7}}) {
+                if (!r.passed()) return r;
+                CompoundTag small = Gui.onClient(() -> {
+                    CompoundTag tag = chart.state();
+                    tag.putDouble("viewY", view[0]);
+                    tag.putDouble("viewH", view[1]);
+                    chart.load(tag);
+                    return tag;
+                });
+                Gui.waitTicks(5);
+                r = assertEquals("a small view after loading and drawing", small, Gui.onClient(chart::state));
+            }
+            return r;
         } finally {
             Gui.close();
         }

@@ -196,7 +196,9 @@ public class DisplayViewLogicTestSuite extends TestSuite {
         }
         if (!isError(await(logic.setView(10, 0, 1e18, 1e18 + 128, null)), "view out of range"))
             return fail("expected nil, view out of range");
-        return ok(await(logic.setView(10, 0, 1, 2, null))) && host.views == 1
+        if (!ok(await(logic.setView(10, 0, 0.001, 0.0011, null))) || Math.abs(NbtCompat.getDouble(host.view, "viewH") - 1e-4) > 1e-12)
+            return fail("small range of an item/item rate refused");
+        return ok(await(logic.setView(10, 0, 1, 2, null))) && host.views == 2
                 ? pass("extreme views refused, a normal one still applies") : fail("normal view refused afterwards");
     }
 

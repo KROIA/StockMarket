@@ -457,7 +457,16 @@ public class PortSmokeTestSuite extends TestSuite {
             pumpUntil(() -> !view.equals(savedViewport(ctrl, level.registryAccess())), 500); // applyView may be queued
             r = assertEquals("view after applyView with bad values", view, savedViewport(ctrl, level.registryAccess()));
             if (!r.passed()) return r;
-            return pass("views a chart cannot draw are refused and dropped on load");
+            // an item/item rate chart has very small price ranges
+            CompoundTag small = testViewport();
+            small.putDouble("viewY", 0.001);
+            small.putDouble("viewH", 1e-4);
+            ctrl.applyViewport(small.copy());
+            r = assertEquals("small view after applyViewport", small, savedViewport(ctrl, level.registryAccess()));
+            if (!r.passed()) return r;
+            r = assertEquals("small view loaded from a world", small, loadedViewport(tag, small, pos, display, level));
+            if (!r.passed()) return r;
+            return pass("views a chart cannot draw are refused and dropped on load, small ones are kept");
         } finally {
             level.setBlock(pos, before, Block.UPDATE_ALL);
         }

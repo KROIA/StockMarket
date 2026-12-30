@@ -974,14 +974,14 @@ public class CandlestickChart extends StockMarketGuiElement {
         if (!autoScaleY && !isKeyPressed(InputConstants.KEY_LEFT_SHIFT)) {
             autoWidenVertical = false; // SM-368: the user picked the range now
             double newHeight = chartviewRect.height * zoomFactor;
-            if (newHeight < Long.MAX_VALUE && newHeight > 0.1) {
+            if (newHeight < MAX_VIEW_HEIGHT && newHeight > 0.1) {
                 chartviewRect.height = newHeight;
 
                 // Shift the rect so the point under the mouse stays fixed
                 double mouseNormY = (mouseWorldY - chartviewRect.y) / (chartviewRect.height / zoomFactor);
-                chartviewRect.y = Math.max(minViewY(), mouseWorldY - mouseNormY * chartviewRect.height);
+                chartviewRect.y = Math.min(MAX_VIEW_PRICE, Math.max(minViewY(), mouseWorldY - mouseNormY * chartviewRect.height));
             } else {
-                chartviewRect.height = Math.max(Math.min(newHeight, Long.MAX_VALUE), 0.1);
+                chartviewRect.height = Math.max(Math.min(newHeight, MAX_VIEW_HEIGHT), 0.1);
             }
             consumed = true;
         }
@@ -1053,7 +1053,7 @@ public class CandlestickChart extends StockMarketGuiElement {
             // Subtract because dragging right should move the view left
             chartviewRect.x -= worldDeltaX;
             if (!autoScaleY) // SM-420: Y pan disabled while auto-scaling
-                chartviewRect.y = Math.max(minViewY(), chartviewRect.y - worldDeltaY);
+                chartviewRect.y = Math.min(MAX_VIEW_PRICE, Math.max(minViewY(), chartviewRect.y - worldDeltaY));
             if (dy != 0 && !autoScaleY)
                 autoWidenVertical = false; // SM-368: the user picked the range now
 
@@ -1128,9 +1128,10 @@ public class CandlestickChart extends StockMarketGuiElement {
                 && (delta == ClientMarket.candleTimeDeltasFor(false)[0] || delta == ClientMarket.candleTimeDeltasFor(true)[0]);
     }
 
-    // SM-539: limits of a stored or sent view. No real chart gets near them.
+    // SM-539: limits of a stored or sent view. The chart itself must never leave them.
+    // MIN_VIEW_HEIGHT: an item/item rate has steps of 1e-6, so the smallest fitted range is about 1.2e-6.
     private static final double MAX_VIEW_CANDLES = 1e7, MAX_VIEW_X = 1e9, MAX_VIEW_PRICE = 1e15,
-            MIN_VIEW_HEIGHT = 1e-3;
+            MAX_VIEW_HEIGHT = 2 * MAX_VIEW_PRICE, MIN_VIEW_HEIGHT = 1e-7;
 
     /**
      * SM-539: checks a view from a client, a script or a saved world. Every number must be finite, the ranges
@@ -1146,7 +1147,7 @@ public class CandlestickChart extends StockMarketGuiElement {
         double zoom = NbtCompat.getDouble(tag, "zoom");
         // every comparison is false for NaN, so NaN is refused too
         if (!(Math.abs(x) <= MAX_VIEW_X && Math.abs(y) <= MAX_VIEW_PRICE && w > 0 && w <= MAX_VIEW_CANDLES
-                && h >= MIN_VIEW_HEIGHT && h <= 2 * MAX_VIEW_PRICE && zoom > 0 && zoom <= MAX_VIEW_CANDLES))
+                && h >= MIN_VIEW_HEIGHT && h <= MAX_VIEW_HEIGHT && zoom > 0 && zoom <= MAX_VIEW_CANDLES))
             return null;
         CompoundTag checked = new CompoundTag();
         checked.putDouble("viewX", x);
