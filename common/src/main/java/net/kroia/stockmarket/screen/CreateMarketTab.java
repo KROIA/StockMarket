@@ -15,8 +15,10 @@ import net.kroia.stockmarket.screen.index.ItemPickerDialog;
 import net.kroia.stockmarket.screen.index.ManualMarketDialog;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
+import net.kroia.modutilities.gui.GuiColors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -48,7 +50,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
         public static final Component TITLE = Component.translatable(PREFIX + "title");
         public static final Component CREATE_ALL = Component.translatable(PREFIX + "create_all");
         public static final Component SELECTED_ITEMS = Component.translatable(PREFIX + "selected_items");
-        public static final Component SEARCH = Component.translatable(PREFIX + "search");
+        public static final Component SELECT_ALL_NONE = Component.translatable(PREFIX + "select_all.none");
+        public static final Component SEARCH_ITEM = Component.translatable(PREFIX + "search_item");
+        public static final Component SEARCH_CATEGORY = Component.translatable(PREFIX + "search_category");
         public static final Component NO_PRESETS = Component.translatable(PREFIX + "no_presets");
         public static final Component PRICE_LABEL = Component.translatable(PREFIX + "price");
         public static final Component ABUNDANCE_LABEL = Component.translatable(PREFIX + "abundance");
@@ -124,16 +128,18 @@ public class CreateMarketTab extends StockMarketGuiElement {
         categoryListView.setLayout(catLayout);
 
         // SM-410: category search (tooltip explains it; empty = all categories)
-        categorySearchLabel = new Label(Texts.SEARCH.getString());
+        categorySearchLabel = new Label(Texts.SEARCH_CATEGORY.getString());
         categorySearchLabel.setAlignment(Label.Alignment.LEFT);
         categorySearchField = new TextBox();
+        categorySearchField.setMaxChars(50);
         categorySearchField.setHoverTooltipSupplier(() -> Texts.CATEGORY_SEARCH_TOOLTIP.getString());
         categorySearchField.setOnTextChanged(s -> buildCategoryButtons());
 
         // Search bar
-        searchLabel = new Label(Texts.SEARCH.getString());
+        searchLabel = new Label(Texts.SEARCH_ITEM.getString());
         searchLabel.setAlignment(Label.Alignment.RIGHT);
         searchField = new TextBox();
+        searchField.setMaxChars(50);
         searchField.setOnTextChanged(s -> rebuildItemGrid());
 
         // Item grid (scrollable)
@@ -150,7 +156,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         // selected. Guards against the brief window between construction and
         // the async category load returning.
         selectAllButton = new Button(Texts.SELECT_ALL.getString(), this::onSelectAllClicked);
-        selectAllButton.setEnabled(false);
+        selectAllButton.setInteractive(false);
         // Deselect-all is always enabled per admin request — clearing an already-empty
         // selection is a harmless no-op, so gating the button just gets in the way.
         deselectAllButton = new Button(Texts.DESELECT_ALL.getString(), this::onDeselectAllClicked);
@@ -166,9 +172,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         selectedItemsView.setLayout(selectedLayout);
 
         createButton = new Button(Texts.CREATE_ALL.getString(), this::onCreateAllClicked);
-        createButton.setBackgroundColor(0xFF2d8a4e);
-        createButton.setHoverColor(0xFF238b40);
-        createButton.setPressedColor(0xFF1a6b30);
+        GuiColors.setButtonColor(createButton, GuiColors.POSITIVE);
 
         clearButton = new Button(Texts.CLEAR_SELECTION.getString(), this::onClearSelectionClicked);
 
@@ -306,14 +310,14 @@ public class CreateMarketTab extends StockMarketGuiElement {
         itemGridView.removeChilds();
 
         if (selectedCategory == null) {
-            selectAllButton.setEnabled(false);
+            selectAllButton.setInteractive(false);
             // Deselect-all stays enabled unconditionally — see button construction.
             return;
         }
 
         MarketPresetCategory category = findCategory(selectedCategory);
         if (category == null) {
-            selectAllButton.setEnabled(false);
+            selectAllButton.setInteractive(false);
             return;
         }
 
@@ -362,7 +366,9 @@ public class CreateMarketTab extends StockMarketGuiElement {
 
         // Select-all only enables when there's something in the category to add.
         // Deselect-all stays enabled unconditionally (harmless no-op on empty).
-        selectAllButton.setEnabled(selectableInCategory > 0);
+        selectAllButton.setInteractive(selectableInCategory > 0);
+        String reason = selectableInCategory > 0 ? "" : Texts.SELECT_ALL_NONE.getString(); // SM-550
+        selectAllButton.setHoverTooltipSupplier(() -> reason);
     }
 
     /**
@@ -390,6 +396,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         // Copy since we'll modify during iteration
         List<Map.Entry<String, MarketPreset>> toCreate = new ArrayList<>(selectedPresets.entrySet());
 
+        List<String> failed = Collections.synchronizedList(new ArrayList<>()); // SM-550: shown to the admin
         // Collect all creation futures so we fire the callback only once when all complete
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         AtomicBoolean anyCreated = new AtomicBoolean(false);
@@ -419,14 +426,20 @@ public class CreateMarketTab extends StockMarketGuiElement {
                             selectedListDirty = true;
                         });
                     } else {
-                        warn("Failed to create market for " + preset.getItemId());
+                        failed.add(preset.getItemId());
                     }
                 })
-            );
+            ).exceptionally(e -> {
+                failed.add(preset.getItemId());
+                return null;
+            });
             futures.add(future);
         }
 
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).thenRun(() -> {
+            if (!failed.isEmpty())
+                Minecraft.getInstance().execute(() -> ScreenNotice.show(
+                        Component.translatable(Texts.PREFIX + "create_failed", String.join(", ", failed))));
             if (anyCreated.get()) {
                 Minecraft.getInstance().execute(() -> {
                     refreshExistingMarkets();
@@ -434,6 +447,10 @@ public class CreateMarketTab extends StockMarketGuiElement {
                 });
             }
         });
+    }
+
+    private static String onOff(boolean value) {
+        return Component.translatable(Texts.PREFIX + (value ? "on" : "off")).getString();
     }
 
     /**
@@ -675,7 +692,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         for (int i = 0; i < categoryButtons.size(); i++) {
             boolean selected = i < visibleCategories.size()
                     && visibleCategories.get(i).getCategory().equals(selectedCategory);
-            categoryButtons.get(i).setBackgroundColor(selected ? 0xFF4a6fa5 : Button.DEFAULT_BACKGROUND_COLOR);
+            categoryButtons.get(i).setBackgroundColor(selected ? GuiColors.SELECTED : Button.DEFAULT_BACKGROUND_COLOR);
         }
     }
 
@@ -704,7 +721,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
 
         // Middle column: search bar on top, Select-all/Deselect-all row
         // beneath it, then the item grid filling the rest.
-        int searchLabelWidth = 50;
+        int searchLabelWidth = searchLabel.getTextWidth(searchLabel.getText()) + 4;
         searchLabel.setBounds(midX, padding, searchLabelWidth, 15);
         searchField.setBounds(searchLabel.getRight() + spacing, padding, midWidth - searchLabelWidth - spacing, 15);
 
@@ -768,8 +785,6 @@ public class CreateMarketTab extends StockMarketGuiElement {
             }
             String finalTooltip = tooltip;
             setHoverTooltipSupplier(() -> finalTooltip);
-            setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
-            setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
             setShowTooltip(false); // Disable item tooltip, use custom one
         }
 
@@ -799,10 +814,10 @@ public class CreateMarketTab extends StockMarketGuiElement {
      */
     private class SelectedItemEntry extends StockMarketGuiElement {
         // One line per preset setting: bullet + name at full font, value at reduced font
-        // (matches StockMarketGuiElement.hoverToolTipFontSize, the codebase's standard for
+        // (0.8, the codebase's standard for
         // subordinate text). Four settings → four rows + the top name/remove row.
         private static final int BULLET_ROW_HEIGHT = 10;
-        private static final float VALUE_FONT_SCALE = StockMarketGuiElement.hoverToolTipFontSize;
+        private static final float VALUE_FONT_SCALE = 0.8f;
 
         private final ItemView itemView;
         private final Label nameLabel;
@@ -837,12 +852,12 @@ public class CreateMarketTab extends StockMarketGuiElement {
 
             orderbookNameLabel = new Label("- " + Texts.ORDERBOOK_ENABLED_LABEL.getString() + ":");
             orderbookNameLabel.setTextFontScale(VALUE_FONT_SCALE);
-            orderbookValueLabel = new Label(String.valueOf(preset.isOrderbookEnabled()));
+            orderbookValueLabel = new Label(onOff(preset.isOrderbookEnabled()));
             orderbookValueLabel.setTextFontScale(VALUE_FONT_SCALE);
 
             autosubNameLabel = new Label("- " + Texts.IGNORE_PLUGIN_AUTOSUBSCRIBE_LABEL.getString() + ":");
             autosubNameLabel.setTextFontScale(VALUE_FONT_SCALE);
-            autosubValueLabel = new Label(String.valueOf(preset.isIgnorePluginAutosubscribe()));
+            autosubValueLabel = new Label(onOff(!preset.isIgnorePluginAutosubscribe())); // SM-551: shown inverted
             autosubValueLabel.setTextFontScale(VALUE_FONT_SCALE);
 
             removeButton = new Button("x", () -> {
@@ -850,8 +865,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
                 itemGridDirty = true;
                 selectedListDirty = true;
             });
-            removeButton.setBackgroundColor(0xFFe8711c);
-            removeButton.setHoverColor(0xFFe04c12);
+            GuiColors.setButtonColor(removeButton, GuiColors.DANGER);
 
             addChild(itemView);
             addChild(nameLabel);

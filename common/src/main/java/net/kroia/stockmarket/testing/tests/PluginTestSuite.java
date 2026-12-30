@@ -159,6 +159,7 @@ public class PluginTestSuite extends TestSuite {
         // SM-329: plugin manager logger switch (request path, save data, old saves)
         addTest("pluginManagerLogger_setViaClientRequest", this::test_pluginManagerLogger_setViaClientRequest);
         addTest("pluginManagerLogger_loadsFromSave_oldSaveOff", this::test_pluginManagerLogger_loadsFromSave);
+        addTest("missingPluginType_dataKept", this::test_missingPluginType_dataKept); // SM-545
 
         // TargetPriceBot scenarios
         addTest("targetPriceBot_noOvershootAfterWindup", this::test_targetPriceBot_noOvershootAfterWindup);
@@ -2054,8 +2055,12 @@ public class PluginTestSuite extends TestSuite {
 
     /** Golden hash of the scripted flow series over all {@link #GOLDEN_SCALES} x flow x calculator x maxMult configs. */
     private static final long GOLDEN_SCRIPT_HASH = 0x7ca4b1a5d1bba416L;
+    // SM-554: price path and pumper profit are checked apart, so a change of money can't hide one of the path.
+    // Before SM-554 the one golden value 0x0e4ab53190bfaf9d was goldenMix(path hash, profit).
     /** Golden hash of the t208 diamond_default pump30 price path (volatility scale 0, book refill on). */
-    private static final long GOLDEN_PUMP_HASH = 0x0e4ab53190bfaf9dL;
+    private static final long GOLDEN_PUMP_PATH_HASH = 0x130041d1ff2d7de7L; // SM-554: solved from the old value: same path before the rounding change (TR-0849)
+    /** The pumper's profit of that run (real money, exact). */
+    private static final double GOLDEN_PUMP_PROFIT = -2455943.16; // SM-554: was -2455943.33
     /** Volatility scales of the golden configs (they enter the flow capacity as 1 + scale). */
     private static final float[] GOLDEN_SCALES = {0f, 0.3f, 1.5f};
 
@@ -2146,24 +2151,25 @@ public class PluginTestSuite extends TestSuite {
             market.test_setCurrentMarketPrice(originalPrice);
             market.resetNetPlayerItemFlow();
         }
-        long pump = 1125899906842597L;
+        long pumpPath = 1125899906842597L;
+        double pumpProfit;
         harnessRefill = true;
         harnessAnchor = false;
         try {
             ReplaySetup s = t208Market("diamond_default");
             PlayersResult r = replayPlayers(s, T208_WARMUP, 0, null, 0, null, true, t208Scenario("pump30", s.maxOrder()).plans());
-            for (float p : r.pricePath()) pump = 31 * pump + Float.floatToIntBits(p);
-            for (double p : r.profit()) pump = goldenMix(pump, p);
+            for (float p : r.pricePath()) pumpPath = 31 * pumpPath + Float.floatToIntBits(p);
+            pumpProfit = r.profit()[0]; // one plan, one player
             out.append(String.format(Locale.ROOT, " pump30 ticks %d end %.6g profit %.6g", r.pricePath().length, r.endPrice(), r.profit()[0]));
         } finally {
             harnessRefill = false;
             harnessAnchor = null;
         }
-        String hashes = String.format(Locale.ROOT, "script %016x pump %016x;", script, pump);
+        String hashes = String.format(Locale.ROOT, "script %016x pumpPath %016x pumpProfit %s;", script, pumpPath, pumpProfit);
         StockMarketMod.LOGGER.info("[T-213 golden] {}{}", hashes, out);
-        if (script != GOLDEN_SCRIPT_HASH || pump != GOLDEN_PUMP_HASH)
-            return fail(String.format(Locale.ROOT, "golden mismatch (expected script %016x pump %016x): ", GOLDEN_SCRIPT_HASH,
-                    GOLDEN_PUMP_HASH) + hashes + out);
+        if (script != GOLDEN_SCRIPT_HASH || pumpPath != GOLDEN_PUMP_PATH_HASH || pumpProfit != GOLDEN_PUMP_PROFIT)
+            return fail(String.format(Locale.ROOT, "golden mismatch (expected script %016x pumpPath %016x pumpProfit %s): ",
+                    GOLDEN_SCRIPT_HASH, GOLDEN_PUMP_PATH_HASH, GOLDEN_PUMP_PROFIT) + hashes + out);
         return pass(hashes + out);
     }
 
@@ -5506,6 +5512,39 @@ public class PluginTestSuite extends TestSuite {
             if (!r.passed()) return r;
         }
         return pass("missing flag loads off, true/false load as saved");
+    }
+
+    /** SM-545: the saved data of a plugin whose mod is missing survives any number of loads and saves unchanged. */
+    private TestResult test_missingPluginType_dataKept() {
+        CompoundTag unknown = new CompoundTag();
+        unknown.putString("pluginTypeID", "sm545_missing_plugin_type");
+        unknown.putString("name", "Add-on plugin");
+        CompoundTag data = new CompoundTag();
+        data.putLong("counter", 42);
+        unknown.put("pluginData", data);
+        CompoundTag flags = new CompoundTag();
+        flags.putBoolean("newsPluginAutoCreateDone", true);
+        flags.putBoolean("netFlowPluginMigrationDone", true);
+        ListTag plugins = new ListTag();
+        plugins.add(unknown.copy());
+        ListTag managerData = new ListTag();
+        managerData.add(flags);
+        java.util.Map<String, ListTag> save = new java.util.HashMap<>();
+        save.put("plugins", plugins);
+        save.put("managerData", managerData);
+        for (int i = 1; i <= 2; i++) {
+            ServerPluginManager fresh = new ServerPluginManager();
+            fresh.load(save);
+            if (!fresh.getPlugins().isEmpty()) return fail("a plugin was created");
+            save = new java.util.HashMap<>();
+            fresh.save(save);
+            ListTag saved = save.get("plugins");
+            TestResult r = assertEquals("saved plugins after round " + i, 1, saved.size());
+            if (!r.passed()) return r;
+            r = assertEquals("saved data after round " + i, unknown, saved.get(0));
+            if (!r.passed()) return r;
+        }
+        return pass("the data of the missing plugin is kept");
     }
 
     // ── MU-181 news recovery simulation ─────────────────────────────────────

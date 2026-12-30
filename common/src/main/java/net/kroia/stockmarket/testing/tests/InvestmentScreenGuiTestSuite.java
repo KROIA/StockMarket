@@ -1,9 +1,22 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.stockmarket.screen.investment.InvestmentIndices;
+import net.kroia.stockmarket.networking.request.IndexPresetRequest;
+import net.kroia.stockmarket.screen.index.IndexSettingsScreen;
+import net.kroia.stockmarket.screen.index.IndexDeleteDialog;
+import net.kroia.stockmarket.screen.index.IndexClient;
 import net.kroia.banksystem.api.bank.IServerBank;
 import net.kroia.banksystem.api.bankaccount.IServerBankAccount;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.CheckBox;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
+import net.kroia.stockmarket.screen.MarketManagementScreen;
+import net.kroia.stockmarket.screen.custom.DisplayConfigScreen;
+import net.kroia.stockmarket.screen.index.ManualMarketDialog;
+import net.kroia.stockmarket.minecraft.entity.custom.StockMarketDisplayBlockEntity;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
@@ -49,6 +62,7 @@ import net.kroia.testkit.gui.Screenshots;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -98,6 +112,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         // SM-441: portfolio view, history tables, sorting, statistics
         addTest("portfolio_opens_with_key_widgets", () -> portfolio(false, this::test_portfolioWidgets));
         addTest("portfolio_history_and_fills_after_closed_trade", () -> portfolio(true, this::test_portfolioHistory));
+        addTest("portfolio_long_item_name_not_shortened", () -> portfolio(false, this::test_itemNameFits)); // SM-550
         addTest("portfolio_sorting_reorders_rows", () -> portfolio(false, this::test_portfolioSorting));
         addTest("portfolio_statistics_match_server", () -> portfolio(true, this::test_portfolioStatistics));
         // SM-442: investment settings screen and the switch-off warning
@@ -120,7 +135,26 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         addTest("create_index_manual_market_keeps_item_data", () -> settingsTest(this::test_manualMarketItemData));
         addTest("preset_category_rename_delete_shows_in_create_markets", () -> settingsTest(this::test_categoryChangesShown));
         // SM-530: the news filter box
+        // SM-550..552: admin screens
+        addTest("market_settings_maintenance_applies_at_once_and_save_keeps_it", () -> settingsTest(this::test_maintenanceAtOnce));
+        addTest("preset_autosubscribe_box_is_inverse_of_stored_flag", () -> settingsTest(this::test_presetAutosubscribeBox));
+        addTest("create_markets_shows_autosubscribe_inverted", () -> settingsTest(this::test_createMarketsAutosubscribe));
+        addTest("manual_market_autosubscribe_box_is_inverse_of_stored_flag", () -> settingsTest(this::test_manualAutosubscribeBox));
+        addTest("display_setup_save_needs_a_market", () -> settingsTest(this::test_displaySave));
         addTest("news_filter_finds_displayed_name_and_enchantment", () -> settingsTest(this::test_newsFilter));
+        addTest("market_settings_close_asks_only_with_unsaved_changes", () -> settingsTest(this::test_unsavedMarketSettings));
+        addTest("preset_editor_tab_change_asks_only_with_unsaved_edits", () -> settingsTest(this::test_unsavedPresets));
+        addTest("maintenance_of_all_markets_asks_first", () -> settingsTest(this::test_maintenanceAllAsks));
+        addTest("news_clear_asks_first", () -> settingsTest(this::test_clearNewsAsks));
+        addTest("display_setup_close_asks_only_after_a_change", () -> settingsTest(this::test_unsavedDisplaySetup));
+        addTest("market_settings_reset_button_keeps_typed_values", () -> settingsTest(this::test_resetKeepsEdits));
+        addTest("index_settings_save_on_close_leaves_no_subscription", () -> settingsTest(this::test_indexSaveOnClose));
+        addTest("index_template_delete_keeps_edits_unselected", () -> settingsTest(this::test_templateDeleteWithEdits));
+        addTest("display_setup_refused_save_stays_open", () -> settingsTest(this::test_displayRefusedSave));
+        addTest("display_setup_late_save_keeps_newer_choice", () -> settingsTest(this::test_displayLateSave));
+        addTest("index_switch_keeps_typed_name", () -> settingsTest(this::test_indexSwitchKeepsName));
+        addTest("index_delete_waits_for_the_confirm", () -> settingsTest(this::test_indexDeleteAsks));
+        addTest("index_template_replace_and_delete_ask", () -> settingsTest(this::test_templateAsks));
     }
 
     /** Everything the test sets up on the integrated server, and what it restores. */
@@ -206,7 +240,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 return fail("margin mode not fixed in the panel after the fill");
             return pass("short of " + size + " opened through the panel");
         } finally {
-            Gui.close();
+            discardScreen();
             try {
                 await(server.submit(() -> tearDown(setup)), WAIT_MS);
             } catch (RuntimeException ignored) {
@@ -292,7 +326,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         } catch (Exception e) {
             return fail("exception: " + e);
         } finally {
-            Gui.close();
+            discardScreen();
             try {
                 await(server.submit(() -> tearDown(setup)), WAIT_MS);
             } catch (RuntimeException ignored) {
@@ -464,7 +498,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         } catch (Exception e) {
             return fail("exception: " + e);
         } finally {
-            Gui.close();
+            discardScreen();
             try {
                 await(server.submit(() -> tearDown(setup)), WAIT_MS);
             } catch (RuntimeException ignored) {
@@ -574,6 +608,32 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         return pass("price column sorts the pending orders ascending, then descending");
     }
 
+    /** SM-550: in a table as wide as at 1920x1080, a long item name is shown in full (German titles). */
+    private TestResult test_itemNameFits(Ctx c) {
+        InvestmentPortfolioView v = c.view();
+        // the cell shows the item's own name, so the row needs a real item with a long one
+        ItemID item = itemId(new ItemStack(net.minecraft.world.item.Items.POLISHED_BLACKSTONE));
+        String name = Gui.onClient(() -> InvestmentIndices.name(item));
+        if (name.length() < "Industry Metals".length()) return fail("item name too short for this test: " + name);
+        String shown = LangTextInGameTestSuite.withLanguage("de_de", () -> Gui.onClient(() -> {
+            try { // in one client task: no snapshot can replace the row in between
+                var set = InvestmentPortfolioView.class.getDeclaredMethod("setPositions", List.class);
+                set.setAccessible(true);
+                set.invoke(v, List.of(new InvestmentPortfolioView.PositionRow(item, name, false, 2,
+                        500, 16320, 18599, 11395, 100000, -134926, "1 TP")));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+            v.getPositionsList().getParent().setBounds(0, 0, 620, 200);
+            List<GuiElement> all = new java.util.ArrayList<>(v.getPositionsList().getChilds());
+            for (int i = 0; i < all.size(); i++) all.addAll(all.get(i).getChilds());
+            for (GuiElement e : all)
+                if (e instanceof Label l && name.equals(l.getText())) return l.getDisplayedText();
+            return "no row";
+        }));
+        return assertEquals("item name as shown", name, shown);
+    }
+
     private static List<Long> prices(InvestmentPortfolioView v) {
         return v.getShownPending().stream().map(InvestmentPortfolioView.PendingRow::price).toList();
     }
@@ -660,7 +720,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         } catch (Exception e) {
             return fail("exception: " + e);
         } finally {
-            Gui.close();
+            discardScreen();
             try {
                 await(server.submit(() -> {
                     backend().SERVER_SETTINGS.INVESTMENT.LEVERAGE_LIST.set(leverageBefore);
@@ -1254,11 +1314,731 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
                 return fail("the Create Index tab does not find the book's new market");
             return pass("the manual market belongs to the enchanted book");
         } finally {
-            Gui.close();
+            discardScreen();
             await(c.server().submit(() -> {
                 if (markets.marketExists(id)) markets.deleteMarket(id);
                 if (!hadPlain && markets.marketExists(plain)) markets.deleteMarket(plain);
             }), WAIT_MS);
+        }
+    }
+
+    /** SM-551: the maintenance box acts without Save, and a later Save keeps the market's state. */
+    private TestResult test_maintenanceAtOnce(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        var client = StockMarketModBackend.getClientInstances();
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS))
+            Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS))
+            return fail("the client does not know the fixture market");
+        String problem = openManagement(null);
+        if (problem != null) return fail(problem);
+        show(() -> new MarketManagementScreen((ManagementScreen) ClientCompat.screen(), id));
+        if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+        Object widget = field(Gui.onClient(() -> ClientCompat.screen()), "marketSettingsWidget");
+        if (!Gui.waitUntil(() -> field(widget, "savedFormState") != null, DATA_TICKS)) return fail("the settings never arrived");
+        CheckBox box = (CheckBox) field(widget, "maintenanceCheckBox");
+        java.util.function.Supplier<net.kroia.stockmarket.stockmarket.market.MarketSettings> settings =
+                () -> backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings(); // read anew each time: a Save may replace the object
+
+        problem = click(box);
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> settings.get().maintenance)) return fail("maintenance not set without Save");
+
+        TextBox maxOrder = (TextBox) field(widget, "maxOrderTextBox");
+        Button save = (Button) field(widget, "applyButton");
+        Gui.onClient(() -> maxOrder.setText("1234"));
+        scrollIntoList(save);
+        problem = click(save);
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> settings.get().maxOrderVolume == 1234)) return fail("Save did not store the max order size");
+        if (!await(c.server().submit(() -> settings.get().maintenance), WAIT_MS)) return fail("Save changed maintenance back");
+
+        // switched off elsewhere while the screen is open: the box follows, and Save does not switch it on again
+        await(c.server().submit(() -> { settings.get().maintenance = false; return null; }), WAIT_MS);
+        if (!Gui.waitUntil(() -> !box.isChecked(), DATA_TICKS)) return fail("the box does not follow the server");
+        Gui.onClient(() -> maxOrder.setText("4321"));
+        problem = click(save);
+        if (problem != null) return fail(problem);
+        if (!waitServer(c.server(), () -> settings.get().maxOrderVolume == 4321)) return fail("the second Save did not arrive");
+        return assertFalse("Save sent the old maintenance state", await(c.server().submit(() -> settings.get().maintenance), WAIT_MS));
+    }
+
+    private static final String SUBSCRIBE_CATEGORY = "GuiTestSubscribe";
+
+    private void saveSubscribeCategory(MarketPreset... presets) {
+        await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER
+                .saveCategoryAsync(new MarketPresetCategory(SUBSCRIBE_CATEGORY, new ArrayList<>(List.of(presets))))), WAIT_MS);
+    }
+
+    private void deleteSubscribeCategory() {
+        await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER
+                .deleteCategoryAsync(SUBSCRIBE_CATEGORY)), WAIT_MS);
+    }
+
+    /** @return the stored "ignore plugin autosubscribe" flag of the test category's preset */
+    private boolean storedIgnore() {
+        return await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER.getCategoriesAsync()), WAIT_MS)
+                .stream().filter(p -> p.getCategory().equals(SUBSCRIBE_CATEGORY))
+                .findFirst().orElseThrow().getPresets().get(0).isIgnorePluginAutosubscribe();
+    }
+
+    /** SM-551: in the preset editor a checked box stores "do not ignore", an unchecked one "ignore". */
+    private TestResult test_presetAutosubscribeBox(Ctx2 c) throws Exception {
+        try {
+            saveSubscribeCategory(new MarketPreset("minecraft:dead_bush", null, 10f, 100f));
+            String problem = openManagement("gui.stockmarket.management_screen.tab_presets");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object editor = field(Gui.onClient(() -> ClientCompat.screen()), "presetEditorTab");
+            Button category = categoryButton(editor, SUBSCRIBE_CATEGORY);
+            if (category == null) return fail("the test category is not listed");
+            scrollIntoList(category);
+            problem = click(category);
+            if (problem != null) return fail(problem);
+            ListView rows = (ListView) field(editor, "itemGridView");
+            for (boolean checked : new boolean[]{false, true}) {
+                Gui.waitTicks(SETTLE_TICKS);
+                Object row = Gui.onClient(() -> rows.getChilds().get(0));
+                CheckBox box = (CheckBox) field(row, "autosubscribeCheckBox");
+                if (box.isChecked() == checked) return fail("the box does not show the stored flag");
+                problem = click(box);
+                if (problem != null) return fail(problem);
+                problem = click((Button) field(editor, "saveButton"));
+                if (problem != null) return fail(problem);
+                Gui.waitTicks(SETTLE_TICKS);
+                if (storedIgnore() == checked) return fail("box " + (checked ? "checked" : "unchecked") + " stored ignore=" + checked);
+            }
+            return pass("checked stores ignore=false, unchecked ignore=true");
+        } finally {
+            discardScreen();
+            deleteSubscribeCategory();
+        }
+    }
+
+    private static Button categoryButton(Object tab, String name) {
+        return Gui.onClient(() -> ((List<?>) field(tab, "categoryButtons")).stream().map(b -> (Button) b)
+                .filter(b -> b.getText().equals(name)).findFirst().orElse(null));
+    }
+
+    /** SM-551: Create Markets has no box; its "Plugins subscribe automatically" value is the inverse of the flag. */
+    private TestResult test_createMarketsAutosubscribe(Ctx2 c) throws Exception {
+        try {
+            saveSubscribeCategory(new MarketPreset("minecraft:dead_bush", null, 10f, 100f, true, false),
+                    new MarketPreset("minecraft:cobweb", null, 10f, 100f, true, true));
+            String problem = openManagement("gui.stockmarket.create_market_tab.title");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object tab = field(Gui.onClient(() -> ClientCompat.screen()), "createMarketTab");
+            Button category = categoryButton(tab, SUBSCRIBE_CATEGORY);
+            if (category == null) return fail("the test category is not listed");
+            scrollIntoList(category);
+            problem = click(category);
+            if (problem != null) return fail(problem);
+            problem = click((Button) field(tab, "selectAllButton"));
+            if (problem != null) return fail(problem);
+            Gui.waitTicks(SETTLE_TICKS);
+            ListView selected = (ListView) field(tab, "selectedItemsView");
+            List<String> values = Gui.onClient(() -> selected.getChilds().stream()
+                    .map(e -> ((Label) field(e, "autosubValueLabel")).getText()).sorted().toList());
+            if (values.size() != 2) return skip("one of the test items already has a market");
+            return assertEquals("one on, one off",
+                    java.util.stream.Stream.of(translate("gui.stockmarket.create_market_tab.on"),
+                            translate("gui.stockmarket.create_market_tab.off")).sorted().toList(), values);
+        } finally {
+            discardScreen();
+            deleteSubscribeCategory();
+        }
+    }
+
+    /** SM-551: the manual market dialog starts checked and stores the inverse of its box. */
+    private TestResult test_manualAutosubscribeBox(Ctx2 c) throws Exception {
+        var markets = backend().MARKET_MANAGER.getSync();
+        ItemStack[] stacks = {new ItemStack(Items.DEAD_BUSH), new ItemStack(Items.COBWEB)};
+        List<ItemID> created = new ArrayList<>();
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            ManagementScreen parent = (ManagementScreen) Gui.onClient(() -> ClientCompat.screen());
+            for (int i = 0; i < stacks.length; i++) {
+                ItemStack stack = stacks[i];
+                boolean ignore = i == 1;
+                ItemID id = itemId(stack);
+                if (await(c.server().submit(() -> markets.marketExists(id)), WAIT_MS)) return skip("a test item already has a market");
+                created.add(id);
+                boolean[] done = {false};
+                Gui.onClient(() -> ClientCompat.setScreen(new ManualMarketDialog(parent, stack, ok -> done[0] = true)));
+                Gui.waitTicks(SETTLE_TICKS);
+                Object dialog = Gui.onClient(() -> ClientCompat.screen());
+                CheckBox box = (CheckBox) field(dialog, "autoSubscribe");
+                if (!box.isChecked()) return fail("the box does not start checked");
+                if (ignore) {
+                    problem = click(box);
+                    if (problem != null) return fail(problem);
+                }
+                problem = clickText(translate("gui.stockmarket.index_admin.manual.create"));
+                if (problem != null) return fail(problem);
+                if (!Gui.waitUntil(() -> done[0], DATA_TICKS)) return fail("the dialog did not finish");
+                boolean stored = await(c.server().submit(() -> backend().MARKET_MANAGER.getServerMarketManager()
+                        .getServerMarket(id).getSettings().ignorePluginAutosubscribe), WAIT_MS);
+                if (stored != ignore) return fail("box " + (ignore ? "unchecked" : "checked") + " stored ignore=" + stored);
+            }
+            return pass("checked stores ignore=false, unchecked ignore=true");
+        } finally {
+            discardScreen();
+            await(c.server().submit(() -> {
+                for (ItemID id : created)
+                    if (markets.marketExists(id)) markets.deleteMarket(id);
+            }), WAIT_MS);
+        }
+    }
+
+    /** SM-551: the display setup's Save is greyed until a market is chosen. */
+    private TestResult test_displaySave(Ctx2 c) {
+        ItemID id = c.setup().market;
+        for (ItemID chosen : new ItemID[]{null, id}) {
+            boolean interactive = Gui.onClient(() -> new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                    StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, chosen, null).getSaveButton().isInteractive());
+            if (interactive != (chosen != null))
+                return fail(chosen == null ? "Save is clickable without a market" : "Save is not clickable with a market");
+        }
+        return pass("Save needs a market");
+    }
+
+    // ── SM-550: questions and unsaved changes ────────────────────────────────
+
+    /** @return true once a question is open; false if none opened within {@link #SETTLE_TICKS} */
+    private static boolean questionOpen() {
+        return Gui.waitUntil(() -> ClientCompat.screen() instanceof QuestionScreen, SETTLE_TICKS);
+    }
+
+    /** Presses a button of the open question by its ModUtilities word ("cancel", "save", "discard"). */
+    private static String answer(String word) {
+        Object question = currentScreen();
+        String problem = clickText(translate("gui.modutilities." + word));
+        if (problem == null && !Gui.waitUntil(() -> ClientCompat.screen() != question, DATA_TICKS))
+            problem = "'" + word + "' did not close the question";
+        return problem;
+    }
+
+    /** "Unsaved changes" has no Cancel button: Escape stays on the screen. */
+    private static String stay() {
+        Gui.key(Keys.ESCAPE);
+        return Gui.waitUntil(() -> !(ClientCompat.screen() instanceof QuestionScreen), DATA_TICKS) ? null : "Escape did not close the question";
+    }
+
+    /** Opens a screen built on the client thread and waits for its first layout, like {@link Gui#open}. */
+    private static void show(java.util.function.Supplier<net.minecraft.client.gui.screens.Screen> screen) {
+        Gui.onClient(() -> ClientCompat.setScreen(screen.get()));
+        Gui.waitTicks(1);
+    }
+
+    /** Like {@link Gui#waitUntil}, for a condition that runs on the test thread (it asks the server or uses Gui). */
+    private static boolean poll(java.util.function.BooleanSupplier condition) {
+        for (int i = 0; i < DATA_TICKS; i++) {
+            if (condition.getAsBoolean()) return true;
+            Gui.waitTicks(1);
+        }
+        return condition.getAsBoolean();
+    }
+
+    /** Teardown: drops the screen without the unsaved question a changed one would ask (SM-550). */
+    private static void discardScreen() {
+        Gui.onClient(() -> ClientCompat.setScreen(null));
+    }
+
+    private static void closeScreen() {
+        Gui.onClient(() -> ClientCompat.screen().onClose());
+    }
+
+    private static Object currentScreen() {
+        return Gui.onClient(() -> ClientCompat.screen());
+    }
+
+    /** Market settings: closing asks only with unsaved changes; Cancel keeps them, Discard drops, Save stores. */
+    private TestResult test_unsavedMarketSettings(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        var client = StockMarketModBackend.getClientInstances();
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS))
+            Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS))
+            return fail("the client does not know the fixture market");
+        java.util.function.LongSupplier stored = () -> await(c.server().submit(() ->
+                backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings().maxOrderVolume), WAIT_MS);
+        long before = stored.getAsLong();
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            Object management = currentScreen();
+            for (String choice : new String[]{null, "discard", "save"}) {
+                show(() -> new MarketManagementScreen((ManagementScreen) management, id));
+                if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+                Object screen = currentScreen();
+                Object widget = field(screen, "marketSettingsWidget");
+                if (!Gui.waitUntil(() -> field(widget, "savedFormState") != null, DATA_TICKS)) return fail("the settings never arrived");
+                if (choice == null) {
+                    closeScreen();
+                    if (questionOpen()) return fail("asked although nothing was changed");
+                    continue;
+                }
+                TextBox maxOrder = (TextBox) field(widget, "maxOrderTextBox");
+                Gui.onClient(() -> maxOrder.setText("2468"));
+                closeScreen();
+                if (!questionOpen()) return fail("closed with unsaved changes without asking");
+                problem = stay();
+                if (problem != null) return fail(problem);
+                if (currentScreen() != screen || !"2468".equals(Gui.onClient(maxOrder::getText))) return fail("Cancel lost the edit");
+                closeScreen();
+                if (!questionOpen()) return fail("no question the second time");
+                problem = answer(choice);
+                if (problem != null) return fail(problem);
+                if (!Gui.waitUntil(() -> ClientCompat.screen() == management, DATA_TICKS)) return fail(choice + " did not close");
+                if (choice.equals("save")) {
+                    if (stored.getAsLong() != 2468) return fail("Save did not store");
+                } else if (stored.getAsLong() != before) return fail("Discard stored the edit");
+            }
+            return pass("asks only with changes; Cancel, Discard and Save do what they say");
+        } finally {
+            discardScreen();
+        }
+    }
+
+    /** SM-550: "reset net flow" acts at once and must not drop a value typed beside it. */
+    private TestResult test_resetKeepsEdits(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        var client = StockMarketModBackend.getClientInstances();
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, SETTLE_TICKS))
+            Gui.onClient(() -> { client.MARKET_MANAGER.requestMarkets(); });
+        if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(id) != null, DATA_TICKS))
+            return fail("the client does not know the fixture market");
+        try {
+            await(c.server().submit(() -> {
+                backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).setNetPlayerItemFlow(5_000_000L);
+                return null;
+            }), WAIT_MS);
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            Object management = currentScreen();
+            show(() -> new MarketManagementScreen((ManagementScreen) management, id));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object widget = field(currentScreen(), "marketSettingsWidget");
+            if (!Gui.waitUntil(() -> field(widget, "savedFormState") != null, DATA_TICKS)) return fail("the settings never arrived");
+            TextBox maxOrder = (TextBox) field(widget, "maxOrderTextBox");
+            Gui.onClient(() -> maxOrder.setText("2468"));
+            Label flow = (Label) field(widget, "netFlowValueLabel");
+            String shownFlow = Gui.onClient(flow::getText);
+            problem = click((Button) field(widget, "resetNetFlowButton"));
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> !shownFlow.equals(flow.getText()), DATA_TICKS)) return fail("the net flow was not reset");
+            return assertEquals("the typed max order volume", "2468", Gui.onClient(maxOrder::getText));
+        } finally {
+            discardScreen();
+        }
+    }
+
+    /** SM-550: the switches of the index settings act at once and must not drop a typed name. */
+    private TestResult test_indexSwitchKeepsName(Ctx2 c) throws Exception {
+        int index = createIndex(c.server(), c.setup().market);
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            Object management = currentScreen();
+            show(() -> new IndexSettingsScreen((ManagementScreen) management, index));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            TextBox name = (TextBox) field(screen, "nameBox");
+            if (!Gui.waitUntil(() -> field(screen, "info") != null, DATA_TICKS)) return fail("the index never arrived");
+            CheckBox box = (CheckBox) field(screen, "maintenance");
+            Object shown = field(screen, "info");
+            Gui.onClient(() -> name.setText("Typed name"));
+            problem = click(box);
+            if (problem != null) return fail(problem);
+            // the reload after the server's answer replaces the shown info
+            if (!Gui.waitUntil(() -> field(screen, "info") != null && field(screen, "info") != shown, DATA_TICKS))
+                return fail("no reload after the switch");
+            return assertEquals("the typed name", "Typed name", Gui.onClient(name::getText));
+        } finally {
+            discardScreen();
+            retireIndex(c.server(), index);
+        }
+    }
+
+    /** SM-550: "Save" in the close question; the reload's late answer must not subscribe the closed screen again. */
+    private TestResult test_indexSaveOnClose(Ctx2 c) throws Exception {
+        ItemID leg = c.setup().market;
+        var client = StockMarketModBackend.getClientInstances();
+        int index = createIndex(c.server(), leg);
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            Object management = currentScreen();
+            if (!Gui.waitUntil(() -> client.MARKET_MANAGER.getMarket(leg) != null, DATA_TICKS))
+                return fail("the client does not know the fixture market");
+            Object market = Gui.onClient(() -> client.MARKET_MANAGER.getMarket(leg));
+            int before = (Integer) Gui.onClient(() -> field(market, "streamSubscriberCount"));
+            show(() -> new IndexSettingsScreen((ManagementScreen) management, index));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            if (!Gui.waitUntil(() -> field(screen, "info") != null, DATA_TICKS)) return fail("the index never arrived");
+            TextBox name = (TextBox) field(screen, "nameBox");
+            Gui.onClient(() -> name.setText("GuiTestIndexSaved"));
+            closeScreen();
+            if (!questionOpen()) return fail("closed with a typed name without asking");
+            problem = answer("save");
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> ClientCompat.screen() == management, DATA_TICKS)) return fail("Save did not close");
+            // answers come in order: once this one is here, the screen's late LIST answer was handled
+            await(Gui.onClient(() -> IndexClient.list(ItemID.INVALID_ID)), WAIT_MS);
+            return assertEquals("subscribers of the leg market", before,
+                    (Integer) Gui.onClient(() -> field(market, "streamSubscriberCount")));
+        } finally {
+            discardScreen();
+            retireIndex(c.server(), index);
+        }
+    }
+
+    /** SM-550: a deleted template does not stay selected when the editor keeps its edits. */
+    private TestResult test_templateDeleteWithEdits(Ctx2 c) throws Exception {
+        net.kroia.stockmarket.stockmarket.market.preset.IndexPreset template =
+                new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset();
+        template.name = "GuiTestTemplate2";
+        template.legs.add(new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg("minecraft:stone", 1));
+        try {
+            await(Gui.onClient(() -> IndexClient.presets(IndexPresetRequest.Kind.SAVE, template)), WAIT_MS);
+            String problem = openManagement("gui.stockmarket.index_admin.tab_create_index");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object tab = field(currentScreen(), "createIndexTab");
+            java.util.function.Supplier<Button> button = () -> ((java.util.Map<?, ?>) field(tab, "templateButtons")) // client thread only
+                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null);
+            if (!Gui.waitUntil(() -> button.get() != null, DATA_TICKS)) return fail("the template is not listed");
+            scrollIntoList(Gui.onClient(button::get));
+            problem = click(Gui.onClient(button::get));
+            if (problem != null) return fail(problem);
+            TextBox name = (TextBox) field(tab, "nameBox");
+            Gui.onClient(() -> name.setText("Typed name"));
+            problem = click((Button) field(tab, "deleteTemplate"));
+            if (problem == null && !questionOpen()) problem = "deleted without asking";
+            if (problem == null) problem = clickText(translate("gui.stockmarket.index_admin.delete.action"));
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> button.get() == null, DATA_TICKS)) return fail("the template was not deleted");
+            if (field(tab, "selectedTemplate") != null) return fail("the deleted template stays selected");
+            return assertEquals("the typed name", "Typed name", Gui.onClient(name::getText));
+        } finally {
+            discardScreen();
+            await(Gui.onClient(() -> IndexClient.presets(IndexPresetRequest.Kind.DELETE, template)), WAIT_MS);
+        }
+    }
+
+    /** SM-550: Save closes only once the block shows the setup; a refused save keeps the screen open. */
+    /** @return the text ModUtilities' notice currently holds, or null */
+    private static Object noticeText() {
+        return Gui.onClient(() -> {
+            try {
+                var message = net.kroia.modutilities.gui.ScreenNotice.class.getDeclaredField("message");
+                message.setAccessible(true);
+                return message.get(null);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    private TestResult test_displayRefusedSave(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        try {
+            // no display block at this position, so the server drops the packet
+            show(() -> new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                    StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            Button save = ((DisplayConfigScreen) screen).getSaveButton();
+            String problem = click(save);
+            if (problem != null) return fail(problem);
+            // Save is locked until the screen gives up on the block's update
+            if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked after the refusal");
+            if (currentScreen() != screen) return fail("the screen closed although nothing was stored");
+            // nothing differs from what the screen opened with, but the block never confirmed it
+            if (!Gui.waitUntil(() -> save.getBackgroundColor() == net.kroia.modutilities.gui.GuiColors.UNSAVED, SETTLE_TICKS))
+                return fail("Save is not amber after a refused save");
+            if (noticeText() == null) return fail("no notice after the refused save");
+            problem = click((Button) field(screen, "clearSecondButton")); // a change
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> save.getBackgroundColor() == net.kroia.modutilities.gui.GuiColors.UNSAVED, SETTLE_TICKS))
+                return fail("Save does not mark unsaved changes");
+            discardScreen();
+            if (noticeText() != null) return fail("the screen's notice stays after the screen is gone");
+            return pass("a refused save keeps the screen open, Save amber; the notice leaves with the screen");
+        } finally {
+            discardScreen();
+        }
+    }
+
+    /**
+     * SM-550: the server refuses (player out of reach), then stores the sent setup itself, which stands for a late
+     * answer: a choice made meanwhile keeps the screen open; a match after the notice still closes it.
+     */
+    private TestResult test_displayLateSave(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        var type = StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART;
+        net.minecraft.core.BlockPos pos = Gui.onClient(() -> Minecraft.getInstance().player.blockPosition().above(20));
+        var before = await(c.server().submit(() -> c.server().overworld().getBlockState(pos)), WAIT_MS);
+        java.util.function.Consumer<ItemID> serverStores = second -> await(c.server().submit(() -> {
+            if (c.server().overworld().getBlockEntity(pos) instanceof StockMarketDisplayBlockEntity d) d.setConfig(type, id, second);
+            return null;
+        }), WAIT_MS);
+        try {
+            await(c.server().submit(() -> {
+                c.server().overworld().setBlockAndUpdate(pos, net.kroia.stockmarket.minecraft.block.StockMarketBlocks.STOCKMARKET_DISPLAY_BLOCK.get()
+                        .defaultBlockState().setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, net.minecraft.core.Direction.NORTH));
+                return null;
+            }), WAIT_MS);
+            if (!Gui.waitUntil(() -> Minecraft.getInstance().level.getBlockEntity(pos) instanceof StockMarketDisplayBlockEntity, DATA_TICKS))
+                return fail("the display did not reach the client");
+            show(() -> new DisplayConfigScreen(pos, type, id, id));
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            Button save = ((DisplayConfigScreen) screen).getSaveButton();
+
+            // the choice changes while the save runs
+            String problem = click(save);
+            if (problem == null) problem = click((Button) field(screen, "clearSecondButton"));
+            if (problem != null) return fail(problem);
+            serverStores.accept(id);
+            if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked");
+            if (!Gui.waitUntil(() -> (Long) field(screen, "sentAt") == 0, DATA_TICKS)) return fail("the sent setup never arrived");
+            if (currentScreen() != screen) return fail("the newer choice was dropped");
+
+            // the sent setup arrives after the notice
+            problem = click(save);
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(save::isClickable, 10 * DATA_TICKS)) return fail("Save stays locked without an answer");
+            if (currentScreen() != screen) return fail("closed without an answer");
+            serverStores.accept(null);
+            if (!Gui.waitUntil(() -> ClientCompat.screen() != screen, DATA_TICKS)) return fail("the late answer was ignored");
+            if (questionOpen()) return fail("asked about a setup that is saved");
+            return pass("a late answer counts and a newer choice survives it");
+        } finally {
+            discardScreen();
+            await(c.server().submit(() -> { c.server().overworld().setBlockAndUpdate(pos, before); return null; }), WAIT_MS);
+        }
+    }
+
+    /** SM-550: nothing is deleted until the dialog is confirmed; Cancel does nothing. */
+    private TestResult test_indexDeleteAsks(Ctx2 c) throws Exception {
+        int index = createIndex(c.server(), c.setup().market);
+        java.util.function.BooleanSupplier exists = () -> await(c.server().submit(() ->
+                manager().indices().all().stream().anyMatch(d -> d.id == index)), WAIT_MS);
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            Object management = currentScreen();
+            IndexTrading.Info info = await(Gui.onClient(() -> IndexClient.list(ItemID.INVALID_ID)), WAIT_MS)
+                    .stream().filter(i -> i.def().id == index).findFirst().orElse(null);
+            if (info == null) return fail("the client does not get the new index");
+            boolean[] deleted = {false};
+            for (String key : new String[]{"cancel", "delete.action"}) {
+                show(() -> new IndexDeleteDialog((ManagementScreen) management, info, () -> deleted[0] = true));
+                if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+                if (!exists.getAsBoolean() || deleted[0]) return fail("deleted before any click");
+                problem = clickText(translate("gui.stockmarket.index_admin." + key));
+                if (problem != null) return fail(problem);
+                if (key.equals("cancel") && !Gui.waitUntil(() -> !(ClientCompat.screen() instanceof IndexDeleteDialog), DATA_TICKS))
+                    return fail("Cancel did not close the dialog");
+                if (key.equals("cancel") && (!exists.getAsBoolean() || deleted[0])) return fail("Cancel deleted the index");
+            }
+            if (!Gui.waitUntil(() -> deleted[0], DATA_TICKS) || exists.getAsBoolean()) return fail("Delete did not delete");
+            return pass("only Delete deletes the index");
+        } finally {
+            discardScreen();
+            if (exists.getAsBoolean()) retireIndex(c.server(), index);
+        }
+    }
+
+    /** SM-550: a template asks before it replaces typed values; deleting a template asks first. */
+    private TestResult test_templateAsks(Ctx2 c) throws Exception {
+        net.kroia.stockmarket.stockmarket.market.preset.IndexPreset template =
+                new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset();
+        template.name = "GuiTestTemplate";
+        template.legs.add(new net.kroia.stockmarket.stockmarket.market.preset.IndexPreset.Leg("minecraft:stone", 1));
+        java.util.function.BooleanSupplier stored = () -> await(Gui.onClient(() ->
+                IndexClient.presets(IndexPresetRequest.Kind.LIST, template)), WAIT_MS)
+                .presets().stream().anyMatch(p -> p.name.equals(template.name));
+        try {
+            await(Gui.onClient(() -> IndexClient.presets(IndexPresetRequest.Kind.SAVE, template)), WAIT_MS);
+            String problem = openManagement("gui.stockmarket.index_admin.tab_create_index");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object tab = field(currentScreen(), "createIndexTab");
+            java.util.function.Supplier<Button> button = () -> ((java.util.Map<?, ?>) field(tab, "templateButtons")) // client thread only
+                    .values().stream().map(b -> (Button) b).filter(b -> b.getText().equals(template.name)).findFirst().orElse(null);
+            if (!Gui.waitUntil(() -> button.get() != null, DATA_TICKS)) return fail("the template is not listed");
+            TextBox name = (TextBox) field(tab, "nameBox");
+            Gui.onClient(() -> name.setText("Typed name"));
+            scrollIntoList(Gui.onClient(button::get));
+            problem = click(Gui.onClient(button::get));
+            if (problem != null) return fail(problem);
+            if (!questionOpen()) return fail("the template replaced typed values without asking");
+            problem = answer("cancel");
+            if (problem != null) return fail(problem);
+            if (!"Typed name".equals(Gui.onClient(name::getText))) return fail("Cancel lost the typed name");
+            problem = click(Gui.onClient(button::get));
+            if (problem == null) problem = clickText(translate("gui.stockmarket.index_admin.create.replace.action"));
+            if (problem != null) return fail(problem);
+            if (!Gui.waitUntil(() -> !(ClientCompat.screen() instanceof QuestionScreen), DATA_TICKS)) return fail("Replace did not close the question");
+            for (boolean confirm : new boolean[]{false, true}) {
+                problem = click((Button) field(tab, "deleteTemplate"));
+                if (problem != null) return fail(problem);
+                if (!questionOpen() || !stored.getAsBoolean()) return fail("deleted without asking");
+                problem = confirm ? clickText(translate("gui.stockmarket.index_admin.delete.action")) : answer("cancel");
+                if (problem != null) return fail(problem);
+                if (confirm ? !poll(() -> !stored.getAsBoolean()) : !stored.getAsBoolean())
+                    return fail(confirm ? "Delete did not delete" : "Cancel deleted the template");
+            }
+            return pass("replacing and deleting ask first");
+        } finally {
+            discardScreen();
+            await(Gui.onClient(() -> IndexClient.presets(IndexPresetRequest.Kind.DELETE, template)), WAIT_MS);
+        }
+    }
+
+    /** Preset editor: leaving the tab asks only with unsaved edits. */
+    private TestResult test_unsavedPresets(Ctx2 c) throws Exception {
+        String createTab = translate("gui.stockmarket.create_market_tab.title");
+        try {
+            saveSubscribeCategory(new MarketPreset("minecraft:dead_bush", null, 10f, 100f));
+            String problem = openManagement("gui.stockmarket.management_screen.tab_presets");
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            Object screen = currentScreen();
+            Object editor = field(screen, "presetEditorTab");
+            Button category = categoryButton(editor, SUBSCRIBE_CATEGORY);
+            if (category == null) return fail("the test category is not listed");
+            scrollIntoList(category);
+            problem = click(category);
+            if (problem != null) return fail(problem);
+            ListView rows = (ListView) field(editor, "itemGridView");
+            net.kroia.modutilities.gui.elements.TabElement tabs =
+                    (net.kroia.modutilities.gui.elements.TabElement) field(screen, "tabElement");
+            int presetIndex = Gui.onClient(tabs::getSelectedTab);
+            Gui.click(createTab);
+            if (questionOpen()) return fail("asked although nothing was changed");
+            Gui.click(translate("gui.stockmarket.management_screen.tab_presets"));
+            for (String choice : new String[]{"discard", "save"}) {
+                if (!Gui.waitUntil(() -> !rows.getChilds().isEmpty(), DATA_TICKS)) return fail("no preset rows");
+                Gui.waitTicks(1); // their first layout
+                problem = click((CheckBox) field(Gui.onClient(() -> rows.getChilds().get(0)), "autosubscribeCheckBox"));
+                if (problem != null) return fail(problem);
+                Gui.click(createTab);
+                if (!questionOpen()) return fail("left the tab with unsaved edits without asking");
+                problem = stay();
+                if (problem != null) return fail(problem);
+                if (currentScreen() != screen || !Gui.onClient(() -> ((net.kroia.stockmarket.screen.PresetEditorTab) editor).isUnsaved()))
+                    return fail("Cancel lost the edit");
+                Gui.click(createTab);
+                if (!questionOpen()) return fail("no question the second time");
+                problem = answer(choice);
+                if (problem != null) return fail(problem);
+                // the tab changes only after the discard or the confirmed save
+                if (!Gui.waitUntil(() -> tabs.getSelectedTab() != presetIndex, DATA_TICKS)) return fail(choice + " did not leave the tab");
+                if (storedIgnore() != choice.equals("save")) return fail(choice + " stored ignore=" + storedIgnore());
+                Gui.click(translate("gui.stockmarket.management_screen.tab_presets"));
+                if (questionOpen()) return fail("asked on entering the tab");
+            }
+            return pass("asks only with edits; Cancel keeps, Discard drops, Save stores");
+        } finally {
+            discardScreen();
+            deleteSubscribeCategory();
+        }
+    }
+
+    /** "Maintenance all" and "End maintenance all" do nothing until confirmed. */
+    private TestResult test_maintenanceAllAsks(Ctx2 c) throws Exception {
+        ItemID id = c.setup().market;
+        java.util.function.Supplier<net.kroia.stockmarket.stockmarket.market.MarketSettings> settings =
+                () -> backend().MARKET_MANAGER.getServerMarketManager().getServerMarket(id).getSettings();
+        try {
+            String problem = openManagement(null);
+            if (problem != null) return fail(problem);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            String all = translate("gui.stockmarket.management_screen.general.maintenance_all_markets");
+            String end = translate("gui.stockmarket.management_screen.general.end_maintenance_all_markets");
+            problem = clickText(all);
+            if (problem != null) return fail(problem);
+            if (!questionOpen()) return fail("no question before maintenance of all markets");
+            problem = answer("cancel");
+            if (problem != null) return fail(problem);
+            if (await(c.server().submit(() -> settings.get().maintenance), WAIT_MS)) return fail("Cancel started the maintenance");
+            await(c.server().submit(() -> { settings.get().maintenance = true; return null; }), WAIT_MS);
+            problem = clickText(end);
+            if (problem != null) return fail(problem);
+            if (!questionOpen()) return fail("no question before ending all maintenance");
+            if (!await(c.server().submit(() -> settings.get().maintenance), WAIT_MS)) return fail("ended before the answer");
+            problem = clickText(end);
+            if (problem != null) return fail(problem);
+            if (!waitServer(c.server(), () -> !settings.get().maintenance)) return fail("confirming did not end the maintenance");
+            return pass("both ask first");
+        } finally {
+            discardScreen();
+            await(c.server().submit(() -> { settings.get().maintenance = false; return null; }), WAIT_MS);
+        }
+    }
+
+    /** The newspaper's Clear asks first. */
+    private TestResult test_clearNewsAsks(Ctx2 c) throws Exception {
+        java.util.function.LongSupplier cleared = () -> Gui.onClient(() ->
+                net.kroia.stockmarket.util.StockMarketGuiElement.getPlayerPreferences().getNewsClearedBeforeMs());
+        long before = cleared.getAsLong();
+        try {
+            Gui.onClient(net.kroia.stockmarket.screen.NewsScreen::openScreen);
+            Gui.waitForScreen(net.kroia.stockmarket.screen.NewsScreen.class, OPEN_TICKS);
+            if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+            String clear = translate("gui.stockmarket.news_screen.clear_button");
+            String problem = clickText(clear);
+            if (problem != null) return fail(problem);
+            if (!questionOpen()) return fail("cleared without asking");
+            problem = answer("cancel");
+            if (problem != null) return fail(problem);
+            if (cleared.getAsLong() != before) return fail("Cancel cleared the news");
+            problem = clickText(clear);
+            if (problem == null && !questionOpen()) problem = "no question the second time";
+            if (problem == null) problem = clickText(clear);
+            if (problem != null) return fail(problem);
+            return assertTrue("confirming clears", poll(() -> cleared.getAsLong() > before));
+        } finally {
+            discardScreen();
+            Gui.onClient(() -> {
+                var prefs = net.kroia.stockmarket.util.StockMarketGuiElement.getPlayerPreferences();
+                prefs.setNewsClearedBeforeMs(before);
+                net.kroia.stockmarket.util.StockMarketGuiElement.updatePlayerPreferences(prefs);
+            });
+        }
+    }
+
+    /** Display setup: closing asks only when the choice was changed. */
+    private TestResult test_unsavedDisplaySetup(Ctx2 c) {
+        ItemID id = c.setup().market;
+        try {
+            for (boolean change : new boolean[]{false, true}) {
+                show(() -> new DisplayConfigScreen(net.minecraft.core.BlockPos.ZERO,
+                        StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART, id, id));
+                if (Gui.findAll(n -> n.handle() instanceof GuiElement).isEmpty()) return skip("needs the ModUtilities GuiLocator");
+                if (change) {
+                    String problem = click((Button) field(currentScreen(), "clearSecondButton"));
+                    if (problem != null) return fail(problem);
+                }
+                closeScreen();
+                if (questionOpen() != change) return fail(change ? "closed a changed setup without asking" : "asked without a change");
+                if (change) {
+                    String problem = answer("discard");
+                    if (problem != null) return fail(problem);
+                    if (!Gui.waitUntil(() -> !(ClientCompat.screen() instanceof DisplayConfigScreen), DATA_TICKS))
+                        return fail("Discard did not close");
+                }
+            }
+            return pass("asks only after a change");
+        } finally {
+            discardScreen();
         }
     }
 
@@ -1311,14 +2091,27 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
 
             Gui.click(presetTab);
             Gui.waitTicks(5);
-            problem = clickText(translate("gui.stockmarket.preset_editor_tab.delete"));
+            // SM-550: Delete asks; Cancel keeps the category
+            String delete = translate("gui.stockmarket.preset_editor_tab.delete");
+            problem = clickText(delete);
+            if (problem != null) return fail(problem);
+            if (!questionOpen()) return fail("deleted without asking");
+            problem = answer("cancel");
+            if (problem != null) return fail(problem);
+            Gui.click(createTab);
+            if (!waitCategories(n -> n.contains(second))) return fail("Cancel deleted the category");
+            Gui.click(presetTab);
+            Gui.waitTicks(5);
+            problem = clickText(delete);
+            if (problem == null && !questionOpen()) problem = "no question the second time";
+            if (problem == null) problem = clickText(delete);
             if (problem != null) return fail(problem);
             Gui.waitTicks(SETTLE_TICKS);
             Gui.click(createTab);
             if (!waitCategories(n -> !n.contains(second))) return fail("deleted category still in Create Markets");
             return pass("Create Markets follows rename and delete");
         } finally {
-            Gui.close();
+            discardScreen();
             for (String name : new String[]{first, second})
                 await(Gui.onClient(() -> StockMarketModBackend.getClientInstances().PRESET_MANAGER.deleteCategoryAsync(name)), WAIT_MS);
         }

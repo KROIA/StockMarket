@@ -105,7 +105,7 @@ final class ScreenTradeClientSteps {
             double price = Gui.onClient(limit::getPrice); // the master checks it against its remembered price
             if (price <= 0) return fail("limit price " + price + " after clicking 'Market'");
 
-            // Buy/Sell stay hidden until the panel's balances arrive (async bank request): re-query the snapshot each tick
+            // Buy/Sell stay greyed until the panel's balances arrive (async bank request); SM-551: they are always shown
             GuiNode trade = null;
             for (int t = 0; t < OPEN_TICKS && trade == null; t++) {
                 GuiNode fresh = shown(n -> n.handle() == limit);
@@ -119,7 +119,10 @@ final class ScreenTradeClientSteps {
                         + " ticks (" + state + "; client bank items=" + itemBalance(self, id) + ")");
             }
             Button tradeButton = (Button) trade.handle();
-            if (!Gui.waitUntil(tradeButton::isClickable, OPEN_TICKS)) return fail((buy ? "Buy" : "Sell") + " button stays disabled");
+            if (!Gui.waitUntil(() -> tradeButton.isInteractive() && tradeButton.isClickable(), OPEN_TICKS))
+                return fail((buy ? "Buy" : "Sell") + " button stays disabled: " + Gui.onClient(() -> "marketOpen=" + limit.isMarketOpen()
+                        + ", quantity=" + limit.getQuantity() + ", price=" + limit.getPrice() + ", itemBalance=" + limit.getItemBalance()
+                        + ", moneyBalance=" + limit.getMoneyBalance()));
             Gui.click(trade);
 
             if (!buy) {

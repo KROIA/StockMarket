@@ -94,6 +94,30 @@ public class AsyncPresetManager implements IAsyncPresetManager {
         }
     }
 
+    /**
+     * SM-554: replaces in every category the preset of the same item and components as an update; other variants of
+     * the item (enchanted books) stay. Compares the components as JSON: {@link MarketPreset#getUniqueKey} hashes the
+     * number 5 differently before and after it was parsed.
+     *
+     * @param categories the categories to change
+     * @param updates    the new presets, taken over with all their fields
+     */
+    public static void applyUpdates(List<MarketPresetCategory> categories, List<MarketPreset> updates) {
+        for (MarketPreset updated : updates) {
+            for (MarketPresetCategory cat : categories) {
+                List<MarketPreset> presets = cat.getPresets();
+                for (int i = 0; i < presets.size(); i++) {
+                    MarketPreset old = presets.get(i);
+                    if (old.getItemId().equals(updated.getItemId()) && (old.hasComponents()
+                            ? old.components().equals(updated.components()) : !updated.hasComponents())) {
+                        presets.set(i, updated);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     // OutputData container
     public static class OutputData extends AsyncFunctionOutputData<FunctionType> {
         public OutputData(FunctionType function, byte[] encodedResult) {
@@ -167,17 +191,7 @@ public class AsyncPresetManager implements IAsyncPresetManager {
                         yield OutputData.of(input.function, false);
                     }
                     List<MarketPreset> updates = input.decodeParams();
-                    for (MarketPreset updated : updates) {
-                        for (MarketPresetCategory cat : presetManager.getCategories()) {
-                            List<MarketPreset> presets = cat.getPresets();
-                            for (int i = 0; i < presets.size(); i++) {
-                                if (presets.get(i).getItemId().equals(updated.getItemId())) {
-                                    presets.set(i, updated);
-                                    break;
-                                }
-                            }
-                        }
-                    }
+                    applyUpdates(presetManager.getCategories(), updates);
                     presetManager.saveAll(DataManager.getPresetPath());
                     info("Updated " + updates.size() + " preset(s)");
                     yield OutputData.of(input.function, true);
@@ -187,9 +201,9 @@ public class AsyncPresetManager implements IAsyncPresetManager {
                         yield OutputData.of(input.function, false);
                     }
                     MarketPresetCategory category = input.decodeParams();
-                    presetManager.addOrReplaceCategory(category, DataManager.getPresetPath());
-                    info("Saved category: " + category.getCategory());
-                    yield OutputData.of(input.function, true);
+                    boolean saved = presetManager.addOrReplaceCategory(category, DataManager.getPresetPath());
+                    if (saved) info("Saved category: " + category.getCategory());
+                    yield OutputData.of(input.function, saved);
                 }
                 case FunctionType.DeleteCategory -> {
                     if (playerSender == null || !isStockmarketAdmin(playerSender)) {

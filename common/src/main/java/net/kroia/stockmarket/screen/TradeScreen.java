@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen;
 
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.banking.BankPermission;
 import net.kroia.banksystem.banking.clientdata.BankAccountData;
@@ -8,6 +9,7 @@ import net.kroia.banksystem.screen.custom.BankAccountSelectionScreen;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.stockmarket.networking.packet.MarketChangedPacket;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.Label;
@@ -65,20 +67,20 @@ public class TradeScreen extends StockMarketGuiScreen {
         private static final String TRADING_HOURS_ALWAYS = PREFIX + "trading_hours_always";
         private static final String CLOCK_INGAME = PREFIX + "clock_ingame";
         private static final String CLOCK_SERVER = PREFIX + "clock_server";
-        private static final String MONEY_MODE = Component.translatable(PREFIX + "mode_money").getString();
-        private static final String PAIR_MODE = Component.translatable(PREFIX + "mode_pair").getString();
-        private static final String NEWS = Component.translatable(PREFIX + "news").getString();
+        private static final Component MONEY_MODE = Component.translatable(PREFIX + "mode_money");
+        private static final Component PAIR_MODE = Component.translatable(PREFIX + "mode_pair");
+        private static final Component NEWS = Component.translatable(PREFIX + "news");
         // SM-439: root tabs
-        private static final String ROOT_TAB_TRADING = Component.translatable(PREFIX + "root_tab_trading").getString();
-        private static final String ROOT_TAB_INVESTMENTS = Component.translatable(PREFIX + "root_tab_investments").getString();
+        private static final Component ROOT_TAB_TRADING = Component.translatable(PREFIX + "root_tab_trading");
+        private static final Component ROOT_TAB_INVESTMENTS = Component.translatable(PREFIX + "root_tab_investments");
         // T-159: titles of the order tabs below the chart
-        private static final String TAB_PENDING_ORDERS = Component.translatable(PREFIX + "tab_pending_orders").getString();
-        private static final String TAB_MY_HISTORY = Component.translatable(PREFIX + "tab_my_history").getString();
-        private static final String TAB_MARKET_TRADES = Component.translatable(PREFIX + "tab_market_trades").getString();
+        private static final Component TAB_PENDING_ORDERS = Component.translatable(PREFIX + "tab_pending_orders");
+        private static final Component TAB_MY_HISTORY = Component.translatable(PREFIX + "tab_my_history");
+        private static final Component TAB_MARKET_TRADES = Component.translatable(PREFIX + "tab_market_trades");
         // T-155: labels for the shared Commodities/Companies market-group segmented
         // control. Reuse the existing pair_selector tab lang keys (same wording).
-        static final String GROUP_COMMODITIES = Component.translatable("gui.stockmarket.pair_selector.tab.commodities").getString();
-        static final String GROUP_COMPANIES = Component.translatable("gui.stockmarket.pair_selector.tab.companies").getString();
+        static final Component GROUP_COMMODITIES = Component.translatable("gui.stockmarket.pair_selector.tab.commodities");
+        static final Component GROUP_COMPANIES = Component.translatable("gui.stockmarket.pair_selector.tab.companies");
         private static final Component NEWS_TOOLTIP = Component.translatable(PREFIX + "news.tooltip");
         // T-131: tooltip for the bank-account selector button in the top row.
         private static final Component SELECT_ACCOUNT_TOOLTIP = Component.translatable(PREFIX + "select_account.tooltip");
@@ -93,7 +95,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     }
 
     // Color for the active mode toggle button
-    private static final int MODE_BUTTON_SELECTED_COLOR = 0xFF4a6fa5;
+    private static final int MODE_BUTTON_SELECTED_COLOR = net.kroia.modutilities.gui.GuiColors.SELECTED;
     // Color for the inactive mode toggle button (default button color)
     private static final int MODE_BUTTON_DEFAULT_COLOR = Button.DEFAULT_BACKGROUND_COLOR;
 
@@ -146,10 +148,14 @@ public class TradeScreen extends StockMarketGuiScreen {
      * width of the (hidden) {@code tradingPanel} so the long text fits inside
      * the narrow buy/sell button column without horizontal overflow.
      */
-    private final Label untrustedSlaveBanner1;
-    private final Label untrustedSlaveBanner2;
-    private final Label untrustedSlaveBanner3;
+    private final WrappedText untrustedSlaveBanner1;
+    private final WrappedText untrustedSlaveBanner2;
+    private final WrappedText untrustedSlaveBanner3;
     private @Nullable UUID activeOrdersStreamID = null;
+    /** SM-551: true once the active-orders stream answered. */
+    private boolean ordersReceived = false;
+    /** SM-550: whether a trade screen is open (a result then shows on it, else in the chat). */
+    private static volatile boolean screenOpen = false;
     private @Nullable ItemID currentMarketID = null;
     private int selectedBankAccountNr = -1;
 
@@ -255,25 +261,21 @@ public class TradeScreen extends StockMarketGuiScreen {
     public TradeScreen(@Nullable ItemID preselect)
     {
         super(Texts.TITLE);
+        screenOpen = true;
 
         // Mode toggle buttons
-        moneyModeButton = new Button(Texts.MONEY_MODE, () -> setMode(false));
+        moneyModeButton = new Button(Texts.MONEY_MODE.getString(), () -> setMode(false));
         moneyModeButton.setTextFontScale(0.8f);
         moneyModeButton.setBackgroundColor(MODE_BUTTON_SELECTED_COLOR);
 
-        pairModeButton = new Button(Texts.PAIR_MODE, () -> setMode(true));
+        pairModeButton = new Button(Texts.PAIR_MODE.getString(), () -> setMode(true));
         pairModeButton.setTextFontScale(0.8f);
         pairModeButton.setBackgroundColor(MODE_BUTTON_DEFAULT_COLOR);
 
         // News button: opens the newspaper screen (returns here on close)
-        newsButton = new Button(Texts.NEWS, () -> setScreen(new NewsScreen(this)));
+        newsButton = new Button(Texts.NEWS.getString(), () -> setScreen(new NewsScreen(this)));
         newsButton.setTextFontScale(0.8f);
         newsButton.setHoverTooltipSupplier(Texts.NEWS_TOOLTIP::getString);
-        newsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        // Fix 2 (T-120 idiom): anchor the tooltip at the cursor's TOP_RIGHT corner so
-        // the tooltip body extends down-and-to-the-LEFT of the mouse (mouse cursor =
-        // tooltip's top-right corner). Matches NewsScreen / PluginManagementScreen.
-        newsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
 
         // T-131: bank-account selector. Reuses BankSystem's AccountButton (icon +
         // account name). Clicking opens the shared BankAccountSelectionScreen popup.
@@ -306,11 +308,6 @@ public class TradeScreen extends StockMarketGuiScreen {
             }
         }
         selectAccountButton.setHoverTooltipSupplier(Texts.SELECT_ACCOUNT_TOOLTIP::getString);
-        selectAccountButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        // Fix 2 (T-120 idiom): anchor the tooltip at the cursor's TOP_RIGHT corner so
-        // the tooltip body extends down-and-to-the-LEFT of the mouse (mouse cursor =
-        // tooltip's top-right corner). Matches NewsScreen / PluginManagementScreen.
-        selectAccountButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
         // FR-002 6-arg overload: gray-out mode with a DEPOSIT|WITHDRAW AND-filter.
         //  - permissionFilter      = DEPOSIT | WITHDRAW bit mask. Combining the two
         //                            enum bit values with OR is the idiomatic way to
@@ -342,10 +339,10 @@ public class TradeScreen extends StockMarketGuiScreen {
         // the shared session state and re-filters both the FavoritesBar (money mode)
         // and the PairSelectorWidget dropdown (pair mode). Labels are set (with counts)
         // by refreshMarketGroupButtons().
-        groupCommoditiesButton = new Button(Texts.GROUP_COMMODITIES,
+        groupCommoditiesButton = new Button(Texts.GROUP_COMMODITIES.getString(),
                 () -> setMarketGroup(PairSelectorWidget.Tab.COMMODITIES));
         groupCommoditiesButton.setTextFontScale(0.8f);
-        groupCompaniesButton = new Button(Texts.GROUP_COMPANIES,
+        groupCompaniesButton = new Button(Texts.GROUP_COMPANIES.getString(),
                 () -> setMarketGroup(PairSelectorWidget.Tab.COMPANIES));
         groupCompaniesButton.setTextFontScale(0.8f);
 
@@ -373,7 +370,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         // T-158: text is switched between "Market Closed" / "Under Maintenance" by updateTradingStatusUI().
         marketClosedLabel = new Label(Texts.MAINTENANCE.getString());
         marketClosedLabel.setAlignment(Label.Alignment.CENTER);
-        marketClosedLabel.setTextColor(UI_Colors.sellColorRed);
+        marketClosedLabel.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         marketClosedLabel.setTextFontScale(1.5f);
         // SM-429: no ellipsis here. Label.setEllipsisEnabled(true) cuts the text to "..." and turns the auto-scroll off,
         // so a long banner text (maintenance reason, frozen account) would be cut instead of scrolling.
@@ -393,21 +390,18 @@ public class TradeScreen extends StockMarketGuiScreen {
         // label (red, centered). T-125 splits the message into three stacked
         // labels because ModUtilities' Label is single-line only and the long
         // trust-explanation would otherwise overflow the narrow trading panel.
-        untrustedSlaveBanner1 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE1.getString());
-        untrustedSlaveBanner1.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner1.setTextColor(UI_Colors.sellColorRed);
+        untrustedSlaveBanner1 = new WrappedText(Texts.UNTRUSTED_SLAVE_BANNER_LINE1.getString());
+        untrustedSlaveBanner1.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner1.setTextFontScale(0.7f);
         untrustedSlaveBanner1.setEnabled(isUntrustedSlave());
 
-        untrustedSlaveBanner2 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE2.getString());
-        untrustedSlaveBanner2.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner2.setTextColor(UI_Colors.sellColorRed);
+        untrustedSlaveBanner2 = new WrappedText(Texts.UNTRUSTED_SLAVE_BANNER_LINE2.getString());
+        untrustedSlaveBanner2.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner2.setTextFontScale(0.7f);
         untrustedSlaveBanner2.setEnabled(isUntrustedSlave());
 
-        untrustedSlaveBanner3 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE3.getString());
-        untrustedSlaveBanner3.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner3.setTextColor(UI_Colors.sellColorRed);
+        untrustedSlaveBanner3 = new WrappedText(Texts.UNTRUSTED_SLAVE_BANNER_LINE3.getString());
+        untrustedSlaveBanner3.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner3.setTextFontScale(0.7f);
         untrustedSlaveBanner3.setEnabled(isUntrustedSlave());
 
@@ -417,9 +411,9 @@ public class TradeScreen extends StockMarketGuiScreen {
         orderHistoryPanel = new OrderHistoryPanel();
         transactionHistoryPanel = new TransactionHistoryPanel();
         ordersTabElement = new TabElement();
-        ordersTabElement.addTab(Texts.TAB_PENDING_ORDERS, pendingOrdersPanel);
-        ordersTabElement.addTab(Texts.TAB_MY_HISTORY, orderHistoryPanel);
-        ordersTabElement.addTab(Texts.TAB_MARKET_TRADES, transactionHistoryPanel);
+        ordersTabElement.addTab(Texts.TAB_PENDING_ORDERS.getString(), pendingOrdersPanel);
+        ordersTabElement.addTab(Texts.TAB_MY_HISTORY.getString(), orderHistoryPanel);
+        ordersTabElement.addTab(Texts.TAB_MARKET_TRADES.getString(), transactionHistoryPanel);
 
         tradingTab.addChild(moneyModeButton);
         tradingTab.addChild(pairModeButton);
@@ -445,7 +439,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         rootTabs.setTitleHeight(ROOT_TAB_TITLE_HEIGHT);
         rootTabs.setSelectedTitleHeight(ROOT_TAB_TITLE_HEIGHT);
         rootTabs.setUnselectedTitleHeight(ROOT_TAB_TITLE_HEIGHT - 3);
-        rootTabs.addTab(Texts.ROOT_TAB_TRADING, tradingTab);
+        rootTabs.addTab(Texts.ROOT_TAB_TRADING.getString(), tradingTab);
         addElement(rootTabs);
 
         // T-123 (untrusted slave gate): fully lock down every mutating input
@@ -508,6 +502,12 @@ public class TradeScreen extends StockMarketGuiScreen {
             pairSelectorWidget.setWantMarketID(pairWantMarketID);
         }
 
+        // SM-551: once the server answered, an empty market list means "No market found"
+        getMarketManager().requestMarkets().whenComplete((list, error) -> {
+            if (error == null)
+                Minecraft.getInstance().execute(favoritesBar::setMarketsLoaded);
+        });
+
         // Build favorites bar with all markets and current selection
         favoritesBar.rebuild(markets, prefs.getFavoriteMarketIDs(), currentMarketID);
         knownMarketCount = markets.size();
@@ -568,6 +568,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                     // carries orders from EVERY account the player owns. Cache the raw
                     // lists and push them through the per-account filter so the panel /
                     // chart markers only show the currently selected account's orders.
+                    ordersReceived = true;
                     lastStreamedOrders = (data.orders != null) ? data.orders : new java.util.ArrayList<>();
                     lastStreamedInterMarketOrders = (data.interMarketOrders != null) ? data.interMarketOrders : new java.util.ArrayList<>();
                     applyOrdersToPanels();
@@ -656,6 +657,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             }
         }
 
+        updateOrderTabTitles(); // SM-551
         // T-158: trading state + hours/clock line (cheap; only touches widgets on change)
         updateTradingStatusUI();
         // T-179: amount-box limits + trade cooldown on the buy/sell buttons
@@ -685,6 +687,23 @@ public class TradeScreen extends StockMarketGuiScreen {
         }
     }
 
+    /** SM-551: appends the row count to the titles of the order tabs, once a list has its first answer. */
+    private void updateOrderTabTitles() {
+        setTabTitle(0, Texts.TAB_PENDING_ORDERS.getString(), pendingOrdersPanel.getRowCount());
+        setTabTitle(1, Texts.TAB_MY_HISTORY.getString(), orderHistoryPanel.getRowCount());
+        setTabTitle(2, Texts.TAB_MARKET_TRADES.getString(), transactionHistoryPanel.getRowCount());
+    }
+
+    private void setTabTitle(int tab, String title, int rows) {
+        String text = rows < 0 ? title : title + " (" + rows + ")";
+        if (ordersTabElement.getTabTitleElement(tab) instanceof Label label && !text.equals(label.getText())) {
+            label.setText(text);
+            label.setWidth(label.getTextWidth(text) + 6);
+            ordersTabElement.setBounds(ordersTabElement.getLeft(), ordersTabElement.getTop(),
+                    ordersTabElement.getWidth(), ordersTabElement.getHeight());
+        }
+    }
+
     /**
      * SM-439: adds/removes the Investments root tab with the investment feature flag and pauses/resumes the
      * Trading tab when the selected root tab changes (TabElement has no change callback).
@@ -697,7 +716,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             lastInvestmentCheckMs = now;
             boolean enabled = StockMarketClientIntegration.isInvestmentEnabled();
             if (enabled && !investmentsTabShown) {
-                rootTabs.addTab(Texts.ROOT_TAB_INVESTMENTS, investmentsTab);
+                rootTabs.addTab(Texts.ROOT_TAB_INVESTMENTS.getString(), investmentsTab);
                 investmentsTabShown = true;
                 if (rememberedRootTab == 1 && rootTabs.getSelectedTab() == 0) rootTabs.selectTab(1);
             } else if (!enabled && investmentsTabShown) {
@@ -807,11 +826,13 @@ public class TradeScreen extends StockMarketGuiScreen {
             appliedMaintenanceReason = reason;
             // SM-429: a frozen account gates the buttons like a closed market and shows its own banner text.
             boolean open = state == MarketSettings.TradingState.OPEN && !selectedAccountFrozen;
+            Component bannerText = selectedAccountFrozen ? Texts.ACCOUNT_FROZEN : !reason.isEmpty() ? Component.translatable(reason)
+                    : state == MarketSettings.TradingState.MAINTENANCE ? Texts.MAINTENANCE : Texts.MARKET_CLOSED;
+            tradingPanel.setClosedReason(bannerText.getString()); // SM-551: tooltip of the greyed buttons
+            interMarketTradingPanel.setClosedReason(bannerText.getString());
             // Only gates the buy/sell buttons; cancelling pending orders (orders panel / chart) stays usable.
             tradingPanel.setMarketOpen(open);
             interMarketTradingPanel.setMarketOpen(open);
-            Component bannerText = selectedAccountFrozen ? Texts.ACCOUNT_FROZEN : !reason.isEmpty() ? Component.translatable(reason)
-                    : state == MarketSettings.TradingState.MAINTENANCE ? Texts.MAINTENANCE : Texts.MARKET_CLOSED;
             marketClosedLabel.setText(bannerText.getString());
             if (marketClosedLabel.isEnabled() == open) {
                 marketClosedLabel.setEnabled(!open);
@@ -961,6 +982,10 @@ public class TradeScreen extends StockMarketGuiScreen {
                 double haveBal = haveBalance != null ? haveBalance.getRealBalance() : 0.0;
                 interMarketTradingPanel.setHaveBalance(haveBal);
             }
+            if (isPairMode && pairWantMarketID != null) { // SM-551: the sell side of Max
+                BankData wantBalance = bankAccountData.bankData.get(pairWantMarketID);
+                interMarketTradingPanel.setWantBalance(wantBalance != null ? wantBalance.getRealBalance() : 0.0);
+            }
         });
     }
 
@@ -1054,6 +1079,7 @@ public class TradeScreen extends StockMarketGuiScreen {
      * selected account changes.
      */
     private void applyOrdersToPanels() {
+        if (!ordersReceived) return; // SM-551: the panel keeps "Loading..." until the stream's first answer
         List<Order> orders = filterOrdersBySelectedAccount(lastStreamedOrders);
         List<InterMarketOrder> interMarketOrders =
                 filterInterMarketOrdersBySelectedAccount(lastStreamedInterMarketOrders);
@@ -1316,6 +1342,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     @Override
     public void onClose()
     {
+        screenOpen = false;
         investmentsTab.deactivate(); // SM-486
         // Unsubscribe from active orders stream
         if (activeOrdersStreamID != null) {
@@ -1367,11 +1394,23 @@ public class TradeScreen extends StockMarketGuiScreen {
         // Mode toggle buttons in the SECOND row of the right panel (shifted down
         // by one row to sit below the full-width account selector).
         int modeRowY = accountRowY + modeButtonHeight + spacing;
+        int newsWanted = Math.max(40, newsButton.getTextWidth(newsButton.getText()) + 8);
+        int pairModeWidth = modeButtonWidth;
+        if (2 * (modeButtonWidth + spacing) + newsWanted > rightPanelWidth) // short of room: only what the words need
+        {
+            modeButtonWidth = moneyModeButton.getTextWidth(moneyModeButton.getText()) + 6;
+            pairModeWidth = pairModeButton.getTextWidth(pairModeButton.getText()) + 6;
+        }
         moneyModeButton.setBounds(rightPanelX, modeRowY, modeButtonWidth, modeButtonHeight);
-        pairModeButton.setBounds(rightPanelX + modeButtonWidth + spacing, modeRowY, modeButtonWidth, modeButtonHeight);
+        pairModeButton.setBounds(rightPanelX + modeButtonWidth + spacing, modeRowY, pairModeWidth, modeButtonHeight);
         // News button right-aligned in the same (mode-button) row
-        int newsButtonWidth = 40;
+        // as wide as the translated word, but never into the mode buttons
+        int newsButtonWidth = Math.min(rightPanelWidth - modeButtonWidth - pairModeWidth - 2 * spacing, newsWanted);
         newsButton.setBounds(rightPanelX + rightPanelWidth - newsButtonWidth, modeRowY, newsButtonWidth, modeButtonHeight);
+        newsButton.setTextFontScale(0.8f);
+        int newsText = newsButton.getTextWidth(newsButton.getText());
+        if (newsText > newsButtonWidth - 4)
+            newsButton.setTextFontScale(0.8f * Math.max(1, newsButtonWidth - 4) / newsText);
 
         // T-155: shared Commodities/Companies group row, directly below the mode
         // buttons and above the selector (favorites bar / pair selector). Visible in
@@ -1426,15 +1465,15 @@ public class TradeScreen extends StockMarketGuiScreen {
         // text overflows the narrow trading-panel width otherwise. Only visible
         // when isUntrustedSlave() was true at construction (enable flag is set
         // once and never toggled at runtime).
-        int bannerLineHeight = 12; // matches textFontScale=0.7f visible height
         int bannerX = tradingPanel.getLeft();
         int bannerW = tradingPanel.getWidth();
         // MU-167: start below the market-closed/maintenance label so the two never overlap
         // (that label can show in any state; the banner still ends well inside the panel).
         int bannerY = marketClosedLabel.getBottom() + spacing;
-        untrustedSlaveBanner1.setBounds(bannerX, bannerY, bannerW, bannerLineHeight);
-        untrustedSlaveBanner2.setBounds(bannerX, bannerY + bannerLineHeight, bannerW, bannerLineHeight);
-        untrustedSlaveBanner3.setBounds(bannerX, bannerY + 2 * bannerLineHeight, bannerW, bannerLineHeight);
+        // word-wrapped, so each sentence takes as many rows as the narrow panel needs
+        bannerY += untrustedSlaveBanner1.place(bannerX, bannerY, bannerW);
+        bannerY += untrustedSlaveBanner2.place(bannerX, bannerY, bannerW);
+        untrustedSlaveBanner3.place(bannerX, bannerY, bannerW);
         // Bottom-left: pending orders tab element (below chart + OB volume)
         ordersTabElement.setBounds(padding, candlestickChart.getBottom() + spacing,
                 tradingPanel.getLeft() - spacing - padding,
@@ -1470,8 +1509,8 @@ public class TradeScreen extends StockMarketGuiScreen {
             if (ShareVisualHelpers.isCompanyShare(id)) companyCount++;
             else commodityCount++;
         }
-        groupCommoditiesButton.setText(Texts.GROUP_COMMODITIES + " (" + commodityCount + ")");
-        groupCompaniesButton.setText(Texts.GROUP_COMPANIES + " (" + companyCount + ")");
+        groupCommoditiesButton.setText(Texts.GROUP_COMMODITIES.getString() + " (" + commodityCount + ")");
+        groupCompaniesButton.setText(Texts.GROUP_COMPANIES.getString() + " (" + companyCount + ")");
         boolean companies = activeMarketGroup == PairSelectorWidget.Tab.COMPANIES;
         groupCommoditiesButton.setBackgroundColor(companies ? MODE_BUTTON_DEFAULT_COLOR : MODE_BUTTON_SELECTED_COLOR);
         groupCompaniesButton.setBackgroundColor(companies ? MODE_BUTTON_SELECTED_COLOR : MODE_BUTTON_DEFAULT_COLOR);
@@ -1683,100 +1722,101 @@ public class TradeScreen extends StockMarketGuiScreen {
         if(selectedBankAccountNr == -1)
         {
             warn("No bank account selected yet");
+            showNotice(orderRefusal("NO_BANK_ACCOUNT", 0)); // SM-550
             return null;
         }
         ClientMarket market = getMarket(currentMarketID);
         if(market == null)
         {
             warn("Market is no longer available: " + currentMarketID);
+            showNotice(orderRefusal("NO_SUCH_MARKET", 0));
             return null;
         }
         return market;
     }
     /**
-     * T-131 (Bug A diagnostics): reports the outcome of a create-order request.
-     * Previously the buy/sell/limit callbacks logged the status at INFO regardless of
-     * outcome, so a server rejection (e.g. NOT_ENOUGH_MONEY, or NO_BANK_USER on the
-     * selected account) produced no signal at the default log level and the order
-     * simply never appeared. A non-CREATED status is now logged at WARN so the actual
-     * rejection reason is visible when diagnosing "the order was not placed".
+     * T-131 (Bug A diagnostics): reports the outcome of a create-order request: every refusal is logged and shown
+     * to the player (SM-550).
      * @param result the server response for the create-order request
      */
     private void logOrderResult(CreateOrderRequest.OutputData result) {
         if (result.status != CreateOrderRequest.Status.CREATED) {
             warn("Order rejected: " + result.status);
-            // Tell the player why: the market is outside its trading hours.
-            if (result.status == CreateOrderRequest.Status.MARKET_CLOSED)
-                Minecraft.getInstance().execute(this::showMarketClosedMessage);
-            else if (result.status == CreateOrderRequest.Status.ORDER_TOO_LARGE)
-                showActionBar(Component.translatable("message.stockmarket.order_status.order_too_large", result.detail));
-            else if (result.status == CreateOrderRequest.Status.TRADING_TOO_FAST)
-                showActionBar(tradingTooFastMessage(result.detail));
-            else if (result.status == CreateOrderRequest.Status.ACCOUNT_FROZEN)
-                showActionBar(Component.translatable("message.stockmarket.order_status.account_frozen"));
-            else if (result.status == CreateOrderRequest.Status.CURRENCY_CHANGE_PENDING) // SM-430
-                showActionBar(Component.translatable("message.stockmarket.order_status.currency_change_pending"));
+            showNotice(orderRefusal(result.status.name(), result.detail));
         }
     }
 
     /**
-     * T-166: shows a translated message for the inter-market order error codes that carry a
-     * number after a colon ("ORDER_TOO_LARGE:&lt;limit&gt;", "TRADING_TOO_FAST:&lt;remaining ms&gt;"),
-     * and for "ACCOUNT_FROZEN" (T-195). Other codes are only logged.
-     * @param errorMessage the error code from {@link PlaceInterMarketOrderRequest.OutputData#errorMessage}, may be null
+     * SM-550: the text for a refused order.
+     *
+     * @param code   a {@link CreateOrderRequest.Status} name or an error code of
+     *               {@link PlaceInterMarketOrderRequest.OutputData#errorMessage} (without its number)
+     * @param detail the max order size for ORDER_TOO_LARGE, the remaining ms for TRADING_TOO_FAST, else unused
+     * @return the translated reason; a general "refused" text for an unknown code
      */
+    public static Component orderRefusal(String code, long detail) {
+        String key = code.replaceFirst("_(HAVE|WANT)$", "").replaceFirst("_ITEMS$", "_ITEM").toLowerCase(java.util.Locale.ROOT);
+        String full = "message.stockmarket.order_status." + key;
+        if (!net.minecraft.locale.Language.getInstance().has(full))
+            return Component.translatable("message.stockmarket.order_status.refused", code);
+        if (key.equals("order_too_large"))
+            return Component.translatable(full, detail);
+        if (key.equals("trading_too_fast")) // seconds with one decimal, e.g. "0.3"
+            return Component.translatable(full, String.format(java.util.Locale.ROOT, "%.1f", Math.max(0.1, detail / 1000.0)));
+        return Component.translatable(full);
+    }
+
+    /** Shows why an inter-market order was refused; codes may carry a number after a colon (T-166). */
     private static void showInterMarketError(@Nullable String errorMessage) {
-        if (errorMessage == null) return;
-        if (errorMessage.equals("ACCOUNT_FROZEN")) { // T-195
-            showActionBar(Component.translatable("message.stockmarket.order_status.account_frozen"));
-            return;
-        }
-        if (errorMessage.equals("CURRENCY_CHANGE_PENDING")) { // SM-430
-            showActionBar(Component.translatable("message.stockmarket.order_status.currency_change_pending"));
-            return;
-        }
+        if (errorMessage == null) errorMessage = "UNKNOWN";
         int colon = errorMessage.indexOf(':');
-        if (colon < 0) return;
-        long value;
-        try {
-            value = Long.parseLong(errorMessage.substring(colon + 1));
-        } catch (NumberFormatException e) {
-            return;
+        long value = 0;
+        if (colon >= 0) {
+            try {
+                value = Long.parseLong(errorMessage.substring(colon + 1));
+            } catch (NumberFormatException ignored) {
+                // the text then shows 0
+            }
+            errorMessage = errorMessage.substring(0, colon);
         }
-        String code = errorMessage.substring(0, colon);
-        if (code.equals("ORDER_TOO_LARGE"))
-            showActionBar(Component.translatable("message.stockmarket.order_status.order_too_large", value));
-        else if (code.equals("TRADING_TOO_FAST"))
-            showActionBar(tradingTooFastMessage(value));
+        showNotice(orderRefusal(errorMessage, value));
     }
 
-    /** @param remainingMs remaining cooldown; shown as seconds with one decimal (e.g. "0.3") */
-    private static Component tradingTooFastMessage(long remainingMs) {
-        return Component.translatable("message.stockmarket.order_status.trading_too_fast",
-                String.format(java.util.Locale.ROOT, "%.1f", Math.max(0.1, remainingMs / 1000.0)));
-    }
-
-    /** Shows an action-bar message to the local player. Safe to call from any thread. */
-    private static void showActionBar(Component message) {
+    /** SM-550: a result on the open screen ({@link ScreenNotice}), in the chat if it was closed. Any thread. */
+    private static void showNotice(Component message) {
         Minecraft.getInstance().execute(() -> {
-            if (Minecraft.getInstance().player != null)
-                net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player, message, true);
+            if (screenOpen)
+                ScreenNotice.show(message);
+            else if (Minecraft.getInstance().player != null)
+                net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player, message, false);
         });
     }
 
     /**
-     * T-227: action-bar message for an order request that got no answer: it may have been placed, so the
-     * player should check their orders before trying again. Safe to call from any thread.
+     * T-227: an order request that got no answer: it may have been placed, so the player should check their orders
+     * before trying again. Safe to call from any thread.
      */
     private static void showOrderOutcomeUnknown() {
-        showActionBar(Component.translatable("message.stockmarket.order_status.outcome_unknown"));
+        showNotice(Component.translatable("message.stockmarket.order_status.outcome_unknown"));
     }
 
-    /** T-158: action-bar message telling the player the market is closed. Main thread only. */
+    /** T-158: tells the player the market is closed. */
     private void showMarketClosedMessage() {
-        if (Minecraft.getInstance().player != null)
-            net.kroia.modutilities.PlayerCompat.sendMessage(Minecraft.getInstance().player,
-                    Component.translatable("message.stockmarket.order_status.market_closed"), true);
+        showNotice(orderRefusal("MARKET_CLOSED", 0));
+    }
+
+    /**
+     * SM-550: shows a refused or unanswered cancel request.
+     *
+     * @param cancel the answer of a cancel request
+     */
+    public static void reportCancel(CompletableFuture<Boolean> cancel) {
+        cancel.whenComplete((cancelled, error) -> {
+            if (error != null || cancelled == null)
+                showNotice(Component.translatable("message.stockmarket.order_status.cancel_unknown"));
+            else if (!cancelled)
+                showNotice(Component.translatable("message.stockmarket.order_status.cancel_failed"));
+        });
     }
 
     private void onBuyMarket(double quantity)
@@ -1904,14 +1944,14 @@ public class TradeScreen extends StockMarketGuiScreen {
                 order.getStartPrice(),
                 order.getTargetVolume()
         );
-        BACKEND_INSTANCES.NETWORKING.CANCEL_ORDER_REQUEST.sendRequestToServer(input);
+        reportCancel(BACKEND_INSTANCES.NETWORKING.CANCEL_ORDER_REQUEST.sendRequestToServer(input));
     }
 
     /**
      * Cancels an inter-market order directly from the chart overlay cancel button.
      */
     private void onCancelInterMarketOrderFromChart(InterMarketOrder order) {
-        BACKEND_INSTANCES.NETWORKING.CANCEL_INTER_MARKET_ORDER_REQUEST.sendRequestToServer(order.getInterMarketGroupID());
+        reportCancel(BACKEND_INSTANCES.NETWORKING.CANCEL_INTER_MARKET_ORDER_REQUEST.sendRequestToServer(order.getInterMarketGroupID()));
     }
 
     /**
@@ -1940,6 +1980,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                     Minecraft.getInstance().execute(() -> {
                         if (!success) {
                             warn("Failed to cancel inter-market order for move");
+                            showNotice(Component.translatable("message.stockmarket.order_status.cancel_failed"));
                             return;
                         }
 
@@ -1978,6 +2019,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                                                 .thenAccept(fb -> {
                                                     if (!fb.success) {
                                                         error("Failed to restore original inter-market order: " + fb.errorMessage);
+                                                        showNotice(Component.translatable("message.stockmarket.order_status.restore_failed"));
                                                     }
                                                 });
                                     }
@@ -2009,6 +2051,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                 .thenAccept(success -> {
                     if (!success) {
                         warn("Failed to cancel order for move operation");
+                        showNotice(Component.translatable("message.stockmarket.order_status.cancel_failed"));
                         return;
                     }
                     double remainingVolume = MarketManager.convertToRealAmountStatic(order.getRemainingVolume());
@@ -2028,6 +2071,7 @@ public class TradeScreen extends StockMarketGuiScreen {
                                             .thenAccept(fallback -> {
                                                 if (fallback.status != CreateOrderRequest.Status.CREATED) {
                                                     error("Failed to restore original order: " + fallback.status);
+                                                    showNotice(Component.translatable("message.stockmarket.order_status.restore_failed"));
                                                 }
                                             });
                                 }

@@ -1,12 +1,12 @@
 package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.banksystem.util.MoneyFormat;
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.stockmarket.marketmanager.MarketManager;
-import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
@@ -25,16 +25,16 @@ final class InvestmentUi
     /** Font scale of the small texts of the panels. */
     static final float FONT = 0.75f;
     /** Background of a selected toggle button (Long, Isolated, 5x, Market ...). */
-    static final int SELECTED = 0xFF4a6fa5;
+    static final int SELECTED = GuiColors.SELECTED;
     /** Background of an unselected toggle button. */
     static final int UNSELECTED = Button.DEFAULT_BACKGROUND_COLOR;
     /** Highlight of a button the player should press next (variant d: Add). */
     static final int HIGHLIGHT = 0xFFe8901c;
     /** Secondary text (hints, notes): light, because the GUI background is gray and mid-gray text is hard to read on it. */
-    static final int TEXT_DIM = 0xFFEDEDED;
-    static final int TEXT_WARN = 0xFFFF7060;
+    static final int TEXT_DIM = GuiColors.SECONDARY_TEXT;
+    static final int TEXT_WARN = GuiColors.ERROR_TEXT;
     /** SM-441: positive profit. */
-    static final int TEXT_GOOD = 0xFF7CFF9C;
+    static final int TEXT_GOOD = GuiColors.SUCCESS_TEXT;
     /** SM-441: unread events (orange rows of the design). */
     static final int TEXT_UNREAD = 0xFFFFA040;
     /** SM-441: colour of the Total line, BankSystem's total-wealth gold (255, 215, 0). */
@@ -77,13 +77,7 @@ final class InvestmentUi
      */
     static String amount(long raw)
     {
-        long scale = MoneyFormat.SCALE;
-        long abs = Math.abs(raw);
-        String whole = MoneyFormat.format((abs / scale) * scale);
-        whole = whole.substring(0, whole.length() - 3); // drop ".00": the grouping of MoneyFormat is reused
-        long frac = abs % scale;
-        String out = frac == 0 ? whole : whole + String.format(Locale.ROOT, ".%02d", frac).replaceAll("0+$", "");
-        return (raw < 0 ? "-" : "") + out;
+        return net.kroia.stockmarket.screen.uiElements.Numbers.amount(raw);
     }
 
     /** SM-441: translated cause of a fill or how a position ended ({@code cause.<name>}). */
@@ -93,7 +87,7 @@ final class InvestmentUi
     }
 
     private static final java.time.format.DateTimeFormatter TIME =
-            java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
+            java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT);
 
     /** SM-441: a point in time as {@code 12-07 09:02} (local time). */
     static String time(long epochMs)
@@ -101,11 +95,13 @@ final class InvestmentUi
         return TIME.format(java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()));
     }
 
-    /** SM-441: a duration as {@code 0 h 52 min} or {@code 1 d 3 h}. */
+    /** SM-550: a duration as its largest two units: {@code 1d 2h}, {@code 3h 20m}, {@code 5m 10s}, {@code 45s}. */
     static String duration(long ms)
     {
-        long min = Math.max(0, ms) / 60_000, h = min / 60, d = h / 24;
-        return d > 0 ? d + " d " + h % 24 + " h" : h + " h " + String.format(Locale.ROOT, "%02d", min % 60) + " min";
+        long s = Math.max(0, ms) / 1000, min = s / 60, h = min / 60, d = h / 24;
+        if (d > 0) return d + "d " + h % 24 + "h";
+        if (h > 0) return h + "h " + min % 60 + "m";
+        return min > 0 ? min + "m " + s % 60 + "s" : s + "s";
     }
 
     /** Raw price → real price for the chart. */
@@ -134,12 +130,7 @@ final class InvestmentUi
     /** Like {@link #tip(GuiElement, String)} with a key that changes (e.g. "Long" vs "Long (add)"). */
     static <T extends GuiElement> T tip(T e, java.util.function.Supplier<String> key)
     {
-        GuiElement.HoverTooltipData data = new GuiElement.HoverTooltipData();
-        data.textSupplier = () -> tr("tip." + key.get());
-        data.fontScale = StockMarketGuiElement.hoverToolTipFontSize;
-        data.maxWidthFraction = 0.3f;
-        data.autoSide = true;
-        e.setHoverTooltipData(data);
+        e.setHoverTooltipSupplier(() -> tr("tip." + key.get()));
         return e;
     }
 
@@ -176,7 +167,12 @@ final class InvestmentUi
     /** Translated text of a refused request ({@code message.stockmarket.investment.result.<name>}). */
     static String resultText(InvestmentManager.Result result)
     {
-        return Component.translatable("message.stockmarket.investment.result." + result.name().toLowerCase(Locale.ROOT)).getString();
+        return resultText(result.name().toLowerCase(Locale.ROOT));
+    }
+
+    static String resultText(String key)
+    {
+        return Component.translatable("message.stockmarket.investment.result." + key).getString();
     }
 
     private static final long MESSAGE_MS = 6000;
@@ -190,7 +186,18 @@ final class InvestmentUi
     static void showResult(InvestmentManager.Result result)
     {
         if (result == null || result == InvestmentManager.Result.SUCCESS) return;
-        message = resultText(result);
+        showMessage(resultText(result));
+    }
+
+    /** SM-538: the stop loss entered with an order was refused after the fill. */
+    static String noStopLossText(String reason)
+    {
+        return Component.translatable("message.stockmarket.investment.result.no_stop_loss", reason).getString();
+    }
+
+    static void showMessage(String text)
+    {
+        message = text;
         messageUntil = System.currentTimeMillis() + MESSAGE_MS;
     }
 
