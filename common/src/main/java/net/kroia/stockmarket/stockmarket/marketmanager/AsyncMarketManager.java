@@ -237,9 +237,14 @@ public class AsyncMarketManager implements IAsyncMarketManager {
                 case FunctionType.CreateMarket ->              isAdminOrServer(manager, playerSender)
                         ? OutputData.of(input.function, manager.createMarket(input.decodeParams()) != null)
                         : refused(input);
-                case FunctionType.DeleteMarket ->              isAdminOrServer(manager, playerSender)
-                        ? OutputData.of(input.function, manager.deleteMarket(input.decodeParams()))
-                        : refused(input);
+                case FunctionType.DeleteMarket ->              {
+                    if(!isAdminOrServer(manager, playerSender))
+                        yield refused(input);
+                    boolean deleted = manager.deleteMarket(input.decodeParams());
+                    if(!deleted && manager instanceof ServerMarketManager server)
+                        server.tellRefused(playerSender); // BS-378
+                    yield OutputData.of(input.function, deleted);
+                }
                 case FunctionType.GetMarket ->                 OutputData.of(input.function, manager.getMarket(input.decodeParams()) != null);
                 case FunctionType.OnPlayerJoin ->              {
                     ParamGroup_UUID_String data = (ParamGroup_UUID_String)input.decodeParams();

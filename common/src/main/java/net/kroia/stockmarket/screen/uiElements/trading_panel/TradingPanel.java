@@ -2,6 +2,8 @@ package net.kroia.stockmarket.screen.uiElements.trading_panel;
 
 import net.kroia.modutilities.ColorUtilities;
 import net.kroia.modutilities.gui.elements.*;
+import net.kroia.modutilities.gui.elements.base.GuiElement;
+import org.jetbrains.annotations.Nullable;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.screen.UI_Colors;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
@@ -38,6 +40,7 @@ public class TradingPanel extends TabElement {
 
         limitOrderPanel = new LimitOrderPanel(onLimitBuy, onLimitSell);
         addTab(Texts.LIMIT_ORDER_TAB_TITLE.getString(), limitOrderPanel);
+        setTitleElementHoverTooltipSupplier(tab -> text(tab == LIMIT_ORDER_TAB ? "limit_order_tab.tooltip" : "market_order_tab.tooltip")); // SM-550
 
         //addChild(tabElement);
     }
@@ -92,6 +95,12 @@ public class TradingPanel extends TabElement {
         return limitOrderPanel.getPrice();
     }
 
+    /** @param reason why the market blocks trading; shown on the greyed Buy/Sell buttons (SM-551) */
+    public void setClosedReason(String reason) {
+        marketOrderPanel.setClosedReason(reason);
+        limitOrderPanel.setClosedReason(reason);
+    }
+
     public void setMarketOpen(boolean open) {
         marketOrderPanel.setMarketOpen(open);
         limitOrderPanel.setMarketOpen(open);
@@ -115,33 +124,30 @@ public class TradingPanel extends TabElement {
         limitOrderPanel.setTradeCooldown(remainingMs);
     }
 
-    /** T-180: light, semi-transparent gray drawn over a buy/sell button while the trade cooldown runs. */
-    static final int TRADE_COOLDOWN_OVERLAY_COLOR = 0x80A0A0A0;
+    /** @return the translated text of {@code gui.stockmarket.trade_panel.<key>} */
+    static String text(String key) {
+        return Component.translatable("gui." + StockMarketMod.MOD_ID + ".trade_panel." + key).getString();
+    }
 
-    /**
-     * T-180: creates a buy/sell button that draws {@link #TRADE_COOLDOWN_OVERLAY_COLOR} over its
-     * bounds while it is not clickable (see {@link #applyTradeCooldown}). Same overlay technique as
-     * {@code MarketItemButton}: drawn in the background pass, so the label stays readable on top.
-     *
-     * @param text          the button label ("Buy"/"Sell")
-     * @param onFallingEdge click action
-     * @return the new button
-     */
-    static Button tradeButton(String text, Runnable onFallingEdge) {
-        return new Button(text, onFallingEdge) {
-            @Override
-            protected void renderBackground() {
-                super.renderBackground();
-                if (!isClickable())
-                    drawRect(0, 0, getWidth(), getHeight(), TRADE_COOLDOWN_OVERLAY_COLOR);
-            }
-        };
+    /** @return why a button cannot be used, {@code gui.stockmarket.trade_panel.reason.<key>} */
+    static String reason(String key) {
+        return text("reason." + key);
+    }
+
+    /** SM-551: greys {@code button} out (it stays in place) with {@code reason} as tooltip; null = usable. */
+    static void gate(Button button, @Nullable String reason) {
+        gate(button, reason, "");
+    }
+
+    /** Like {@link #gate(Button, String)} with a tooltip for the usable button. */
+    static void gate(Button button, @Nullable String reason, String usableTooltip) {
+        button.setInteractive(reason == null);
+        button.setHoverTooltipSupplier(() -> reason != null ? reason : button.isClickable() ? usableTooltip : reason("cooldown"));
     }
 
     /**
      * T-179/T-180: shared by all trading sub-panels. While {@code remainingMs > 0} the button stays
-     * visible with its normal label but ignores clicks; buttons made by {@link #tradeButton} then
-     * show a gray overlay.
+     * visible with its normal label but ignores clicks and is drawn dimmed.
      *
      * @param button      the buy or sell button
      * @param remainingMs remaining cooldown in ms; &le; 0 = ready

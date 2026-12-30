@@ -118,6 +118,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new ModSettingsTestSuite());
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.DataMigrationTestSuite()); // SM-325
         TestRegistry.register(new NewsSystemTestSuite());
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.UxTestSuite()); // SM-550..552
         TestRegistry.register(new NewsPluginTestSuite());
         TestRegistry.register(new NewsAdminTestSuite());
         TestRegistry.register(new NewsSchedulerTestSuite());
@@ -168,6 +169,7 @@ public class StockMarketTestRegistration {
         TestRegistry.register(new OrderRecordManagerTestSuite());
         TestRegistry.register(new ServerMarketTestSuite());
         TestRegistry.register(new net.kroia.stockmarket.testing.tests.WrongItemMarketTestSuite()); // SM-256
+        TestRegistry.register(new net.kroia.stockmarket.testing.tests.SaveSafetyTestSuite()); // BS-378, SM-541
         TestRegistry.register(new PluginTestSuite());
         TestRegistry.register(new InterMarketExecutorTestSuite());
         TestRegistry.register(new MarketMergeConsolidationTestSuite());

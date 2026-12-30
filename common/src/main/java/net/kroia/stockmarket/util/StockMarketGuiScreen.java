@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.util;
 
+import net.kroia.modutilities.gui.ScreenNotice;
 import net.kroia.banksystem.api.bankmanager.IClientBankManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.client.GuiScreen;
@@ -37,6 +38,13 @@ public abstract class StockMarketGuiScreen extends GuiScreen {
         super(pTitle, parent);
         setGuiScale(guiScale);
         BACKEND_INSTANCES.MARKET_MANAGER.requestMarkets();
+    }
+
+    /** A {@link ScreenNotice} belongs to the screen that showed it: it does not lie over the next one. */
+    @Override
+    public void removed() {
+        ScreenNotice.show(null);
+        super.removed();
     }
 
     /**

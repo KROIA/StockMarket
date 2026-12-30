@@ -55,6 +55,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
      */
     private boolean netFlowMigrationDone = true;
     @SuppressWarnings("rawtypes")
+    /** SM-545: saved plugins that could not be created (their mod is missing); written back unchanged at every save. */
+    private final List<CompoundTag> missingPlugins = new ArrayList<>();
     private Map<UUID, ServerPlugin> plugins = new LinkedHashMap<>();    // Contains all plugin instances. UUID: plugin instanceID
 
     /**
@@ -480,6 +482,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
 
             pluginsTag.add(pluginTag);
         }
+        for (CompoundTag missing : missingPlugins)
+            pluginsTag.add(missing.copy());
         listTags.put("plugins", pluginsTag);
 
         // Manager-level flags. "newsPluginAutoCreateDone" marks that this world has been
@@ -498,10 +502,14 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
         return true;
     }
 
+    /** Test helper: forgets the kept entries of a test save, so they don't end up in the world's save. */
+    public void test_clearMissingPlugins() { missingPlugins.clear(); }
+
     @Override
     public boolean load(Map<String, ListTag> listTags) {
         // SM-329: first, so the load's own log lines already follow the saved switch (missing = off)
         loggerEnabled = readManagerFlag(listTags, "loggerEnabled");
+        missingPlugins.clear();
         ListTag pluginsTag = listTags.get("plugins");
 
         // First-run fallback: no save data exists, create default plugins
@@ -522,8 +530,9 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             String pluginTypeID = NbtCompat.getString(pluginTag, "pluginTypeID");
             PluginRegistryObject registryObject = PluginRegistry.findPlugin(pluginTypeID);
             if (registryObject == null) {
-                warn("load(): Unknown plugin type '" + pluginTypeID + "', skipping");
-                success = false;
+                // not a failed load: this is normal while the mod is missing. Logged even with the plugin logger off.
+                StockMarketMod.LOGGER.warn("[StockMarket] Unknown market plugin type '{}' (is its mod missing?), its settings are kept", pluginTypeID);
+                missingPlugins.add(pluginTag.copy());
                 continue;
             }
 
@@ -533,7 +542,8 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             // Instantiate and register the plugin
             ServerPlugin plugin = addPluginFromSave(registryObject, savedInstanceID);
             if (plugin == null) {
-                warn("load(): Failed to instantiate plugin '" + pluginTypeID + "'");
+                StockMarketMod.LOGGER.warn("[StockMarket] Could not create market plugin '{}', its settings are kept", pluginTypeID);
+                missingPlugins.add(pluginTag.copy());
                 success = false;
                 continue;
             }

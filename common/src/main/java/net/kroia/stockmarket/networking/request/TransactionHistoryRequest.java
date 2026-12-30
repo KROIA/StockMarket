@@ -2,7 +2,6 @@ package net.kroia.stockmarket.networking.request;
 
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.networking.ExtraCodecUtils;
-import net.kroia.stockmarket.data.filter.EqualityFilter;
 import net.kroia.stockmarket.data.table.record.OrderRecordStruct;
 import net.kroia.stockmarket.util.MultiServerUtils;
 import net.kroia.stockmarket.util.StockMarketGenericRequest;
@@ -11,9 +10,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -22,6 +19,11 @@ import java.util.concurrent.CompletableFuture;
  * Provides market-wide transaction transparency.
  */
 public class TransactionHistoryRequest extends StockMarketGenericRequest<TransactionHistoryRequest.InputData, TransactionHistoryRequest.OutputData> {
+
+    /** SM-540: the most rows one request returns (the panel asks for this many). */
+    private static final int MAX_RESULTS = 100;
+    /** SM-540: the user of every sent row. */
+    private static final UUID NOBODY = new UUID(0, 0);
 
     /**
      * @param itemID     the market to query transactions for
@@ -55,7 +57,7 @@ public class TransactionHistoryRequest extends StockMarketGenericRequest<Transac
         return new OutputData(List.of());
     }
 
-    /** Waits on the DB executor (unbounded history read + sort), see {@link #DB_READ_TIMEOUT_MS}. */
+    /** Waits on the DB executor (history read + sort), see {@link #DB_READ_TIMEOUT_MS}. */
     @Override
     public long getTimeoutMs() {
         return DB_READ_TIMEOUT_MS;
@@ -66,22 +68,15 @@ public class TransactionHistoryRequest extends StockMarketGenericRequest<Transac
         if (playerSender == null || (needsRoutingToMaster() && !MultiServerUtils.canInteractWithStockMarket(playerSender)))
             return CompletableFuture.completedFuture(getDefaultResponse());
 
-        // Filter by market itemID (stored as short in the database)
-        EqualityFilter marketFilter = new EqualityFilter(input.itemID().getShort());
+        // SM-540: everyone may ask, so the row count is bounded and the rows name nobody
+        int limit = Math.max(1, Math.min(MAX_RESULTS, input.maxResults()));
+        return BACKEND_INSTANCES.ORDER_RECORD_MANAGER.getNewest(input.itemID().getShort(), limit)
+                .thenApply(records -> new OutputData(records.stream().map(TransactionHistoryRequest::anonymous).toList()));
+    }
 
-        return BACKEND_INSTANCES.ORDER_RECORD_MANAGER.getHistory(
-                Optional.empty(),               // no date filter
-                Optional.empty(),               // no account filter
-                Optional.empty(),               // no user filter (all players)
-                Optional.of(marketFilter)       // filter by market
-        ).thenApply(records -> {
-            // Sort by time descending (most recent first), limit results
-            records.sort(Comparator.comparingLong(OrderRecordStruct::time).reversed());
-            if (records.size() > input.maxResults()) {
-                records = records.subList(0, input.maxResults());
-            }
-            return new OutputData(records);
-        });
+    /** SM-540: the record without account, player, inter-market group and order ID. */
+    private static OrderRecordStruct anonymous(OrderRecordStruct r) {
+        return new OrderRecordStruct(r.itemID(), 0, NOBODY, r.type(), r.amount(), r.price(), r.time());
     }
 
     @Override

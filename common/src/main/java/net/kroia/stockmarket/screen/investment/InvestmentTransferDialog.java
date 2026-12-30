@@ -7,11 +7,13 @@ import net.kroia.modutilities.gui.Gui;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.Frame;
 import net.kroia.modutilities.gui.elements.Label;
+import net.kroia.modutilities.gui.elements.QuestionWindow;
 import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.investment.InvestmentManager.Result;
 import net.kroia.stockmarket.investment.InvestmentManager.TransferKind;
 import net.kroia.stockmarket.investment.InvestmentSnapshot;
+import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -83,7 +85,7 @@ public class InvestmentTransferDialog extends StockMarketGuiScreen
         amountBox.setOnTextChanged(t -> { errorText = ""; refresh(); });
         maxBtn = InvestmentUi.button(InvestmentUi.tr("max"), () -> { amountBox.setText(MoneyFormat.format(max()).replace("'", "")); refresh(); });
         hint.setTextColor(InvestmentUi.TEXT_WARN);
-        cancelBtn = InvestmentUi.button(InvestmentUi.tr("dialog.cancel"), () -> Minecraft.getInstance().execute(this::onClose));
+        cancelBtn = InvestmentUi.button(QuestionWindow.word("cancel"), () -> Minecraft.getInstance().execute(this::onClose));
         okBtn = InvestmentUi.button(InvestmentUi.tr("dialog.ok." + mode.name().toLowerCase(java.util.Locale.ROOT)), this::confirm);
         if (mode == Mode.DEPOSIT) InvestmentUi.tip(okBtn, "deposit");
         if (mode == Mode.WITHDRAW) InvestmentUi.tip(okBtn, "withdraw");
@@ -250,7 +252,7 @@ public class InvestmentTransferDialog extends StockMarketGuiScreen
     {
         int fw = 280, fh = mode == Mode.MOVE_MARGIN ? 168 : 150;
         frame.setBounds((getWidth() - fw) / 2, (getHeight() - fh) / 2, fw, fh);
-        int p = 6, w = fw - 2 * p, half = w / 2;
+        int p = StockMarketGuiElement.padding, w = fw - 2 * p, half = w / 2;
         int y = p;
         titleLabel.setBounds(p, y, w, ROW);
         y += ROW + 4;
@@ -277,8 +279,9 @@ public class InvestmentTransferDialog extends StockMarketGuiScreen
         }
         hint.setBounds(p, y + 2, w, ROW);
         int by = fh - p - ROW - 4;
-        cancelBtn.setBounds(p, by, half - 2, ROW + 4);
-        okBtn.setBounds(p + half + 2, by, half - 2, ROW + 4);
+        int bw = 80; // R2: action left, Cancel right, both right-aligned
+        cancelBtn.setBounds(fw - p - bw, by, bw, ROW + 4);
+        okBtn.setBounds(cancelBtn.getLeft() - StockMarketGuiElement.spacing - bw, by, bw, ROW + 4);
     }
 
     /** @return the dialog's mode (GUI tests) */

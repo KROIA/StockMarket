@@ -1,10 +1,12 @@
 package net.kroia.stockmarket.screen.index;
 
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.stockmarket.investment.IndexTrading;
 import net.kroia.stockmarket.networking.request.IndexAdminRequest;
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 
 import java.util.List;
@@ -17,7 +19,8 @@ public class IndexDeleteDialog extends IndexDialog {
     private final IndexTrading.Info info;
     private final Runnable onDeleted;
     private final ItemView icon;
-    private final Label[] lines = new Label[3];
+    private final WrappedText effect = new WrappedText(IndexClient.tr("delete.line1") + " " + IndexClient.tr("delete.line2"));
+    private final WrappedText irreversible = new WrappedText(IndexClient.tr("delete.line3"));
     private final Label counts = new Label("");
     private final Label status = new Label("");
     private final Button yes, no;
@@ -33,23 +36,19 @@ public class IndexDeleteDialog extends IndexDialog {
         this.onDeleted = onDeleted;
         icon = new ItemView(IndexIcons.stackFor(info.def()));
         panel.addChild(icon);
-        for (int i = 0; i < lines.length; i++) {
-            lines[i] = new Label(IndexClient.tr("delete.line" + (i + 1)));
-            panel.addChild(lines[i]);
-        }
-        counts.setTextColor(0xFFE8901C);
+        panel.addChild(effect);
+        panel.addChild(irreversible);
+        counts.setTextColor(GuiColors.WARNING_TEXT);
         panel.addChild(counts);
         IndexClient.onMain(IndexClient.stats(info.def().id), list -> {
             if (list != null && !list.isEmpty())
                 counts.setText(IndexClient.tr("delete.counts", list.get(0).positions(), list.get(0).orders()));
         });
-        status.setTextColor(0xFFFF6060);
+        status.setTextColor(GuiColors.ERROR_TEXT);
         panel.addChild(status);
-        yes = IndexClient.tip(new Button(IndexClient.tr("yes"), this::onYes), "delete.yes.tooltip");
-        yes.setBackgroundColor(0xFFe8711c);
-        yes.setHoverColor(0xFFe04c12);
-        yes.setPressedColor(0xFFe04c12);
-        no = IndexClient.tip(new Button(IndexClient.tr("no"), this::onClose), "delete.no.tooltip");
+        yes = IndexClient.tip(new Button(IndexClient.tr("delete.action"), this::onYes), "delete.action.tooltip");
+        GuiColors.setButtonColor(yes, GuiColors.DANGER);
+        no = new Button(IndexClient.tr("cancel"), this::onClose);
         panel.addChild(yes);
         panel.addChild(no);
     }
@@ -61,12 +60,15 @@ public class IndexDeleteDialog extends IndexDialog {
     protected void layoutContent(int w, int h) {
         int y = contentTop();
         icon.setBounds(P, y, ItemView.DEFAULT_WIDTH, ItemView.DEFAULT_WIDTH);
-        for (Label l : lines) { l.setBounds(P + ItemView.DEFAULT_WIDTH + S, y, w - 2 * P - ItemView.DEFAULT_WIDTH - S, EH - 4); y += EH - 4; }
+        int textX = P + ItemView.DEFAULT_WIDTH + S;
+        y += effect.place(textX, y, w - textX - P);
+        y += irreversible.place(textX, y, w - textX - P);
         counts.setBounds(P, y + S, w - 2 * P, EH);
         status.setBounds(P, counts.getBottom(), w - 2 * P, EH);
-        int bw = (w - 2 * P - S) / 2;
-        yes.setBounds(P, h - P - EH, bw, EH);
-        no.setBounds(P + bw + S, h - P - EH, bw, EH);
+        // SM-550: action left, Cancel right, both right-aligned
+        int bw = Math.max(60, Math.max(yes.getTextWidth(yes.getText()), no.getTextWidth(no.getText())) + 10);
+        no.setBounds(w - P - bw, h - P - EH, bw, EH);
+        yes.setBounds(w - P - 2 * bw - S, h - P - EH, bw, EH);
     }
 
     private void onYes() {
