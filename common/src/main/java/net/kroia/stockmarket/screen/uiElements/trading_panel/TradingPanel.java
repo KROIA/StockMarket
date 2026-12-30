@@ -124,29 +124,6 @@ public class TradingPanel extends TabElement {
         limitOrderPanel.setTradeCooldown(remainingMs);
     }
 
-    /** T-180: light, semi-transparent gray drawn over a buy/sell button while the trade cooldown runs. */
-    static final int TRADE_COOLDOWN_OVERLAY_COLOR = 0x80A0A0A0;
-
-    /**
-     * T-180: creates a buy/sell button that draws {@link #TRADE_COOLDOWN_OVERLAY_COLOR} over its
-     * bounds while it is not clickable (see {@link #applyTradeCooldown}). Same overlay technique as
-     * {@code MarketItemButton}: drawn in the background pass, so the label stays readable on top.
-     *
-     * @param text          the button label ("Buy"/"Sell")
-     * @param onFallingEdge click action
-     * @return the new button
-     */
-    static Button tradeButton(String text, Runnable onFallingEdge) {
-        return new Button(text, onFallingEdge) {
-            @Override
-            protected void renderBackground() {
-                super.renderBackground();
-                if (!isClickable())
-                    drawRect(0, 0, getWidth(), getHeight(), TRADE_COOLDOWN_OVERLAY_COLOR);
-            }
-        };
-    }
-
     /** @return the translated text of {@code gui.stockmarket.trade_panel.<key>} */
     static String text(String key) {
         return Component.translatable("gui." + StockMarketMod.MOD_ID + ".trade_panel." + key).getString();
@@ -166,14 +143,11 @@ public class TradingPanel extends TabElement {
     static void gate(Button button, @Nullable String reason, String usableTooltip) {
         button.setInteractive(reason == null);
         button.setHoverTooltipSupplier(() -> reason != null ? reason : button.isClickable() ? usableTooltip : reason("cooldown"));
-        button.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        button.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
     }
 
     /**
      * T-179/T-180: shared by all trading sub-panels. While {@code remainingMs > 0} the button stays
-     * visible with its normal label but ignores clicks; buttons made by {@link #tradeButton} then
-     * show a gray overlay.
+     * visible with its normal label but ignores clicks and is drawn dimmed.
      *
      * @param button      the buy or sell button
      * @param remainingMs remaining cooldown in ms; &le; 0 = ready

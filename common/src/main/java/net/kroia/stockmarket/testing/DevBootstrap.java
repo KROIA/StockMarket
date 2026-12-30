@@ -32,8 +32,10 @@ public final class DevBootstrap {
         if (dev.architectury.platform.Platform.getEnvironment() == dev.architectury.utils.Env.CLIENT) {
             TestRegistry.register(new TradeScreenGuiTestSuite());
             TestRegistry.register(new InvestmentScreenGuiTestSuite()); // SM-440: investment trade view
+            TestRegistry.register(new net.kroia.stockmarket.testing.tests.InvestmentQuestionGuiTestSuite()); // SM-550
             TestRegistry.register(new ScreenTradeClientScenarioSuite()); // SM-352: client part of the two-client trade scenario
             TestRegistry.register(new net.kroia.stockmarket.testing.tests.WrongItemMarketGuiTestSuite()); // SM-256
+            TestRegistry.register(new net.kroia.stockmarket.testing.tests.SettingsScreensGuiTestSuite()); // SM-550/551
             // documentation pictures (opt-in, --only); 1.21.1 only, see registerIfPresent
             registerIfPresent("DocsScreenshotSuite"); // SM-358: documentation screenshots
             registerIfPresent("DocsWorldShotsSuite"); // SM-361: in-world documentation shots

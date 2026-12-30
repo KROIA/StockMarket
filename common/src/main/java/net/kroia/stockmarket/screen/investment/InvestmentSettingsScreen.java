@@ -4,6 +4,8 @@ import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.CloseButton;
@@ -56,8 +58,8 @@ import java.util.Map;
 public class InvestmentSettingsScreen extends StockMarketGuiScreen
 {
     private static final int H = 16;
-    private static final int STATUS_OK = 0xFF40D040, STATUS_ERROR = 0xFFF04040, STATUS_NEUTRAL = 0xFFC0C0C0;
-    private static final int HEADING = 0xFFFFD966;
+    private static final int STATUS_OK = GuiColors.SUCCESS_TEXT, STATUS_ERROR = GuiColors.ERROR_TEXT, STATUS_NEUTRAL = 0xFFC0C0C0;
+    private static final int HEADING = GuiColors.GROUP_HEADING;
     private static final float HINT = 0.75f;
 
     // ── top ──────────────────────────────────────────────────────────────────
@@ -84,7 +86,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
 
     // ── bottom ───────────────────────────────────────────────────────────────
     private final Label statusLabel = new Label("");
-    private final Button reloadButton = new Button(InvestmentUi.tr("settings.reload"), this::load);
+    private final Button reloadButton = new Button(InvestmentUi.tr("settings.reload"), this::reload);
     /** SM-450: opens the market statistics (open interest and its history). */
     private final Button statsButton = InvestmentUi.tip(new Button(InvestmentUi.tr("stats.open"),
             () -> InvestmentMarketStatsScreen.open(this)), "stats_open");
@@ -100,6 +102,8 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     private @Nullable ItemID selected;
     /** A save is on its way; the buttons wait for the answer. */
     private boolean busy;
+    /** SM-550: "Save" of the unsaved question: leave once the master confirmed. */
+    private boolean closeAfterSave;
 
     /**
      * Creates the screen and loads the settings from the master.
@@ -162,6 +166,31 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         }));
     }
 
+    /** SM-550: "Reload" asks before it drops edits. */
+    private void reload()
+    {
+        detail.sync();
+        if (!hasUnsavedChanges()) load();
+        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::load, this::save));
+    }
+
+    /** SM-550: X, Esc and the close key ask while something is unsaved. */
+    @Override
+    public void onClose()
+    {
+        detail.sync();
+        if (!hasUnsavedChanges()) leave();
+        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::leave, () -> {
+            closeAfterSave = true;
+            save();
+        }));
+    }
+
+    private void leave()
+    {
+        super.onClose();
+    }
+
     /** Takes a server answer as the new baseline and shows it. */
     private void accept(InvestmentSettingsRequest.OutputData out)
     {
@@ -191,6 +220,8 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     {
         detail.sync(); // the drafts are polled once per tick: take what the editors hold right now
         String error = validate();
+        boolean close = closeAfterSave;
+        closeAfterSave = false; // a refused or failed save stays on the screen with its message
         if (error != null || loaded == null)
         {
             setStatus(error == null ? InvestmentUi.tr("settings.no_response") : error, STATUS_ERROR);
@@ -213,6 +244,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             }
             accept(out);
             setStatus(out.success() ? InvestmentUi.tr("settings.saved") : out.message(), out.success() ? STATUS_OK : STATUS_ERROR);
+            if (close && out.success() && Minecraft.getInstance().screen == this) leave();
         }));
     }
 
@@ -345,7 +377,6 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString()
                     + (unavailable(id) ? "\n" + InvestmentUi.tr("settings.tip.unavailable") : "")
                     + (hasOwnValues(id) ? "\n" + InvestmentUi.tr("settings.tip.own") : ""));
-            setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         }
 
         @Override

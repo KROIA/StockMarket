@@ -167,7 +167,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
     private final Button sortButton;
 
     /** Highlight color for the active tab. Muted grey for the inactive tab. */
-    private static final int ACTIVE_TAB_COLOR = 0xFF3f6fbe;
+    private static final int ACTIVE_TAB_COLOR = net.kroia.modutilities.gui.GuiColors.SELECTED;
     private static final int INACTIVE_TAB_COLOR = 0xFF4a4a4a;
 
     /**
@@ -300,7 +300,7 @@ public class PairSelectorWidget extends StockMarketGuiElement {
         sortButton.setTextFontScale(0.7f);
         dropdownFrame.addChild(sortButton);
 
-        dropdownSearchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
+        dropdownSearchLabel = new Label(Component.translatable("gui.stockmarket.search").getString());
         dropdownSearchLabel.setTextFontScale(0.7f);
         dropdownSearchLabel.setAlignment(Label.Alignment.RIGHT);
         dropdownFrame.addChild(dropdownSearchLabel);

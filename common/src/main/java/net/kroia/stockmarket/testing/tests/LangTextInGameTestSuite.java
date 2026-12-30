@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.testing.tests;
 
+import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.pluginsystem.plugins.VolatilityPlugin;
 import net.kroia.stockmarket.stockmarket.market.preset.DefaultPresets;
@@ -14,9 +15,19 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystemAlreadyExistsException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,9 +36,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * In-game checks of translated texts the user would otherwise read in each language by hand. Each test switches the
@@ -39,6 +52,7 @@ import java.util.stream.Collectors;
  *   <li>SM-374: the German "account frozen" order message says "eingefroren" (SM-553, R13), like BankSystem's freeze messages.</li>
  *   <li>SM-553: all four lang files have the same keys and placeholders; SM-552: the zh_cn command texts keep their
  *       argument order.</li>
+ *   <li>SM-553: every lang key written as a string constant in the mod's classes exists in en_us.</li>
  * </ul>
  */
 public class LangTextInGameTestSuite extends TestSuite {
@@ -46,6 +60,10 @@ public class LangTextInGameTestSuite extends TestSuite {
     private static final List<String> LANGUAGES = List.of("en_us", "de_de", "de_ch", "zh_cn");
     private static final String SCALE_TOOLTIP = "gui.stockmarket.volatility_plugin.scale.tooltip";
     private static final String FROZEN_MESSAGE = "message.stockmarket.order_status.account_frozen";
+    private static final Pattern LANG_KEY = Pattern.compile(
+            "(?:(?:gui|message|commands)\\.stockmarket|(?:item|block)\\.stockmarket)\\.[\\w.\\-]+");
+    /** Key beginnings the code completes at runtime; those ending in "." are recognised without being listed. */
+    private static final Set<String> KEY_PREFIXES = Set.of("message.stockmarket.admin_broadcast.history_cleanup_");
     private static final Pattern PLACEHOLDER = Pattern.compile("%(?:\\d+\\$)?([sd])");
 
     @Override
@@ -59,6 +77,7 @@ public class LangTextInGameTestSuite extends TestSuite {
         addTest("sm373_preset_category_buttons_translated", this::test_presetCategoryNames);
         addTest("sm374_german_frozen_order_message", this::test_frozenOrderMessage);
         addTest("sm553_lang_files_have_same_keys_and_placeholders", this::test_langParity);
+        addTest("sm553_lang_keys_used_in_code_exist", this::test_usedKeysExist);
     }
 
     /**
@@ -190,6 +209,71 @@ public class LangTextInGameTestSuite extends TestSuite {
             if (!r.passed()) return r;
         }
         return pass(english.size() + " keys alike in " + LANGUAGES.size() + " languages");
+    }
+
+    /**
+     * SM-553: a key that is removed or misspelled shows up raw on screen. javac folds PREFIX + "x" into one string
+     * constant, so the class files hold the whole key. Keys built at runtime (e.g. tr(name)) are not covered.
+     */
+    private TestResult test_usedKeysExist() {
+        Map<String, String> english = langFile("en_us");
+        Map<String, String> used = new TreeMap<>();
+        try {
+            URI uri = StockMarketMod.class.getResource("StockMarketMod.class").toURI();
+            FileSystem opened = null;
+            if ("jar".equals(uri.getScheme())) {
+                try {
+                    opened = FileSystems.newFileSystem(uri, Map.of());
+                } catch (FileSystemAlreadyExistsException ignored) {
+                    // someone else holds the jar open; Path.of below uses that one
+                }
+            }
+            try (FileSystem jar = opened) {
+                Path root = Path.of(uri).getParent();
+                try (Stream<Path> files = Files.walk(root)) {
+                    for (Path file : files.toList()) {
+                        String name = root.relativize(file).toString().replace('\\', '/');
+                        if (!name.endsWith(".class") || name.startsWith("testing/")) continue;
+                        for (String constant : stringConstants(file)) {
+                            if (LANG_KEY.matcher(constant).matches()) used.put(constant, name);
+                        }
+                    }
+                }
+            }
+        } catch (IOException | URISyntaxException e) {
+            return fail("cannot read the mod's classes: " + e);
+        }
+        TestResult r = assertTrue("scan found the mod's keys, only " + used.size(), used.size() > 300);
+        if (!r.passed()) return r;
+        used.keySet().removeIf(key -> english.containsKey(key) || key.endsWith(".") || KEY_PREFIXES.contains(key));
+        r = assertTrue("keys used in code but missing in en_us: " + used, used.isEmpty());
+        if (!r.passed()) return r;
+        return pass("all lang keys in the mod's classes exist");
+    }
+
+    /** @return the string constants of a class file's constant pool (JVMS 4.4) */
+    private static List<String> stringConstants(Path classFile) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(classFile)))) {
+            in.skipNBytes(8); // magic, version
+            int count = in.readUnsignedShort();
+            String[] utf8 = new String[count];
+            List<Integer> strings = new ArrayList<>();
+            for (int i = 1; i < count; i++) {
+                int tag = in.readUnsignedByte();
+                switch (tag) {
+                    case 1 -> utf8[i] = in.readUTF();
+                    case 8 -> strings.add(in.readUnsignedShort());
+                    case 7, 16, 19, 20 -> in.skipNBytes(2);
+                    case 15 -> in.skipNBytes(3);
+                    case 5, 6 -> {
+                        in.skipNBytes(8);
+                        i++; // long and double take two slots
+                    }
+                    default -> in.skipNBytes(4);
+                }
+            }
+            return strings.stream().map(i -> utf8[i]).toList();
+        }
     }
 
     /** @return the sorted format placeholders of {@code text}, without position numbers */

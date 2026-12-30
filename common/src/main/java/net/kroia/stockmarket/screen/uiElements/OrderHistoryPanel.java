@@ -2,6 +2,10 @@ package net.kroia.stockmarket.screen.uiElements;
 
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
+import net.minecraft.client.Minecraft;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.data.table.record.OrderRecordStruct;
@@ -61,9 +65,8 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
         recordListView.setLayout(layout);
         addChild(recordListView);
 
-        clearButton = new Button(Component.translatable("gui.stockmarket.order_history_panel.clear").getString(), this::onClearHistory);
-        clearButton.setBackgroundColor(0xFFe8711c);
-        clearButton.setHoverColor(0xFFe04c12);
+        clearButton = new Button(Component.translatable("gui.stockmarket.order_history_panel.clear").getString(), this::askClearHistory);
+        GuiColors.setButtonColor(clearButton, GuiColors.DANGER);
         UiTexts.tip(clearButton, "gui.stockmarket.order_history_panel.clear.tooltip"); // SM-550
         addChild(clearButton);
 
@@ -154,6 +157,17 @@ public class OrderHistoryPanel extends StockMarketGuiElement {
         if (!java.util.Objects.equals(this.currentMarketID, marketID)) needsRebuild = true;
         this.currentMarketID = marketID;
     }
+
+    /** SM-550 (R10): clearing the list asks first. */
+    private void askClearHistory() {
+        ClientCompat.setScreen(new QuestionScreen(Minecraft.getInstance().screen,
+                Component.translatable("gui.stockmarket.order_history_panel.clear.question_title").getString(),
+                Component.translatable("gui.stockmarket.order_history_panel.clear.question").getString(),
+                clearButton.getText(), this::onClearHistory).danger());
+    }
+
+    /** @return the "Clear" button (GUI tests) */
+    public Button getClearButton() { return clearButton; }
 
     /**
      * Hides all currently displayed records by setting a "cleared before" timestamp.

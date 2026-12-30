@@ -1,5 +1,7 @@
 package net.kroia.stockmarket.screen.uiElements;
 
+import net.kroia.modutilities.gui.GuiColors;
+
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.elements.*;
@@ -228,8 +230,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
             // Cancel button
             cancelButton = new Button("x", () -> onCancelOrder(order));
-            cancelButton.setBackgroundColor(0xFFe8711c);
-            cancelButton.setHoverColor(0xFFe04c12);
+            GuiColors.setButtonColor(cancelButton, GuiColors.DANGER);
             UiTexts.tip(cancelButton, "gui.stockmarket.pending_orders_panel.cancel.tooltip"); // SM-550
             addChild(cancelButton);
 
@@ -375,8 +376,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
             // Cancel button
             cancelButton = new Button("x", () -> onCancelInterMarketOrder(order));
-            cancelButton.setBackgroundColor(0xFFe8711c);
-            cancelButton.setHoverColor(0xFFe04c12);
+            GuiColors.setButtonColor(cancelButton, GuiColors.DANGER);
             UiTexts.tip(cancelButton, "gui.stockmarket.pending_orders_panel.cancel.tooltip"); // SM-550
             addChild(cancelButton);
 

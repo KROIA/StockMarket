@@ -8,6 +8,7 @@ import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
 import net.kroia.stockmarket.pluginsystem.plugins.NetFlowPlugin;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.Nullable;
@@ -48,7 +49,7 @@ public class NetFlowPluginGuiElement extends PluginGuiElement<NetFlowPlugin.Sett
     private final Label anchorValue;
     /** Last streamed anchors (null until the first packet). */
     private @Nullable NetFlowPlugin.RuntimeStreamData runtimeData;
-    private final Button applyButton;
+    private final ApplyButton applyButton;
     private final Button applyAllButton;
     /** Fills the form with the plugin defaults (null = hidden). */
     private final @Nullable Button defaultsButton;
@@ -76,7 +77,7 @@ public class NetFlowPluginGuiElement extends PluginGuiElement<NetFlowPlugin.Sett
         rows.add(new GuiElement[]{anchorValue});
         updateAnchorLabel();
 
-        applyButton = new Button(text("apply").getString(), this::onApply);
+        applyButton = new ApplyButton(text("apply").getString(), this::onApply);
         applyAllButton = new Button(ApplyAllTexts.APPLY_ALL.getString(), () -> confirmApplyToAllMarkets(readSettings()));
         setSettingTooltip(ApplyAllTexts.APPLY_ALL_TOOLTIP, applyAllButton);
         defaultsButton = createDefaultsButton();
@@ -108,6 +109,11 @@ public class NetFlowPluginGuiElement extends PluginGuiElement<NetFlowPlugin.Sett
         addChild(box);
         rows.add(new GuiElement[]{label, box});
         return box;
+    }
+
+    @Override
+    protected NetFlowPlugin.Settings readForm() {
+        return readSettings();
     }
 
     @Override
@@ -209,7 +215,7 @@ public class NetFlowPluginGuiElement extends PluginGuiElement<NetFlowPlugin.Sett
         int w = getWidth();
         int eh = defaultElementHeight;
         int padding = PluginGuiElement.padding;
-        int labelW = w / 3;
+        int labelW = w / 2;
         int textBoxX = labelW + spacing;
         int textBoxW = w - labelW - spacing;
         int y = padding;
@@ -229,5 +235,7 @@ public class NetFlowPluginGuiElement extends PluginGuiElement<NetFlowPlugin.Sett
     }
 
     @Override
-    protected void render() {}
+    protected void render() {
+        applyButton.setUnsaved(hasUnsavedChanges()); // SM-550
+    }
 }

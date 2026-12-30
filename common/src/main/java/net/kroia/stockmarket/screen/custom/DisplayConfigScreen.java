@@ -2,8 +2,10 @@ package net.kroia.stockmarket.screen.custom;
 
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
-import net.kroia.modutilities.ColorUtilities;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
@@ -26,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -44,6 +47,10 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private StockMarketDisplayBlockEntity.DisplayType selectedType;
     private ItemID selectedItemID;
     private ItemID selectedSecondItemID;
+    /** SM-550: what the block shows now, to tell whether there is something to save. */
+    private final StockMarketDisplayBlockEntity.DisplayType savedType;
+    private final ItemID savedItemID;
+    private final ItemID savedSecondItemID;
 
     private final Label titleLabel;
     private final Label typeLabel;
@@ -79,11 +86,6 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     private static final int GRID_SPACING = 1;
     private static final int GRID_CELL = ItemView.DEFAULT_WIDTH + GRID_SPACING;
 
-    private static final int ACTIVE_COLOR = ColorUtilities.getRGB(40, 120, 80);
-    private static final int SELECTED_COLOR = 0xFF4a6fa5; // SM-551: like the selected category buttons
-    private static final int INACTIVE_COLOR = ColorUtilities.getRGB(60, 60, 60);
-    private static final int HOVER_COLOR = ColorUtilities.getRGB(60, 140, 100);
-
     public DisplayConfigScreen(BlockPos blockPos, StockMarketDisplayBlockEntity.DisplayType currentType, ItemID currentItemID, ItemID currentSecondItemID) {
         super(Texts.TITLE);
         this.blockPos = blockPos;
@@ -91,6 +93,9 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
                 ? currentType : StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART;
         this.selectedItemID = currentItemID;
         this.selectedSecondItemID = currentSecondItemID;
+        this.savedType = this.selectedType;
+        this.savedItemID = currentItemID;
+        this.savedSecondItemID = currentSecondItemID;
 
         titleLabel = new Label(Texts.TITLE.getString());
         titleLabel.setAlignment(GuiElement.Alignment.CENTER);
@@ -116,7 +121,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         });
         addElement(indexToggleButton);
 
-        searchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
+        searchLabel = new Label(Component.translatable("gui.stockmarket.search").getString());
         addElement(searchLabel);
 
         searchField = new TextBox();
@@ -136,7 +141,7 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         secondMarketLabel = new Label(Component.translatable(Texts.PREFIX + "second_market").getString());
         addElement(secondMarketLabel);
 
-        secondSearchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
+        secondSearchLabel = new Label(Component.translatable("gui.stockmarket.search").getString());
         addElement(secondSearchLabel);
 
         secondSearchField = new TextBox();
@@ -164,11 +169,9 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         applyButton = new Button(Component.translatable(Texts.PREFIX + "apply").getString());
         applyButton.setOnFallingEdge(this::onApply);
         // SM-551: Save is the button that stands out; greyed with the reason while no market is chosen
-        applyButton.setBackgroundColor(ACTIVE_COLOR);
-        applyButton.setHoverColor(HOVER_COLOR);
+        GuiColors.setButtonColor(applyButton, GuiColors.POSITIVE);
         applyButton.setHoverTooltipSupplier(() -> selectedItemID != null ? ""
                 : Component.translatable(Texts.PREFIX + "apply.no_market").getString());
-        applyButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         addElement(applyButton);
 
         updateTypeButtons();
@@ -197,38 +200,40 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
     protected void updateLayout(Gui gui) {
         int w = getWidth();
         int h = getHeight();
-        int p = 8;
+        int p = StockMarketGuiElement.padding;
+        int s = StockMarketGuiElement.spacing;
+        int eh = StockMarketGuiElement.defaultElementHeight;
         int centerW = Math.min(300, w - p * 2);
         int x = (w - centerW) / 2;
         int y = p;
 
         // Fixed-height elements above the lists
         titleLabel.setBounds(x, y, centerW, 14);
-        y += 18;
+        y += 14 + s;
 
         typeLabel.setBounds(x, y, centerW, 12);
-        y += 14;
+        y += 12 + s;
 
-        priceChartButton.setBounds(x, y, centerW, 18);
-        y += 22;
+        priceChartButton.setBounds(x, y, centerW, eh);
+        y += eh + s;
 
         int toggleW = 90;
-        marketLabel.setBounds(x, y, centerW - toggleW - 2, 12);
-        indexToggleButton.setBounds(x + centerW - toggleW, y - 1, toggleW, 14);
-        y += 14;
+        marketLabel.setBounds(x, y, centerW - toggleW - s, 14);
+        indexToggleButton.setBounds(x + centerW - toggleW, y, toggleW, 14);
+        y += 14 + s;
 
         // Search row for primary market list
         int searchLabelW = centerW / 4;
-        int searchFieldX = x + searchLabelW + 2;
-        int searchFieldW = centerW - searchLabelW - 2;
+        int searchFieldX = x + searchLabelW + s;
+        int searchFieldW = centerW - searchLabelW - s;
         searchLabel.setBounds(x, y, searchLabelW, 14);
         searchField.setBounds(searchFieldX, y, searchFieldW, 14);
-        y += 16;
+        y += 14 + s;
 
         // Fixed-height elements below the lists:
-        // selectedLabel(14+2) + secondMarketLabel(12+2) + secondSearch(14+2)
-        // + secondList + secondSelectedLabel(14+2) + clearSecondButton(18+4) + applyButton(20) + bottom padding(p)
-        int bottomFixedH = 14 + 2 + 12 + 2 + 14 + 2 + 14 + 2 + 18 + 4 + 20 + p;
+        // selectedLabel(14) + secondMarketLabel(12) + secondSearch(14) + secondList + secondSelectedLabel(14)
+        // + buttons(eh), a spacing after each of the five (the two lists included) and the bottom padding
+        int bottomFixedH = 14 + 12 + 14 + 14 + eh + 5 * s + p;
 
         // Split remaining height between the two market lists
         int availableForLists = h - y - bottomFixedH;
@@ -237,35 +242,34 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
         // SM-413: set the column count before setBounds so the grid lays out with it
         marketGridLayout.columns = gridColumns(marketListView, centerW);
         marketListView.setBounds(x, y, centerW, listH);
-        y += listH + 2;
+        y += listH + s;
 
         selectedLabel.setBounds(x, y, centerW, 14);
-        y += 16;
+        y += 14 + s;
 
         secondMarketLabel.setBounds(x, y, centerW, 12);
-        y += 14;
+        y += 12 + s;
 
         // Search row for secondary market list
         secondSearchLabel.setBounds(x, y, searchLabelW, 14);
         secondSearchField.setBounds(searchFieldX, y, searchFieldW, 14);
-        y += 16;
+        y += 14 + s;
 
         secondMarketGridLayout.columns = gridColumns(secondMarketListView, centerW);
         secondMarketListView.setBounds(x, y, centerW, listH);
-        y += listH + 2;
+        y += listH + s;
 
         secondSelectedLabel.setBounds(x, y, centerW, 14);
-        y += 16;
+        y += 14 + s;
 
-        int halfW = (centerW - p) / 2;
-        clearSecondButton.setBounds(x, y, halfW, 18);
-        applyButton.setBounds(x + halfW + p, y, halfW, 18);
+        int halfW = (centerW - s) / 2;
+        clearSecondButton.setBounds(x, y, halfW, eh);
+        applyButton.setBounds(x + halfW + s, y, halfW, eh);
     }
 
     private void updateTypeButtons() {
         boolean isPriceChart = selectedType == StockMarketDisplayBlockEntity.DisplayType.PRICE_CHART;
-        priceChartButton.setBackgroundColor(isPriceChart ? SELECTED_COLOR : INACTIVE_COLOR);
-        priceChartButton.setHoverColor(isPriceChart ? SELECTED_COLOR : HOVER_COLOR);
+        GuiColors.setButtonColor(priceChartButton, isPriceChart ? GuiColors.SELECTED : 0);
     }
 
     private void updateSelectedLabel() {
@@ -471,6 +475,25 @@ public class DisplayConfigScreen extends StockMarketGuiScreen {
                 blockPos, selectedType.getId(),
                 selectedItemID.getShort(),
                 selectedSecondItemID != null && !isIndex(selectedItemID) ? selectedSecondItemID.getShort() : (short) -1);
-        onClose();
+        super.onClose();
+    }
+
+    /** SM-550: X, Esc and the close key ask while the choice differs from what the block shows. */
+    @Override
+    public void onClose() {
+        boolean unchanged = selectedType == savedType && Objects.equals(shortOf(selectedItemID), shortOf(savedItemID))
+                && Objects.equals(shortOf(selectedSecondItemID), shortOf(savedSecondItemID));
+        if (unchanged) {
+            super.onClose();
+            return;
+        }
+        QuestionScreen question = QuestionScreen.unsavedChanges(this, super::onClose, this::onApply);
+        if (selectedItemID == null)
+            question.disableAction(Component.translatable(Texts.PREFIX + "apply.no_market").getString());
+        ClientCompat.setScreen(question);
+    }
+
+    private static Short shortOf(ItemID id) {
+        return id == null ? null : id.getShort();
     }
 }

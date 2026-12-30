@@ -17,6 +17,9 @@ import net.kroia.stockmarket.screen.uiElements.NewsEntryPanel;
 import net.kroia.stockmarket.stockmarket.marketmanager.PlayerPreferences;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -89,6 +92,8 @@ public class NewsScreen extends StockMarketGuiScreen {
     private static final int COLOR_RULE = 0xFF4A443A;
 
     // ── UI elements ──────────────────────────────────────────────────────
+    private final Label titleLabel = new Label(Texts.TITLE.getString());
+    private final CloseButton closeButton = new CloseButton(this::onClose);
     private final Frame paperFrame;
     private final Label mastheadLabel;
     private final Frame mastheadRule;
@@ -156,7 +161,6 @@ public class NewsScreen extends StockMarketGuiScreen {
         toastCheckBox.setBackgroundColor(COLOR_PAPER);
         toastCheckBox.setTextFontScale(0.8f);
         toastCheckBox.setHoverTooltipSupplier(Texts.TOAST_CHECKBOX_TOOLTIP::getString);
-        toastCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         loadingCheckBox = true;
         toastCheckBox.setChecked(StockMarketGuiElement.getPlayerPreferences().isNewsToastEnabled());
         loadingCheckBox = false;
@@ -167,14 +171,6 @@ public class NewsScreen extends StockMarketGuiScreen {
         // (the underlying NewsRecords are never touched — admins still see everything).
         clearButton = new Button(Texts.CLEAR_BUTTON.getString(), this::onClearClicked);
         clearButton.setHoverTooltipSupplier(Texts.CLEAR_BUTTON_TOOLTIP::getString);
-        clearButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        // T-120: anchor the tooltip so it follows the mouse and renders in the
-        // bottom-left quadrant of the cursor (below-and-to-the-left). TOP_RIGHT
-        // means the mouse point maps to the tooltip's top-right corner, so the
-        // tooltip extends down-and-to-the-left from there — keeps the label from
-        // colliding with the Clear button itself, which sits at the top-right of
-        // the screen.
-        clearButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
 
         // T-124: the scrollbar handle (an EmptyButton) has no public accessor on
         // ListView, so recoloring it to match the paper look requires subclass access
@@ -196,13 +192,14 @@ public class NewsScreen extends StockMarketGuiScreen {
         loadMoreButton = new Button(Texts.LOAD_MORE.getString(), this::onLoadMoreClicked);
         loadMoreButton.setHoverTooltipSupplier(() -> fetchInFlight ? Texts.LOADING_TOOLTIP.getString()
                 : endReached ? Texts.NO_MORE_TOOLTIP.getString() : "");
-        loadMoreButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         emptyLabel = new Label(Texts.EMPTY.getString());
         emptyLabel.setAlignment(Label.Alignment.CENTER);
         emptyLabel.setTextColor(COLOR_META_INK);
         emptyLabel.setEnabled(false);
 
+        addElement(titleLabel);
+        addElement(closeButton);
         addElement(paperFrame);
         addElement(mastheadLabel);
         addElement(mastheadRule);
@@ -213,6 +210,15 @@ public class NewsScreen extends StockMarketGuiScreen {
         addElement(emptyLabel);
 
         // Instant content from the live cache, then fetch the first history page.
+        listen();
+        requestNextPage(0);
+    }
+
+    /**
+     * Registers the cache listeners and takes over what the cache holds. Also run on every layout, because
+     * {@link #removed()} unregisters them when a question window covers this screen (SM-550).
+     */
+    private void listen() {
         ClientNewsCache cache = getNewsCache();
         if (cache != null) {
             cache.setChangeListener(this::onNewsCacheChanged);
@@ -227,7 +233,6 @@ public class NewsScreen extends StockMarketGuiScreen {
         if (pictureCache != null) {
             pictureCache.setChangeListener(() -> feedDirty = true);
         }
-        requestNextPage(0);
     }
 
     /** Opens the newspaper screen (newspaper item / command entry point). */
@@ -350,6 +355,13 @@ public class NewsScreen extends StockMarketGuiScreen {
      * clear appear in this player's feed as usual.
      */
     private void onClearClicked() {
+        // SM-550: ask first
+        ClientCompat.setScreen(new QuestionScreen(this, Component.translatable(Texts.PREFIX + "clear.title").getString(),
+                Component.translatable(Texts.PREFIX + "clear.question").getString(), Texts.CLEAR_BUTTON.getString(),
+                this::clearNews).danger());
+    }
+
+    private void clearNews() {
         long nowMs = System.currentTimeMillis();
         PlayerPreferences prefs = StockMarketGuiElement.getPlayerPreferences();
         prefs.setNewsClearedBeforeMs(nowMs);
@@ -397,15 +409,22 @@ public class NewsScreen extends StockMarketGuiScreen {
         int width = getWidth();
         int height = getHeight();
 
+        listen();
+
+        // SM-550: title top left, X top right, above the paper
+        titleLabel.setBounds(p, p, width - 2 * p - eh - s, eh);
+        closeButton.setBounds(width - p - eh, p, eh, eh);
+        int top = p + eh + s;
+
         // Newspaper page margins: keep a paper sheet centered with slim margins.
         int sheetX = Math.max(p, width / 12);
         int sheetW = width - 2 * sheetX;
-        paperFrame.setBounds(sheetX, p, sheetW, height - 2 * p);
+        paperFrame.setBounds(sheetX, top, sheetW, height - p - top);
 
         int innerX = sheetX + p;
         int innerW = sheetW - 2 * p;
 
-        mastheadLabel.setBounds(innerX, p + s, innerW, 24);
+        mastheadLabel.setBounds(innerX, top + s, innerW, 24);
         mastheadRule.setBounds(innerX, mastheadLabel.getBottom() + 2, innerW, 1);
 
         // Settings row below the masthead: the toast opt-in checkbox. T-086: the

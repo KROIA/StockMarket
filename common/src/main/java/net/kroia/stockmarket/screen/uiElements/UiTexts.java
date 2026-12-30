@@ -3,7 +3,6 @@ package net.kroia.stockmarket.screen.uiElements;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.StockMarketMod;
-import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.network.chat.Component;
 
 /** Small text helpers of the trading screen's lists. */
@@ -36,8 +35,6 @@ public final class UiTexts {
      */
     public static <T extends GuiElement> T tip(T element, String key) {
         element.setHoverTooltipSupplier(() -> Component.translatable(key).getString());
-        element.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        element.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
         return element;
     }
 }

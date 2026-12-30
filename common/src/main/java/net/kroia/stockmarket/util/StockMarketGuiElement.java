@@ -78,7 +78,6 @@ public abstract class StockMarketGuiElement extends GuiElement {
     /** {@link #REFRESH_TICKS} in milliseconds (one tick = 50 ms), for render-driven elements. */
     public static final long REFRESH_MS = REFRESH_TICKS * 50L;
 
-    public final static float hoverToolTipFontSize = 0.8f;
     public final static int padding = 4;
     public final static int spacing = 4;
     public final static int defaultElementHeight = 20;

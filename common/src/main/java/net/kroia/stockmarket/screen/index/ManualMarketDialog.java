@@ -10,6 +10,7 @@ import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
+import net.kroia.modutilities.gui.GuiColors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 
@@ -74,7 +75,7 @@ public class ManualMarketDialog extends IndexDialog {
         IndexClient.tip(savePreset, "manual.save_preset.tooltip");
         create = IndexClient.tip(new Button(IndexClient.tr("manual.create"), this::onCreate), "manual.create.tooltip");
         cancel = IndexClient.tip(new Button(IndexClient.tr("cancel"), this::onClose), "manual.cancel.tooltip");
-        status.setTextColor(0xFFFF6060);
+        status.setTextColor(GuiColors.ERROR_TEXT);
         for (var e : List.of(icon, price, abundance, maxOrder, virtual, autoSubscribe, savePreset, create, cancel, status)) panel.addChild(e);
     }
 
@@ -108,7 +109,7 @@ public class ManualMarketDialog extends IndexDialog {
         busy = true;
         create.setClickable(false);
         create.setInteractive(false); // SM-550: greyed while busy
-        status.setTextColor(0xFFDDDDDD);
+        status.setTextColor(GuiColors.SECONDARY_TEXT);
         status.setText(IndexClient.tr("manual.working"));
         MarketPreset preset = new MarketPreset(IndexClient.nameOf(stack), MarketPreset.serializeItemStack(stack).getAsJsonObject("components"), (float) price.getDouble(), (float) abundance.getDouble(), virtual.isChecked(), !autoSubscribe.isChecked()); // SM-551: shown inverted
         if (!maxOrder.getText().isEmpty()) preset.setMaxOrderVolume(maxOrder.getLong());
@@ -161,7 +162,7 @@ public class ManualMarketDialog extends IndexDialog {
         busy = false;
         create.setClickable(true);
         create.setInteractive(true);
-        status.setTextColor(0xFFFF6060);
+        status.setTextColor(GuiColors.ERROR_TEXT);
         status.setText(IndexClient.tr("manual.failed"));
     }
 }

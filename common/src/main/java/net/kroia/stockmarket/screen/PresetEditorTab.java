@@ -15,6 +15,10 @@ import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.screen.uiElements.ApplyButton;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -22,6 +26,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Tab content element for editing market preset prices and abundance values.
@@ -61,6 +66,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
         public static final Component NEW_CATEGORY = Component.translatable(PREFIX + "new_category");
         public static final Component RENAME = Component.translatable(PREFIX + "rename");
         public static final Component DELETE = Component.translatable(PREFIX + "delete");
+        public static final Component DELETE_TITLE = Component.translatable(PREFIX + "delete_question.title");
+        public static final String DELETE_QUESTION = PREFIX + "delete_question";
         public static final Component ADD_ITEM = Component.translatable(PREFIX + "add_item");
         public static final Component CONFIRM = Component.translatable(PREFIX + "confirm");
 
@@ -95,7 +102,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
     private boolean itemGridDirty = false;
 
     // SM-552: unsaved edits and item changes, kept with the category they belong to
-    private final PresetEdits edits = new PresetEdits();
+    private PresetEdits edits = new PresetEdits();
     // SM-550: result of the last Save / Delete
     private final Label statusLabel = new Label("");
     // Cached categories fetched asynchronously from the server
@@ -167,14 +174,12 @@ public class PresetEditorTab extends StockMarketGuiElement {
         // Save button
         saveButton = new ApplyButton(Texts.SAVE.getString(), this::onSaveClicked);
         saveButton.setHoverTooltipSupplier(() -> addItemMode || addFromInventoryMode ? Texts.SAVE_PICKER_OPEN.getString() : "");
-        saveButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
         // Category management buttons
         newCategoryButton = new Button(Texts.NEW_CATEGORY.getString(), this::onNewCategoryClicked);
         renameCategoryButton = new Button(Texts.RENAME.getString(), this::onRenameCategoryClicked);
         deleteCategoryButton = new Button(Texts.DELETE.getString(), this::onDeleteCategoryClicked);
-        deleteCategoryButton.setBackgroundColor(0xFFc0392b);
-        deleteCategoryButton.setHoverColor(0xFFe74c3c);
+        GuiColors.setButtonColor(deleteCategoryButton, GuiColors.DANGER);
 
         // Inline category name input (hidden by default)
         categoryNameInput = new TextBox();
@@ -188,10 +193,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
 
         // Add/Cancel item buttons
         addItemButton = new Button(Texts.ADD_ITEM.getString(), this::onAddItemClicked);
-        addItemButton.setBackgroundColor(0xFF2980b9);
-        addItemButton.setHoverColor(0xFF3498db);
         // T-154: Cancel became a small square "X" button in the picker header row.
-        cancelAddItemButton = new Button("X", this::onCancelAddItemClicked);
+        cancelAddItemButton = new CloseButton(this::onCancelAddItemClicked);
         cancelAddItemButton.setHoverTooltipSupplier(Texts.CLOSE_PICKER::getString);
         cancelAddItemButton.setEnabled(false);
 
@@ -205,19 +208,10 @@ public class PresetEditorTab extends StockMarketGuiElement {
         inventoryPickerView.setEnabled(false);
 
         addFromInventoryButton = new Button(Texts.ADD_FROM_INVENTORY.getString(), this::onAddFromInventoryClicked);
-        addFromInventoryButton.setBackgroundColor(0xFF2980b9);
-        addFromInventoryButton.setHoverColor(0xFF3498db);
         // T-154: Cancel became a small square "X" button in the picker header row.
-        cancelAddFromInventoryButton = new Button("X", this::onCancelAddFromInventoryClicked);
+        cancelAddFromInventoryButton = new CloseButton(this::onCancelAddFromInventoryClicked);
         cancelAddFromInventoryButton.setHoverTooltipSupplier(Texts.CLOSE_PICKER::getString);
         cancelAddFromInventoryButton.setEnabled(false);
-
-        // T-155 fix B: red background on the close "X" buttons so the destructive
-        // close action stands out. Matches deleteCategoryButton's red palette.
-        cancelAddItemButton.setBackgroundColor(0xFFc0392b);
-        cancelAddItemButton.setHoverColor(0xFFe74c3c);
-        cancelAddFromInventoryButton.setBackgroundColor(0xFFc0392b);
-        cancelAddFromInventoryButton.setHoverColor(0xFFe74c3c);
 
         // Add children
         addChild(categorySearchLabel);
@@ -370,6 +364,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         if (pm == null) return;
 
         String toDelete = selectedCategory;
+        // SM-550: ask first
+        ClientCompat.setScreen(new QuestionScreen(ClientCompat.screen(), Texts.DELETE_TITLE.getString(),
+                Component.translatable(Texts.DELETE_QUESTION, toDelete).getString(), Texts.DELETE.getString(),
+                () -> deleteCategory(pm, toDelete)).danger());
+    }
+
+    private void deleteCategory(IAsyncPresetManager pm, String toDelete) {
         pm.deleteCategoryAsync(toDelete).thenAccept(success -> {
             runNextTick(() -> {
                 if (success) {
@@ -745,6 +746,27 @@ public class PresetEditorTab extends StockMarketGuiElement {
      * shown one. A category that could not be saved keeps its edits and is named in the status line.
      */
     private void onSaveClicked() {
+        save(ok -> {});
+    }
+
+    /** @return true while an edit, an added or a removed item is not saved (SM-550) */
+    public boolean isUnsaved() {
+        return !isUntrustedSlave() && !edits.pending().isEmpty();
+    }
+
+    /** SM-550: drops every unsaved change and shows the server's categories again. */
+    public void discard() {
+        edits = new PresetEdits();
+        statusLabel.setText("");
+        loadCategoriesFromServer();
+    }
+
+    /**
+     * Saves every category with unsaved changes.
+     *
+     * @param done told on the client thread whether the server stored all of them
+     */
+    public void save(Consumer<Boolean> done) {
         IAsyncPresetManager pm = getPresetManager();
         if (pm == null) return;
 
@@ -770,17 +792,22 @@ public class PresetEditorTab extends StockMarketGuiElement {
                 return null;
             }));
         }
-        if (saves.isEmpty()) return;
+        if (saves.isEmpty()) {
+            done.accept(true);
+            return;
+        }
         statusLabel.setText("");
         // queued after the per-category tasks above, so "failed" is complete
-        CompletableFuture.allOf(saves.toArray(new CompletableFuture[0])).thenRun(() -> runNextTick(() ->
-                showStatus(failed.isEmpty() ? Texts.SAVED_OK.getString()
-                        : Component.translatable(Texts.SAVE_FAILED, String.join(", ", failed)).getString(), failed.isEmpty())));
+        CompletableFuture.allOf(saves.toArray(new CompletableFuture[0])).thenRun(() -> runNextTick(() -> {
+            showStatus(failed.isEmpty() ? Texts.SAVED_OK.getString()
+                    : Component.translatable(Texts.SAVE_FAILED, String.join(", ", failed)).getString(), failed.isEmpty());
+            done.accept(failed.isEmpty());
+        }));
     }
 
     private void showStatus(String text, boolean ok) {
         statusLabel.setText(text);
-        statusLabel.setTextColor(ok ? 0xFF55FF55 : 0xFFFF5555);
+        statusLabel.setTextColor(ok ? GuiColors.SUCCESS_TEXT : GuiColors.ERROR_TEXT);
     }
 
     private @Nullable MarketPresetCategory findCategory(String name) {
@@ -805,7 +832,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
         for (int i = 0; i < categoryButtons.size(); i++) {
             boolean selected = i < visibleCategories.size()
                     && visibleCategories.get(i).getCategory().equals(selectedCategory);
-            categoryButtons.get(i).setBackgroundColor(selected ? 0xFF4a6fa5 : Button.DEFAULT_BACKGROUND_COLOR);
+            categoryButtons.get(i).setBackgroundColor(selected ? GuiColors.SELECTED : Button.DEFAULT_BACKGROUND_COLOR);
         }
     }
 
@@ -959,8 +986,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
             // Custom tooltip with enchantment/potion names via ClientPlayerUtilities
             String itemTooltip = ClientPlayerUtilities.getItemDisplayText(stack);
             itemView.setHoverTooltipSupplier(() -> itemTooltip);
-            itemView.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
-            itemView.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             nameLabel = new Label(stack.getHoverName().getString());
 
@@ -975,8 +1000,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
             abundanceLabel = new Label(Texts.ABUNDANCE.getString());
             abundanceLabel.setAlignment(Label.Alignment.RIGHT);
             abundanceLabel.setHoverTooltipSupplier(Texts.ABUNDANCE_TOOLTIP::getString);
-            abundanceLabel.setHoverTooltipMousePositionAlignment(Alignment.BOTTOM);
-            abundanceLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             abundanceTextBox = new TextBox();
             abundanceTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 6));
@@ -986,8 +1009,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
             maxOrderLabel = new Label(Texts.MAX_ORDER.getString());
             maxOrderLabel.setAlignment(Label.Alignment.RIGHT);
             maxOrderLabel.setHoverTooltipSupplier(Texts.MAX_ORDER_TOOLTIP::getString);
-            maxOrderLabel.setHoverTooltipMousePositionAlignment(Alignment.BOTTOM);
-            maxOrderLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
 
             maxOrderTextBox = new TextBox();
             maxOrderTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 0));
@@ -999,11 +1020,6 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     this::onOrderbookEnabledChanged);
             orderbookEnabledCheckBox.setHoverTooltipSupplier(() -> checkboxTooltip(orderbookEnabledCheckBox,
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.orderbook_enabled.tooltip"));
-            orderbookEnabledCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            // Anchor the tooltip's TOP-RIGHT corner at the mouse so it renders to the LEFT
-            // of the cursor — the checkboxes sit near the right edge of the row and a
-            // default (top-left) anchor would push the tooltip off the visible area.
-            orderbookEnabledCheckBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
 
             autosubscribeCheckBox = new CheckBox(Component.translatable(
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe").getString(),
@@ -1014,18 +1030,11 @@ public class PresetEditorTab extends StockMarketGuiElement {
             autosubscribeCheckBox.setChecked(!current.isIgnorePluginAutosubscribe());
             autosubscribeCheckBox.setHoverTooltipSupplier(() -> checkboxTooltip(autosubscribeCheckBox,
                     "gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.ignore_plugin_autosubscribe.tooltip"));
-            autosubscribeCheckBox.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            autosubscribeCheckBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
 
             removeButton = new Button("x", () -> removePresetFromCategory(originalPreset));
-            removeButton.setBackgroundColor(0xFFe8711c);
-            removeButton.setHoverColor(0xFFe04c12);
-            // Tooltip clarifies the destructive action — anchor at TOP_RIGHT so it
-            // renders to the LEFT of the cursor (the button sits at the row's far right).
+            GuiColors.setButtonColor(removeButton, GuiColors.DANGER);
             removeButton.setHoverTooltipSupplier(() ->
                     Component.translatable("gui." + StockMarketMod.MOD_ID + ".preset_editor_tab.remove_preset.tooltip").getString());
-            removeButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-            removeButton.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
 
             addChild(itemView);
             addChild(nameLabel);

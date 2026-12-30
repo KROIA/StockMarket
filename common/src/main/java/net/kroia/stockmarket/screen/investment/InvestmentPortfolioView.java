@@ -681,7 +681,15 @@ public class InvestmentPortfolioView extends StockMarketGuiElement
                 InvestmentTable.num(r.all() ? InvestmentUi.tr("amount_all", InvestmentUi.amount(r.amount())) : InvestmentUi.amount(r.amount()), 0, false),
                 InvestmentTable.num(r.orderId() < 0 ? InvestmentUi.tr("price_trigger", InvestmentUi.money(r.price())) : InvestmentUi.money(r.price()), 0, false),
                 InvestmentTable.num(r.reserved() > 0 ? InvestmentUi.money(r.reserved()) : "–", 0, false),
-                InvestmentUi.tip(InvestmentUi.button("x", () -> cancel(r)), "cancel")));
+                cancelButton(r)));
+    }
+
+    /** T3: the small x that cancels an order, red as on the trading tab. */
+    private Button cancelButton(PendingRow r)
+    {
+        Button b = InvestmentUi.tip(InvestmentUi.button("x", () -> cancel(r)), "cancel");
+        net.kroia.modutilities.gui.GuiColors.setButtonColor(b, net.kroia.modutilities.gui.GuiColors.DANGER);
+        return b;
     }
 
     private void cancel(PendingRow r)

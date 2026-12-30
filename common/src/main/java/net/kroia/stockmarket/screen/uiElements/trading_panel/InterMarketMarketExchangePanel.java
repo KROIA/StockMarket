@@ -129,14 +129,14 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         currentRateLabel.setAlignment(Alignment.CENTER);
 
         // Buy button (green)
-        buyButton = TradingPanel.tradeButton(Texts.BUY.getString(), () -> onBuy.accept(quantity));
+        buyButton = new Button(Texts.BUY.getString(), () -> onBuy.accept(quantity));
         buyButton.setBackgroundColor(darkerBuyColor1);
         buyButton.setHoverColor(darkerBuyColor2);
         buyButton.setPressedColor(darkerBuyColor3);
         buyButton.setOutlineColor(darkerBuyColor4);
 
         // Sell button (red)
-        sellButton = TradingPanel.tradeButton(Texts.SELL.getString(), () -> onSell.accept(quantity));
+        sellButton = new Button(Texts.SELL.getString(), () -> onSell.accept(quantity));
         sellButton.setBackgroundColor(darkerSellColor1);
         sellButton.setHoverColor(darkerSellColor2);
         sellButton.setPressedColor(darkerSellColor3);

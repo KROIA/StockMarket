@@ -3,7 +3,13 @@ package net.kroia.stockmarket.screen.investment;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.CloseButton;
+import net.kroia.modutilities.gui.elements.QuestionWindow;
+import net.kroia.modutilities.gui.screens.InfoScreen;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.SortableListHeader;
 import net.kroia.modutilities.gui.elements.SortableListHeader.Column;
@@ -80,7 +86,9 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private int pollTicks;
     private final List<Pending> queue = new ArrayList<>();
 
-    private final Button backBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.back"), this::goBack), "admin_back");
+    private final CloseButton closeButton = new CloseButton(this::onClose);
+    /** SM-550: "Save" of the unsaved question: leave once the master confirmed. */
+    private boolean closeAfterSave;
     private final Label titleLabel = InvestmentUi.label("");
     private final Button saveBtn = InvestmentUi.tip(InvestmentUi.button("", this::save), "admin_save");
     private final Label bankLockLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_bank_lock");
@@ -88,10 +96,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private final Label revisionLabel = InvestmentUi.tip(InvestmentUi.label(""), "admin_revision");
     private final Label hintLabel = InvestmentUi.label("");
     /** SM-503: shown next to the "account changed" notice: drops the queued actions and loads the account again. */
-    private final Button reloadBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.reload"), () -> {
-        queue.clear();
-        poll(true);
-    }), "admin_reload");
+    private final Button reloadBtn = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("admin.reload"), this::reload), "admin_reload");
 
     private final Label moneyTitle = InvestmentUi.label(InvestmentUi.tr("admin.money"));
     private final SortableListHeader<MoneyRow> moneyHeader = new SortableListHeader<>();
@@ -141,7 +146,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     {
         super(Component.translatable(InvestmentUi.KEY + "admin.screen_title"), parent);
         this.accountNr = accountNr;
-        hintLabel.setTextColor(InvestmentUi.HIGHLIGHT);
+        hintLabel.setTextColor(GuiColors.WARNING_TEXT);
         for (Label l : new Label[]{bankLockLabel, invLockLabel, revisionLabel}) l.setTextColor(InvestmentUi.TEXT_DIM);
 
         moneyHeader.setColumns(List.of(
@@ -205,7 +210,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         tabs.addTab(InvestmentUi.tr("tab.history"), new ListTab(historyHeader, historyList));
         tabs.addTab(InvestmentUi.tr("tab.events"), new ListTab(eventsHeader, eventsList));
 
-        for (GuiElement e : new GuiElement[]{backBtn, titleLabel, saveBtn, bankLockLabel, invLockLabel, revisionLabel, hintLabel, reloadBtn,
+        for (GuiElement e : new GuiElement[]{closeButton, titleLabel, saveBtn, bankLockLabel, invLockLabel, revisionLabel, hintLabel, reloadBtn,
                 moneyTitle, moneyHeader, moneyList, unrealLabel, unrealValue, equityLabel, equityValue,
                 lockBtn, payOutBtn, clearBtn, pendingTitle, pendingList, tabs, bankTitle, statsBtn, bankHeader, bankList})
             addElement(e);
@@ -236,9 +241,33 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         net.kroia.modutilities.gui.client.ClientCompat.setScreen(new InvestmentAdminScreen(accountNr, parent));
     }
 
-    private void goBack()
+    /** SM-550: X, Esc and the close key ask while changes are queued. */
+    @Override
+    public void onClose()
     {
-        Minecraft.getInstance().execute(this::onClose);
+        if (queue.isEmpty()) leave();
+        else ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, () -> {
+            queue.clear();
+            leave();
+        }, () -> {
+            closeAfterSave = true;
+            save();
+        }));
+    }
+
+    private void leave()
+    {
+        super.onClose();
+    }
+
+    /** SM-550: "Reload" asks before it drops the queued changes. */
+    private void reload()
+    {
+        if (queue.isEmpty()) poll(true);
+        else ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, () -> {
+            queue.clear();
+            poll(true);
+        }, this::save));
     }
 
     // ── loading ──────────────────────────────────────────────────────────────
@@ -423,8 +452,13 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         if (queue.isEmpty()) return;
         List<String> lines = new ArrayList<>();
         for (int k = 0; k < queue.size(); k++) lines.add((k + 1) + " - " + queue.get(k).effect());
-        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.confirm(this,
-                InvestmentUi.tr("admin.confirm_title", queue.size(), accountNr), lines, InvestmentUi.tr("admin.confirm_warn"), this::send));
+        QuestionScreen question = new QuestionScreen(this, InvestmentUi.tr("admin.confirm_title", queue.size(), accountNr),
+                String.join("\n", lines) + "\n\n" + InvestmentUi.tr("admin.confirm_warn"), QuestionWindow.word("save"), this::send)
+                .onCancel(() -> closeAfterSave = false).width(440);
+        // R2: red for actions that pay out or clear an account
+        if (queue.stream().anyMatch(p -> p.action().kind() == Kind.PAY_OUT || p.action().kind() == Kind.CLEAR_ACCOUNT))
+            question.danger();
+        ClientCompat.setScreen(question);
     }
 
     private void send()
@@ -442,14 +476,20 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private void onSaved(@Nullable InvestmentAdminRequest.OutputData out)
     {
         Status status = out == null ? Status.FAILED : out.status();
+        boolean close = closeAfterSave;
+        closeAfterSave = false;
         if (status == Status.OK || status == Status.REVISION_CHANGED || status == Status.INVALID)
         {
             queue.clear();
             onData(out, true);
         }
-        if (status == Status.OK) return;
+        if (status == Status.OK)
+        {
+            if (close && Minecraft.getInstance().screen == this) leave();
+            return;
+        }
         String key = status == Status.REVISION_CHANGED ? "changed" : "status_" + status.name().toLowerCase(Locale.ROOT);
-        net.kroia.modutilities.gui.client.ClientCompat.setScreen(InvestmentAdminDialog.notice(this, InvestmentUi.tr("admin." + key + "_title"),
+        ClientCompat.setScreen(new InfoScreen(this, InvestmentUi.tr("admin." + key + "_title"),
                 InvestmentUi.tr("admin." + key + "_text")));
     }
 
@@ -475,10 +515,10 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     private void refreshHeader()
     {
         InvestmentSnapshot s = snapshot();
-        titleLabel.setText(InvestmentUi.tr("admin.title", accountNr, accountName));
+        titleLabel.setText(InvestmentUi.tr("admin.title", accountName, accountNr));
         saveBtn.setText(queue.isEmpty() ? InvestmentUi.tr("admin.save") : InvestmentUi.tr("admin.save_n", queue.size()));
         saveBtn.setInteractive(!queue.isEmpty());
-        saveBtn.setBackgroundColor(queue.isEmpty() ? InvestmentUi.UNSELECTED : InvestmentUi.HIGHLIGHT);
+        GuiColors.setButtonColor(saveBtn, queue.isEmpty() ? 0 : GuiColors.UNSAVED);
         hintLabel.setText(changedSinceLoad ? InvestmentUi.tr("admin.changed_hint") : "");
         reloadBtn.setEnabled(changedSinceLoad);
         if (s == null)
@@ -755,13 +795,13 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     {
         int w = getWidth(), h = getHeight();
         int y = P;
-        backBtn.setBounds(P, y, 70, BTN_H + 1);
+        closeButton.setBounds(w - P - 20, y, 20, 20);
         int saveW = 90;
-        saveBtn.setBounds(w - P - saveW, y, saveW, BTN_H + 1);
+        saveBtn.setBounds(closeButton.getLeft() - P - saveW, y, saveW, BTN_H + 1);
         // SM-503: the market statistics button sits in the top button row, left of Save
         statsBtn.setBounds(saveBtn.getX() - P - 110, y, 110, BTN_H + 1);
-        titleLabel.setBounds(backBtn.getRight() + P, y, statsBtn.getX() - backBtn.getRight() - 2 * P, BTN_H + 1);
-        y += BTN_H + 1 + 2;
+        titleLabel.setBounds(P, y, statsBtn.getX() - 2 * P, BTN_H + 1);
+        y += 20 + 2;
         int third = (w - 2 * P) / 3;
         bankLockLabel.setBounds(P, y, third, ROW);
         invLockLabel.setBounds(P + third, y, third, ROW);

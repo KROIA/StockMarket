@@ -3,20 +3,20 @@ package net.kroia.stockmarket.screen;
 import com.google.gson.JsonParser;
 import net.kroia.modutilities.PermissionCompat;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.client.ClientCompat;
-import net.kroia.modutilities.gui.client.GuiScreen;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.CloseButton;
 import net.kroia.modutilities.gui.elements.FeatureToggleSection;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
+import net.kroia.modutilities.gui.elements.SettingsList;
 import net.kroia.modutilities.gui.elements.TextBox;
-import net.kroia.modutilities.gui.elements.VerticalListView;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.elements.base.ListView;
-import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.modutilities.gui.screens.CreativeModeItemSelectionScreen;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.networking.client_server.arrs.AsynchronousRequestResponseSystem;
 import net.kroia.modutilities.setting.Setting;
 import net.kroia.modutilities.setting.SettingsGroup;
@@ -28,19 +28,20 @@ import net.kroia.stockmarket.networking.request.InvestmentSettingsRequest;
 import net.kroia.stockmarket.networking.request.ModSettingsRequest;
 import net.kroia.stockmarket.screen.investment.InvestmentSettingsScreen;
 import net.kroia.stockmarket.screen.investment.InvestmentSwitchOffDialog;
-import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsDialogScreen;
 import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
 import net.kroia.stockmarket.util.StockMarketPermissions;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -95,6 +96,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         public static final Component STATUS_LOADED = Component.translatable(PREFIX + "status.loaded");
         public static final Component STATUS_SAVED = Component.translatable(PREFIX + "status.saved");
         public static final Component STATUS_FAILED = Component.translatable(PREFIX + "status.failed");
+        public static final Component STATUS_UNREADABLE = Component.translatable(PREFIX + "status.unreadable");
         /** T-227: a GET got no answer (timeout or connection lost); nothing was changed. */
         public static final Component STATUS_NO_RESPONSE = Component.translatable(PREFIX + "status.no_response");
         /** T-227: a SET / apply-to-all got no answer; the master may still have applied it. */
@@ -132,11 +134,9 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     }
 
     private static final int ELEMENT_HEIGHT = 20;
-    private static final int STATUS_COLOR_OK = 0xFF40D040;
-    private static final int STATUS_COLOR_ERROR = 0xFFF04040;
-    private static final int STATUS_COLOR_NEUTRAL = 0xFFC0C0C0;
-    private static final int RESTART_MARKER_COLOR = 0xFFFFAA30;
-    private static final int GROUP_HEADING_COLOR = 0xFFFFD966;
+    private static final int STATUS_COLOR_OK = GuiColors.SUCCESS_TEXT;
+    private static final int STATUS_COLOR_ERROR = GuiColors.ERROR_TEXT;
+    private static final int STATUS_COLOR_NEUTRAL = GuiColors.SECONDARY_TEXT;
 
     /**
      * Settings ("&lt;GroupName&gt;.&lt;SETTING_NAME&gt;") whose value is only read once at
@@ -204,7 +204,12 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
 
     private final Label titleLabel;
     private final CloseButton closeButton;
-    private final ListView listView;
+    /** SM-551: the settings, one collapsible category per group, with a search box on top. */
+    private final SettingsList settingsList = new SettingsList();
+    /** The editor rows by "Group.SETTING_NAME". */
+    private final Map<String, SettingRow> rows = new HashMap<>();
+    /** SM-550: "Save" was chosen in the unsaved-changes question while closing: close once the master confirmed. */
+    private boolean closeAfterSave = false;
     private final Label statusLabel;
     private final Button defaultsButton;
     private final Button reloadButton;
@@ -269,35 +274,22 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
 
         closeButton = new CloseButton(this::onClose);
 
-        listView = new VerticalListView();
-        LayoutVertical layout = new LayoutVertical();
-        layout.stretchX = true;
-        layout.stretchY = false;
-        listView.setLayout(layout);
-
         statusLabel = new Label("");
         statusLabel.setAlignment(Label.Alignment.LEFT);
 
         defaultsButton = new Button(Texts.DEFAULTS.getString(), this::onDefaults);
         defaultsButton.setHoverTooltipSupplier(Texts.DEFAULTS_TOOLTIP::getString);
-        defaultsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        // The button sits in the bottom-right corner: anchor the cursor at the
-        // tooltip's BOTTOM-RIGHT corner so it extends left and up, staying inside
-        // the window.
-        defaultsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.BOTTOM_RIGHT);
 
-        reloadButton = new Button(Texts.RELOAD.getString(), this::loadFromServer);
-        applyButton = new ApplyButton(Texts.APPLY.getString(), this::onApply);
+        reloadButton = new Button(Texts.RELOAD.getString(), this::onReload);
+        applyButton = new ApplyButton(Texts.APPLY.getString(), () -> save(false));
         applyButton.setHoverTooltipSupplier(() -> applyButton.isClickable() ? ""
                 : Component.translatable("gui.stockmarket.mod_settings_screen.apply.unavailable").getString());
-        applyButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        applyButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.BOTTOM_RIGHT);
 
         buildRows();
 
         addElement(titleLabel);
         addElement(closeButton);
-        addElement(listView);
+        addElement(settingsList);
         addElement(statusLabel);
         addElement(defaultsButton);
         addElement(reloadButton);
@@ -323,7 +315,39 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         statusLabel.setBounds(p, bottomY, defaultsButton.getLeft() - s - p, ELEMENT_HEIGHT);
 
         int listTop = titleLabel.getBottom() + s;
-        listView.setBounds(p, listTop, w, bottomY - s - listTop);
+        settingsList.setBounds(p, listTop, w, bottomY - s - listTop);
+    }
+
+    // ------------------------------------------------------------------
+    // Unsaved changes (SM-550)
+    // ------------------------------------------------------------------
+
+    @Override
+    public void onClose() {
+        if (hasUnsavedChanges()) {
+            askUnsaved(ModSettingsScreen.super::onClose, () -> save(true));
+            return;
+        }
+        super.onClose();
+    }
+
+    private void onReload() {
+        if (hasUnsavedChanges())
+            askUnsaved(this::loadFromServer, () -> save(false));
+        else
+            loadFromServer();
+    }
+
+    private void askUnsaved(Runnable onDiscard, Runnable onSave) {
+        QuestionScreen question = QuestionScreen.unsavedChanges(this, onDiscard, onSave);
+        if (!applyButton.isClickable()) // a request is still running
+            question.disableAction(Component.translatable("gui.stockmarket.mod_settings_screen.apply.unavailable").getString());
+        ClientCompat.setScreen(question);
+    }
+
+    private void save(boolean thenClose) {
+        closeAfterSave = thenClose;
+        onApply();
     }
 
     // ------------------------------------------------------------------
@@ -331,57 +355,52 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
     // ------------------------------------------------------------------
 
     /**
-     * Builds one heading row per group and one editor row per setting, generically
+     * Builds one category per group and one editor row per setting, generically
      * from the working copy's editable groups.
      */
     private void buildRows() {
         for (SettingsGroup group : workingCopy.getEditableGroups()) {
-            Label heading = new Label(Texts.group(group.getName()).getString());
-            heading.setAlignment(Label.Alignment.LEFT);
-            heading.setTextColor(GROUP_HEADING_COLOR);
-            heading.setHeight(ELEMENT_HEIGHT);
-            listView.addChild(heading);
-
+            GuiElement category = settingsList.addCategory(Texts.group(group.getName()).getString());
             if (group == workingCopy.INTEGRATIONS) {
-                buildIntegrationSections(workingCopy.INTEGRATIONS);
+                buildIntegrationSections(category, workingCopy.INTEGRATIONS);
                 continue;
             }
             if (group == workingCopy.INVESTMENT) {
-                buildInvestmentSection(workingCopy.INVESTMENT);
+                buildInvestmentSection(category, workingCopy.INVESTMENT);
                 continue;
             }
-            for (Setting<?> setting : group.getAllSettings()) {
-                SettingRow row = new SettingRow(group, setting);
-                editorValues.add(row::editorValue);
-                listView.addChild(row);
-            }
+            for (Setting<?> setting : group.getAllSettings())
+                addRow(category, group, setting);
         }
+    }
+
+    private void addRow(GuiElement container, SettingsGroup group, Setting<?> setting) {
+        SettingRow row = new SettingRow(group, setting);
+        rows.put(group.getName() + "." + setting.getName(), row);
+        editorValues.add(row::editorValue);
+        settingsList.addRow(container, row, row::searchText);
     }
 
     /**
      * T-217: the Integrations group is laid out by hand as one collapsible {@link FeatureToggleSection}
      * per integration (same layout as BankSystem); the header check box is the integration's on/off setting.
      */
-    private void buildIntegrationSections(StockMarketModSettings.Integrations group) {
-        addSection(group, group.PLACEHOLDERS_ENABLED);
-        addSection(group, group.SYNC_ADMIN_FLAG_WITH_PERMISSION);
+    private void buildIntegrationSections(GuiElement category, StockMarketModSettings.Integrations group) {
+        addSection(category, group, group.PLACEHOLDERS_ENABLED);
+        addSection(category, group, group.SYNC_ADMIN_FLAG_WITH_PERMISSION);
         if (net.kroia.stockmarket.integration.computercraft.ComputerCraftBuild.INCLUDED)
-            addSection(group, group.COMPUTERCRAFT_ENABLED); // read live per Lua call, not restart-required
+            addSection(category, group, group.COMPUTERCRAFT_ENABLED); // read live per Lua call, not restart-required
         // Text only: the webhook routing lives in config/modutilities/discord/stockmarket.json (secrets), not here.
-        addSection(group, group.DISCORD_ENABLED);
+        addSection(category, group, group.DISCORD_ENABLED);
         // SM-347: applied live by the SET (port checked there), so not restart-required.
-        FeatureToggleSection web = addSection(group, group.WEB_INTERFACE_ENABLED);
-        SettingRow port = new SettingRow(group, group.WEB_INTERFACE_PORT);
-        editorValues.add(port::editorValue);
-        web.addChild(port);
+        FeatureToggleSection web = addSection(category, group, group.WEB_INTERFACE_ENABLED);
+        addRow(web, group, group.WEB_INTERFACE_PORT);
         // SM-363: read by every apply (this SET included), so not restart-required either.
-        SettingRow download = new SettingRow(group, group.WEB_INTERFACE_DOWNLOAD_TEXTURES);
-        editorValues.add(download::editorValue);
-        web.addChild(download);
+        addRow(web, group, group.WEB_INTERFACE_DOWNLOAD_TEXTURES);
         // SM-407: read on every web request, so not restart-required.
         CategoryOrderEditor categoryOrder = new CategoryOrderEditor(group, group.WEB_INTERFACE_CATEGORY_ORDER);
         editorValues.add(categoryOrder::editorValue);
-        web.addChild(categoryOrder);
+        settingsList.addRow(web, categoryOrder, categoryOrder::searchText);
     }
 
     /**
@@ -391,11 +410,10 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      * copy and are sent back unchanged by Apply. The button is greyed out while the check box is off (the section
      * greys its content then).
      */
-    private void buildInvestmentSection(StockMarketModSettings.Investment group) {
-        investmentSection = addSection(group, group.ENABLED);
+    private void buildInvestmentSection(GuiElement category, StockMarketModSettings.Investment group) {
+        investmentSection = addSection(category, group, group.ENABLED);
         investmentButton = new Button(Texts.INVESTMENT_BUTTON.getString(), () -> InvestmentSettingsScreen.open(this));
         investmentButton.setHoverTooltipSupplier(Texts.INVESTMENT_BUTTON_TOOLTIP::getString);
-        investmentButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         // The section sums the heights of its children: a button without an explicit height has none and is
         // invisible (the user saw only the two text lines).
         investmentButton.setHeight(ELEMENT_HEIGHT);
@@ -408,11 +426,12 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      * a {@link FieldBinding} for the toggle and its dirty tracking. The header shows the static
      * restart marker when the toggle is in {@link #RESTART_REQUIRED_SETTINGS}.
      *
+     * @param category the group's category
      * @param group  the settings group (for the lang keys)
      * @param toggle the Boolean setting the header check box edits
      * @return the section, so callers can add further child rows
      */
-    private FeatureToggleSection addSection(SettingsGroup group, Setting<Boolean> toggle) {
+    private FeatureToggleSection addSection(GuiElement category, SettingsGroup group, Setting<Boolean> toggle) {
         FeatureToggleSection section = new FeatureToggleSection(Texts.setting(group.getName(), toggle.getName()).getString());
         section.setRestartRequired(RESTART_REQUIRED_SETTINGS.contains(group.getName() + "." + toggle.getName()));
         // Labels do not wrap: the lang text carries its own line breaks.
@@ -431,8 +450,27 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             }
         });
         editorValues.add(section::isFeatureEnabled);
-        listView.addChild(section);
+        String title = Texts.setting(group.getName(), toggle.getName()).getString();
+        String description = Texts.settingDescription(group.getName(), toggle.getName()).getString();
+        String extra = group == workingCopy.INVESTMENT
+                ? Texts.INVESTMENT_BUTTON.getString() + " " + Texts.INVESTMENT_BUTTON_TOOLTIP.getString() : "";
+        settingsList.addRow(category, section,
+                () -> title + " " + description + " " + extra + " " + onOff(section.isFeatureEnabled()));
         return section;
+    }
+
+    private static String onOff(boolean on) {
+        return (on ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF).getString();
+    }
+
+    /** SM-551: a large whole number with apostrophes, shown beside its box only (the box keeps plain digits). */
+    private static String grouped(String digits) {
+        try {
+            long value = Long.parseLong(digits);
+            return value < 10_000 ? "" : String.format(Locale.ROOT, "%,d", value).replace(',', '\'');
+        } catch (NumberFormatException e) {
+            return "";
+        }
     }
 
     /**
@@ -448,6 +486,9 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
         private Button selectItemButton = null;
         private Label unsupportedLabel = null;
         private Label restartMarker = null;
+        /** SM-551: grouped display of a large whole number, beside its box. */
+        private Label groupedLabel = null;
+        private final String searchLabels;
         /** T-179: "Apply to all markets" button, only on the MAX_ORDER_VOLUME_FACTOR row. */
         private Button applyAllButton = null;
 
@@ -465,16 +506,30 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             return null;
         }
 
+        /** @return label, description and current value: what the search box finds this row by */
+        String searchText() {
+            String value = "";
+            if (checkBox != null) value = onOff(checkBox.isChecked());
+            else if (textBox != null) value = textBox.getText() + " " + grouped(textBox.getText());
+            else if (itemView != null) value = itemView.getItemStack().getHoverName().getString();
+            return searchLabels + " " + value;
+        }
+
+        /** Updates the grouped display after the box text changed. */
+        private void refreshGrouped() {
+            if (groupedLabel != null) groupedLabel.setText(grouped(textBox.getText()));
+        }
+
         SettingRow(SettingsGroup group, Setting<?> setting) {
             setEnableBackground(false);
             setHeight(ELEMENT_HEIGHT + spacing);
 
             String tooltip = Texts.settingTooltip(group.getName(), setting.getName()).getString();
+            searchLabels = Texts.setting(group.getName(), setting.getName()).getString() + " " + tooltip;
 
             nameLabel = new Label(Texts.setting(group.getName(), setting.getName()).getString());
             nameLabel.setAlignment(Label.Alignment.LEFT);
             nameLabel.setHoverTooltipSupplier(() -> tooltip);
-            nameLabel.setHoverTooltipFontScale(hoverToolTipFontSize);
             addChild(nameLabel);
 
             createEditor(setting, tooltip);
@@ -484,22 +539,14 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 // (the "restart" symbol is part of the lang string).
                 restartMarker = new Label(Texts.RESTART_REQUIRED.getString());
                 restartMarker.setAlignment(Label.Alignment.RIGHT);
-                restartMarker.setTextColor(RESTART_MARKER_COLOR);
+                restartMarker.setTextColor(GuiColors.RESTART_REQUIRED);
                 restartMarker.setHoverTooltipSupplier(Texts.RESTART_REQUIRED_TOOLTIP::getString);
-                restartMarker.setHoverTooltipFontScale(hoverToolTipFontSize);
-                // The marker sits at the far right edge of the screen: anchor the
-                // cursor at the tooltip's TOP-RIGHT corner so the tooltip body
-                // extends to the LEFT and stays inside the window.
-                restartMarker.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(restartMarker);
             }
 
             if (setting == workingCopy.MARKET.MAX_ORDER_VOLUME_FACTOR) {
                 applyAllButton = new Button(Texts.APPLY_ALL_MAX_ORDER.getString(), ModSettingsScreen.this::onApplyMaxOrderVolumeToAll);
                 applyAllButton.setHoverTooltipSupplier(Texts.APPLY_ALL_MAX_ORDER_TOOLTIP::getString);
-                applyAllButton.setHoverTooltipFontScale(hoverToolTipFontSize);
-                // Right edge of the screen: tooltip extends left.
-                applyAllButton.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(applyAllButton);
             }
         }
@@ -517,10 +564,6 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 Setting<Boolean> boolSetting = (Setting<Boolean>) setting;
                 checkBox = new CheckBox("");
                 checkBox.setHoverTooltipSupplier(() -> tooltip);
-                checkBox.setHoverTooltipFontScale(hoverToolTipFontSize);
-                // Editors stretch to the right screen edge — anchor tooltips at the
-                // cursor's TOP-RIGHT so they extend left and stay inside the window.
-                checkBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(checkBox);
                 // T-243: remember the two dependent villager check boxes (see tick()).
                 if (setting == workingCopy.VILLAGER_TRADING.REPLACE_EMERALDS_FOR_UNLISTED)
@@ -541,15 +584,17 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 // Positive whole numbers only (all current int/long settings are positive).
                 textBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 12, 0));
                 textBox.setHoverTooltipSupplier(() -> tooltip);
-                textBox.setHoverTooltipFontScale(hoverToolTipFontSize);
-                // Editors stretch to the right screen edge — tooltip extends left.
-                textBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(textBox);
+                groupedLabel = new Label("");
+                groupedLabel.setTextColor(STATUS_COLOR_NEUTRAL);
+                addChild(groupedLabel);
+                textBox.setOnTextChanged(text -> refreshGrouped());
                 if (type == Integer.class) {
                     Setting<Integer> intSetting = (Setting<Integer>) setting;
                     bindings.add(new FieldBinding() {
                         @Override public void loadFromSetting() {
                             textBox.setText(intSetting.get() != null ? intSetting.get() : 0);
+                            refreshGrouped();
                         }
                         @Override public void storeToSetting() {
                             try { intSetting.set(textBox.getInt()); }
@@ -561,6 +606,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                     bindings.add(new FieldBinding() {
                         @Override public void loadFromSetting() {
                             textBox.setText(longSetting.get() != null ? longSetting.get() : 0L);
+                            refreshGrouped();
                         }
                         @Override public void storeToSetting() {
                             try { longSetting.set(textBox.getLong()); }
@@ -575,9 +621,6 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 // Positive decimals with up to 4 decimal digits (margins etc.).
                 textBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 10, 4));
                 textBox.setHoverTooltipSupplier(() -> tooltip);
-                textBox.setHoverTooltipFontScale(hoverToolTipFontSize);
-                // Editors stretch to the right screen edge — tooltip extends left.
-                textBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(textBox);
                 bindings.add(new FieldBinding() {
                     @Override public void loadFromSetting() {
@@ -610,9 +653,6 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                     net.kroia.modutilities.gui.client.ClientCompat.setScreen(selectionScreen);
                 });
                 selectItemButton.setHoverTooltipSupplier(() -> tooltip);
-                selectItemButton.setHoverTooltipFontScale(hoverToolTipFontSize);
-                // Editors stretch to the right screen edge — tooltip extends left.
-                selectItemButton.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(selectItemButton);
                 bindings.add(new FieldBinding() {
                     @Override public void loadFromSetting() {
@@ -632,8 +672,6 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 Setting<String> stringSetting = (Setting<String>) setting;
                 textBox = new TextBox();
                 textBox.setHoverTooltipSupplier(() -> tooltip);
-                textBox.setHoverTooltipFontScale(hoverToolTipFontSize);
-                textBox.setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
                 addChild(textBox);
                 bindings.add(new FieldBinding() {
                     @Override public void loadFromSetting() {
@@ -675,8 +713,12 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
 
             if (checkBox != null)
                 checkBox.setBounds(editorX, padding / 2, editorW, ELEMENT_HEIGHT);
-            if (textBox != null)
-                textBox.setBounds(editorX, padding / 2, editorW, ELEMENT_HEIGHT);
+            if (textBox != null) {
+                int groupedW = groupedLabel != null ? editorW / 5 : 0;
+                textBox.setBounds(editorX, padding / 2, editorW - groupedW, ELEMENT_HEIGHT);
+                if (groupedLabel != null)
+                    groupedLabel.setBounds(textBox.getRight(), padding / 2, groupedW, ELEMENT_HEIGHT);
+            }
             if (itemView != null) {
                 itemView.setBounds(editorX, padding / 2, ELEMENT_HEIGHT, ELEMENT_HEIGHT);
                 selectItemButton.setBounds(itemView.getRight() + spacing, padding / 2,
@@ -710,7 +752,6 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
             nameLabel = new Label(Texts.setting(group.getName(), setting.getName()).getString());
             nameLabel.setAlignment(Label.Alignment.LEFT);
             nameLabel.setHoverTooltipSupplier(() -> tooltip);
-            nameLabel.setHoverTooltipFontScale(hoverToolTipFontSize);
             addChild(nameLabel);
             for (int i = 0; i < names.length; i++) {
                 int row = i;
@@ -732,6 +773,15 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                 }
             });
             refreshNames();
+        }
+
+        /** @return label, description and the category names, for the search box */
+        String searchText() {
+            StringBuilder text = new StringBuilder(nameLabel.getText()).append(' ')
+                    .append(Texts.settingTooltip("Integrations", "WEB_INTERFACE_CATEGORY_ORDER").getString());
+            for (WebMarketCategory category : order)
+                text.append(' ').append(category.displayName());
+            return text.toString();
         }
 
         /** @return the order shown, as the setting value (for the unsaved-changes check) */
@@ -779,6 +829,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      * editor fields with the response.
      */
     private void loadFromServer() {
+        closeAfterSave = false;
         setStatus(Texts.STATUS_LOADING.getString(), STATUS_COLOR_NEUTRAL);
         setApplyEnabled(false);
         ModSettingsRequest.InputData input = new ModSettingsRequest.InputData(ModSettingsRequest.Action.GET, "");
@@ -848,6 +899,7 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                         // May have been saved; nothing is resent. Apply is usable again: SET carries the
                         // full state, so pressing it again gives the same result.
                         setApplyEnabled(true);
+                        closeAfterSave = false;
                         setStatus(Texts.STATUS_OUTCOME_UNKNOWN.getString(), STATUS_COLOR_ERROR);
                         return;
                     }
@@ -891,12 +943,16 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
                     savedEditorValues.add(value.get());
             } catch (Exception e) {
                 error("Failed to parse mod settings response", e);
-                setStatus(Texts.STATUS_FAILED.getString(), STATUS_COLOR_ERROR);
+                closeAfterSave = false;
+                setStatus(Texts.STATUS_UNREADABLE.getString(), STATUS_COLOR_ERROR);
                 return;
             }
         }
+        boolean close = closeAfterSave;
+        closeAfterSave = false;
         if (output.success()) {
             setStatus(successStatus, STATUS_COLOR_OK);
+            if (close && ClientCompat.screen() == this) super.onClose();
         } else {
             String msg = output.message() == null || output.message().isEmpty()
                     ? Texts.STATUS_FAILED.getString() : output.message();
@@ -911,12 +967,10 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
      */
     private void onApplyMaxOrderVolumeToAll() {
         if (savedMaxOrderVolumeFactor < 1) return; // settings not loaded yet
-        List<String> lines = Arrays.asList(Component.translatable(Texts.APPLY_ALL_MAX_ORDER_CONFIRM_MESSAGE,
-                String.valueOf(getAvailableMarkets().size()), String.valueOf(savedMaxOrderVolumeFactor))
-                .getString().split("\n"));
-        GuiScreen.setScreen(NewsDialogScreen.confirmDialog(ClientCompat.screen(),
-                Texts.APPLY_ALL_MAX_ORDER_CONFIRM_TITLE, lines, Texts.APPLY_ALL_MAX_ORDER,
-                this::sendApplyMaxOrderVolumeToAll));
+        ClientCompat.setScreen(new QuestionScreen(this, Texts.APPLY_ALL_MAX_ORDER_CONFIRM_TITLE.getString(),
+                Component.translatable(Texts.APPLY_ALL_MAX_ORDER_CONFIRM_MESSAGE,
+                        String.valueOf(getAvailableMarkets().size()), String.valueOf(savedMaxOrderVolumeFactor)).getString(),
+                Texts.APPLY_ALL_MAX_ORDER.getString(), this::sendApplyMaxOrderVolumeToAll));
     }
 
     /**
@@ -996,7 +1050,28 @@ public class ModSettingsScreen extends StockMarketGuiScreen {
 
     /** @return the scrolling list of all settings (GUI tests) */
     public ListView getSettingsList() {
-        return listView;
+        return settingsList.getListView();
+    }
+
+    /** @return the settings list with its search box (GUI tests) */
+    public SettingsList getSettings() {
+        return settingsList;
+    }
+
+    /** @return the row of "Group.SETTING_NAME" (GUI tests) */
+    public GuiElement getRow(String key) {
+        return rows.get(key);
+    }
+
+    /** @return the text box of "Group.SETTING_NAME", or null if it has none (GUI tests) */
+    public TextBox getTextBox(String key) {
+        SettingRow row = rows.get(key);
+        return row == null ? null : row.textBox;
+    }
+
+    /** @return true if Save would send something that is not saved on the master yet */
+    public boolean isDirty() {
+        return hasUnsavedChanges();
     }
 
     /** @return the Apply button (GUI tests) */

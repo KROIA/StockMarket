@@ -15,6 +15,7 @@ import net.kroia.stockmarket.screen.index.ItemPickerDialog;
 import net.kroia.stockmarket.screen.index.ManualMarketDialog;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
+import net.kroia.modutilities.gui.GuiColors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.kroia.modutilities.gui.ScreenNotice;
@@ -171,9 +172,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         selectedItemsView.setLayout(selectedLayout);
 
         createButton = new Button(Texts.CREATE_ALL.getString(), this::onCreateAllClicked);
-        createButton.setBackgroundColor(0xFF2d8a4e);
-        createButton.setHoverColor(0xFF238b40);
-        createButton.setPressedColor(0xFF1a6b30);
+        GuiColors.setButtonColor(createButton, GuiColors.POSITIVE);
 
         clearButton = new Button(Texts.CLEAR_SELECTION.getString(), this::onClearSelectionClicked);
 
@@ -370,7 +369,6 @@ public class CreateMarketTab extends StockMarketGuiElement {
         selectAllButton.setInteractive(selectableInCategory > 0);
         String reason = selectableInCategory > 0 ? "" : Texts.SELECT_ALL_NONE.getString(); // SM-550
         selectAllButton.setHoverTooltipSupplier(() -> reason);
-        selectAllButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
     }
 
     /**
@@ -694,7 +692,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
         for (int i = 0; i < categoryButtons.size(); i++) {
             boolean selected = i < visibleCategories.size()
                     && visibleCategories.get(i).getCategory().equals(selectedCategory);
-            categoryButtons.get(i).setBackgroundColor(selected ? 0xFF4a6fa5 : Button.DEFAULT_BACKGROUND_COLOR);
+            categoryButtons.get(i).setBackgroundColor(selected ? GuiColors.SELECTED : Button.DEFAULT_BACKGROUND_COLOR);
         }
     }
 
@@ -787,8 +785,6 @@ public class CreateMarketTab extends StockMarketGuiElement {
             }
             String finalTooltip = tooltip;
             setHoverTooltipSupplier(() -> finalTooltip);
-            setHoverTooltipMousePositionAlignment(Alignment.TOP_RIGHT);
-            setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
             setShowTooltip(false); // Disable item tooltip, use custom one
         }
 
@@ -818,10 +814,10 @@ public class CreateMarketTab extends StockMarketGuiElement {
      */
     private class SelectedItemEntry extends StockMarketGuiElement {
         // One line per preset setting: bullet + name at full font, value at reduced font
-        // (matches StockMarketGuiElement.hoverToolTipFontSize, the codebase's standard for
+        // (0.8, the codebase's standard for
         // subordinate text). Four settings → four rows + the top name/remove row.
         private static final int BULLET_ROW_HEIGHT = 10;
-        private static final float VALUE_FONT_SCALE = StockMarketGuiElement.hoverToolTipFontSize;
+        private static final float VALUE_FONT_SCALE = 0.8f;
 
         private final ItemView itemView;
         private final Label nameLabel;
@@ -869,8 +865,7 @@ public class CreateMarketTab extends StockMarketGuiElement {
                 itemGridDirty = true;
                 selectedListDirty = true;
             });
-            removeButton.setBackgroundColor(0xFFe8711c);
-            removeButton.setHoverColor(0xFFe04c12);
+            GuiColors.setButtonColor(removeButton, GuiColors.DANGER);
 
             addChild(itemView);
             addChild(nameLabel);

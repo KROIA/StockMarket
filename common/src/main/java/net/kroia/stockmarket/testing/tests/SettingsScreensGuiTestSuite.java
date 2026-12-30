@@ -1,0 +1,267 @@
+package net.kroia.stockmarket.testing.tests;
+
+import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.elements.base.GuiElement;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
+import net.kroia.stockmarket.StockMarketModBackend;
+import net.kroia.stockmarket.pluginsystem.plugins.NewsPlugin;
+import net.kroia.stockmarket.pluginsystem.plugins.screen.NewsPluginGuiElement;
+import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.ModSettingsScreen;
+import net.kroia.stockmarket.screen.PluginManagementScreen;
+import net.kroia.stockmarket.testing.StockMarketTestCategories;
+import net.kroia.testkit.TestCategory;
+import net.kroia.testkit.TestResult;
+import net.kroia.testkit.TestSuite;
+import net.kroia.testkit.gui.Gui;
+import net.minecraft.client.Minecraft;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+/**
+ * SM-550/SM-551 on the client (sp only, the settings are edited on the integrated server): search and unsaved
+ * question of the Mod Settings, the unsaved question of a plugin form and the questions before deleting a plugin
+ * and stopping all news.
+ */
+public class SettingsScreensGuiTestSuite extends TestSuite {
+
+    private static final int OPEN_TICKS = 200; // upper limit: the server can stall for 5 s
+    private static final long WAIT_MS = 10_000;
+    private static final String PORT = "Integrations.WEB_INTERFACE_PORT"; // unused while the web interface is off
+
+    @Override
+    public TestCategory getCategory() {
+        return StockMarketTestCategories.SETTINGS_GUI;
+    }
+
+    @Override
+    public Side side() {
+        return Side.CLIENT;
+    }
+
+    @Override
+    public void registerTests() {
+        addTest("mod_settings_search_keeps_hidden_values", this::test_search);
+        addTest("mod_settings_unsaved_question", this::test_unsaved);
+        addTest("plugin_delete_and_stop_all_ask_first", this::test_dangerous);
+        addTest("plugin_form_unsaved_question", this::test_pluginForm);
+    }
+
+    private static boolean wait(BooleanSupplier onClient) {
+        return Gui.waitUntil(() -> Gui.onClient(onClient::getAsBoolean), OPEN_TICKS);
+    }
+
+    private static boolean isSingleplayer() {
+        return Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer() != null)
+                && StockMarketModBackend.getServerInstances().MARKET_MANAGER.getServerMarketManager() != null;
+    }
+
+    private static int serverPort() {
+        return StockMarketModBackend.getServerInstances().SERVER_SETTINGS.INTEGRATIONS.WEB_INTERFACE_PORT.get();
+    }
+
+    private static ModSettingsScreen openSettings() {
+        Gui.onClient(() -> ModSettingsScreen.open(null));
+        ModSettingsScreen screen = Gui.waitForScreen(ModSettingsScreen.class, OPEN_TICKS);
+        wait(screen::isLoaded);
+        return screen;
+    }
+
+    private static void setPort(ModSettingsScreen screen, String port) {
+        Gui.onClient(() -> screen.getTextBox(PORT).setText(port));
+    }
+
+    /** Presses the question's action ("Save", "Delete"), option ("Discard") or cancel button with the mouse. */
+    private static boolean answer(java.util.function.Function<QuestionScreen, GuiElement> button) {
+        if (!wait(() -> Minecraft.getInstance().screen instanceof QuestionScreen)) return false;
+        Gui.waitTicks(2);
+        QuestionScreen question = (QuestionScreen) Gui.screen();
+        GuiElement element = Gui.onClient(() -> button.apply(question));
+        Gui.click(Gui.find(n -> n.handle() == element, "question button"));
+        return true;
+    }
+
+    /** Drops whatever screen is up, without the unsaved question. */
+    private static void discard() {
+        Gui.onClient(() -> ClientCompat.setScreen(null));
+    }
+
+    /** Closes the plugin screen (ends its streams) with its edits dropped. */
+    private static void discard(PluginManagementScreen screen) {
+        Gui.onClient(() -> {
+            screen.forms().forEach(PluginGuiElement::discardChanges);
+            screen.onClose();
+        });
+        discard();
+    }
+
+    /** Saves {@code port} through the screen (restores the test's change) and leaves no screen open. */
+    private void restorePort(int port) {
+        try {
+            ModSettingsScreen screen = openSettings();
+            setPort(screen, String.valueOf(port));
+            Gui.onClient(screen::onClose);
+            if (serverPort() != port) answer(q -> q.getWindow().getActionButton());
+            wait(() -> Minecraft.getInstance().screen != screen);
+        } finally {
+            discard();
+        }
+    }
+
+    private TestResult test_search() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        int before = serverPort();
+        int changed = before == 45123 ? 45124 : 45123;
+        try {
+            ModSettingsScreen screen = openSettings();
+            setPort(screen, String.valueOf(changed));
+            Gui.onClient(() -> screen.getSettings().setSearch("debug logging"));
+            if (!wait(() -> screen.getRow(PORT).getParent() == null))
+                return fail("a row that does not match the search is still shown");
+            TestResult r = assertTrue("the matching row is shown", Gui.onClient(() ->
+                    screen.getRow("Utilities.LOGGING_ENABLE_DEBUG").getParent() != null));
+            if (!r.passed()) return r;
+            r = assertTrue("the hidden row's edit still counts", Gui.onClient(screen::isDirty));
+            if (!r.passed()) return r;
+            Gui.onClient(screen::onClose);
+            if (!answer(q -> q.getWindow().getActionButton())) return fail("no unsaved question for a hidden row");
+            if (!wait(() -> Minecraft.getInstance().screen == null)) return fail("Save did not close the screen");
+            return assertEquals("the hidden row's value reached the server", changed, serverPort());
+        } finally {
+            restorePort(before);
+        }
+    }
+
+    private TestResult test_unsaved() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        int before = serverPort();
+        int changed = before == 45123 ? 45124 : 45123;
+        try {
+            openSettings();
+            Gui.close();
+            TestResult r = assertTrue("no question without a change", Gui.screen() == null);
+            if (!r.passed()) return r;
+
+            ModSettingsScreen screen = openSettings();
+            setPort(screen, String.valueOf(changed));
+            Gui.close();
+            if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question on close");
+            if (!wait(() -> Minecraft.getInstance().screen == null)) return fail("Discard did not close the screen");
+            return assertEquals("Discard saves nothing", before, serverPort());
+        } finally {
+            restorePort(before);
+        }
+    }
+
+    private static PluginManagementScreen openPlugins() {
+        Gui.onClient(() -> ClientCompat.setScreen(new PluginManagementScreen(null)));
+        PluginManagementScreen screen = Gui.waitForScreen(PluginManagementScreen.class, OPEN_TICKS);
+        Gui.onClient(screen::refreshPluginList);
+        wait(() -> !screen.entries().isEmpty());
+        return screen;
+    }
+
+    private static NewsPluginGuiElement newsForm(PluginManagementScreen screen) {
+        return Gui.onClient(() -> (NewsPluginGuiElement) screen.forms().stream()
+                .filter(f -> f instanceof NewsPluginGuiElement).findFirst().orElse(null));
+    }
+
+    private TestResult test_dangerous() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        var client = StockMarketModBackend.getClientInstances();
+        PluginManagementScreen screen = openPlugins();
+        try {
+            NewsPluginGuiElement news = newsForm(screen);
+            if (news == null) return skip("the world has no news plugin");
+            Gui.onClient(news::onStopAllClicked);
+            if (!answer(q -> q.getWindow().getCancelButton())) return fail("Stop all did not ask");
+            if (!wait(() -> Minecraft.getInstance().screen == screen)) return fail("Cancel did not return");
+
+            // a plugin of its own to delete
+            int count = Gui.onClient(() -> screen.entries().size());
+            List<UUID> old = Gui.onClient(() -> screen.entries().stream().map(e -> e.getInstanceID()).toList());
+            String type = Gui.onClient(() -> screen.entries().get(0).getPluginTypeID());
+            await(Gui.onClient(() -> client.PLUGIN_MANAGER.requestCreatePlugin(type)), WAIT_MS);
+            Gui.onClient(screen::refreshPluginList);
+            if (!wait(() -> screen.entries().size() == count + 1)) return fail("the test plugin was not created");
+            UUID created = Gui.onClient(() -> screen.entries().stream().map(e -> e.getInstanceID())
+                    .filter(id -> !old.contains(id)).findFirst().orElseThrow());
+            try {
+                Runnable delete = () -> screen.entries().stream()
+                        .filter(e -> e.getInstanceID().equals(created)).findFirst().orElseThrow().onDeleteClicked();
+                Gui.onClient(delete);
+                if (!answer(q -> q.getWindow().getCancelButton())) return fail("Delete did not ask");
+                if (!wait(() -> Minecraft.getInstance().screen == screen)) return fail("Cancel did not return");
+                TestResult r = assertEquals("nothing deleted after Cancel", count + 1,
+                        await(Gui.onClient(() -> client.PLUGIN_MANAGER.requestPluginList()), WAIT_MS).size());
+                if (!r.passed()) return r;
+                Gui.onClient(delete);
+                if (!answer(q -> q.getWindow().getActionButton())) return fail("Delete did not ask again");
+                if (!wait(() -> screen.entries().size() == count)) return fail("the confirmed delete did nothing");
+                return pass("delete and stop all ask first");
+            } finally {
+                await(Gui.onClient(() -> client.PLUGIN_MANAGER.requestDeletePlugin(created)), WAIT_MS);
+            }
+        } finally {
+            discard(screen);
+        }
+    }
+
+    private TestResult test_pluginForm() {
+        if (!isSingleplayer()) return skip("needs the integrated master server");
+        var client = StockMarketModBackend.getClientInstances();
+        List<ItemID> markets = Gui.onClient(() -> client.MARKET_MANAGER.getAvailableMarkets());
+        if (markets.isEmpty()) return skip("the world has no market");
+        PluginManagementScreen screen = openPlugins();
+        PluginGuiElement<NewsPlugin.Settings, ?> second = null;
+        NewsPlugin.Settings[] original = new NewsPlugin.Settings[1];
+        try {
+            PluginGuiElement<NewsPlugin.Settings, ?> form = shownNewsForm(screen, markets.get(0));
+            if (form == null) return skip("the world has no news plugin");
+            TestResult r = assertTrue("a shown form is not unsaved", !Gui.onClient(form::hasUnsavedChanges));
+            if (!r.passed()) return r;
+            Gui.onClient(() -> form.editForm(s -> original[0] = s)); // reads the saved values
+            Runnable edit = () -> form.editForm(s -> new NewsPlugin.Settings(!s.newsEnabled(), s.sensitivity()));
+
+            Gui.onClient(edit);
+            Gui.close();
+            if (!answer(q -> q.getWindow().getOptionButton())) return fail("no unsaved question for the plugin form");
+            PluginManagementScreen first = screen;
+            if (!wait(() -> Minecraft.getInstance().screen != first
+                    && !(Minecraft.getInstance().screen instanceof QuestionScreen)))
+                return fail("Discard did not close the screen");
+            r = assertTrue("Discard put the saved values back", !Gui.onClient(form::hasUnsavedChanges));
+            if (!r.passed()) return r;
+
+            screen = openPlugins();
+            second = shownNewsForm(screen, markets.get(0));
+            PluginGuiElement<NewsPlugin.Settings, ?> saved = second;
+            Gui.onClient(() -> saved.editForm(s -> new NewsPlugin.Settings(!s.newsEnabled(), s.sensitivity())));
+            Gui.close();
+            if (!answer(q -> q.getWindow().getActionButton())) return fail("no unsaved question the second time");
+            PluginManagementScreen again = screen;
+            return assertTrue("Save closed after the server confirmed", wait(() ->
+                    Minecraft.getInstance().screen != again
+                            && !(Minecraft.getInstance().screen instanceof QuestionScreen)));
+        } finally {
+            if (second != null) { // the market's saved setting goes back to what it was
+                PluginGuiElement<NewsPlugin.Settings, ?> saved = second;
+                Gui.onClient(() -> saved.editForm(s -> original[0]));
+                await(Gui.onClient(saved::saveChanges), WAIT_MS);
+            }
+            discard(screen);
+        }
+    }
+
+    /** The news form of the screen showing {@code market}, or null if the world has no news plugin. */
+    @SuppressWarnings("unchecked")
+    private static PluginGuiElement<NewsPlugin.Settings, ?> shownNewsForm(PluginManagementScreen screen, ItemID market) {
+        PluginGuiElement<NewsPlugin.Settings, ?> form =
+                (PluginGuiElement<NewsPlugin.Settings, ?>) (PluginGuiElement<?, ?>) newsForm(screen);
+        if (form != null) Gui.onClient(() -> form.setActiveMarket(market));
+        return form;
+    }
+}

@@ -206,7 +206,7 @@ public class InvestmentPositionPanel extends StockMarketGuiElement
             values[1].setText(InvestmentUi.money(entryPrice));
             values[2].setText(InvestmentUi.money(i.price()));
             values[3].setText(InvestmentUi.profit(i.unrealized(), base));
-            values[3].setTextColor(i.unrealized() < 0 ? InvestmentUi.TEXT_WARN : 0xFF7CFF9C);
+            values[3].setTextColor(i.unrealized() < 0 ? InvestmentUi.TEXT_WARN : InvestmentUi.TEXT_GOOD);
             values[4].setText(InvestmentUi.money(InvestmentMath.marketValue(i.size(), i.price(), scale)));
             keys[5].setText(InvestmentUi.tr(i.isolated() ? "isolated_balance" : "main_balance"));
             values[5].setText(InvestmentUi.money(base));

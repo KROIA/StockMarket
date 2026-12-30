@@ -195,7 +195,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return assertTrue("market chosen below the west end " + westEnd + " shown by the screen (controller "
                         + controller + ")", applied);
             } finally {
-                Gui.close();
+                Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> {
                     for (int i = 0; i < row.length; i++) server.overworld().setBlock(row[i], before[i], Block.UPDATE_ALL);
                 }), WAIT_MS);
@@ -331,7 +331,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 return assertTrue("after the switch the display's chart shows market B's price and not A's (" + priceA
                         + "): " + chartState(client, pos, b), showsB);
             } finally {
-                Gui.close();
+                Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> {
                     server.overworld().setBlock(pos, before[0], Block.UPDATE_ALL);
                     server.overworld().setBlock(between, before[1], Block.UPDATE_ALL);
@@ -557,7 +557,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
                 Gui.waitForScreen(DisplayChartScreen.class, DATA_TICKS);
                 return pass("sneak + right-click opened the setup, right-click the chart");
             } finally {
-                Gui.close();
+                Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
                 await(server.submit(() -> { server.overworld().setBlock(pos, before, Block.UPDATE_ALL); }), WAIT_MS);
             }
         });

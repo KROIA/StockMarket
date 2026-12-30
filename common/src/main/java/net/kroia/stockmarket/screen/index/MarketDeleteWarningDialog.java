@@ -2,6 +2,7 @@ package net.kroia.stockmarket.screen.index;
 
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
@@ -12,8 +13,8 @@ import java.util.List;
 
 /**
  * SM-465 (frame 4.5, I13): shown instead of the normal confirmation when the market to delete is a leg of indices.
- * Lists them; Yes deletes the market (the server then closes their positions at the last prices, cancels their orders
- * and retires them), No leaves everything as it is.
+ * Lists them; "Delete" deletes the market (the server then closes their positions at the last prices, cancels their orders
+ * and retires them), "Cancel" leaves everything as it is.
  */
 public class MarketDeleteWarningDialog extends IndexDialog {
     private final ItemID market;
@@ -44,7 +45,7 @@ public class MarketDeleteWarningDialog extends IndexDialog {
         lines[1] = new Label(IndexClient.tr("market_delete.effect1"));
         lines[2] = new Label(IndexClient.tr("market_delete.effect2"));
         for (Label l : lines) panel.addChild(l);
-        status.setTextColor(0xFFFF6060);
+        status.setTextColor(GuiColors.ERROR_TEXT);
         panel.addChild(status);
         for (IndexTrading.Info i : indices) {
             icons.add(new ItemView(IndexIcons.stackFor(i.def())));
@@ -64,11 +65,9 @@ public class MarketDeleteWarningDialog extends IndexDialog {
                 for (var st : list)
                     if (st.indexId() == indices.get(i).def().id) { positions.get(i).setText(String.valueOf(st.positions())); orders.get(i).setText(String.valueOf(st.orders())); }
         });
-        yes = IndexClient.tip(new Button(IndexClient.tr("yes"), this::onYes), "market_delete.yes.tooltip");
-        yes.setBackgroundColor(0xFFe8711c);
-        yes.setHoverColor(0xFFe04c12);
-        yes.setPressedColor(0xFFe04c12);
-        no = IndexClient.tip(new Button(IndexClient.tr("no"), this::onClose), "market_delete.no.tooltip");
+        yes = IndexClient.tip(new Button(IndexClient.tr("delete.action"), this::onYes), "market_delete.action.tooltip");
+        GuiColors.setButtonColor(yes, GuiColors.DANGER);
+        no = new Button(IndexClient.tr("cancel"), this::onClose);
         panel.addChild(yes);
         panel.addChild(no);
     }
@@ -96,9 +95,10 @@ public class MarketDeleteWarningDialog extends IndexDialog {
         lines[1].setBounds(P, y, w - 2 * P, EH);
         lines[2].setBounds(P, y + EH, w - 2 * P, EH);
         status.setBounds(P, y + 2 * EH + S, w - 2 * P, EH);
-        int bw = (w - 2 * P - S) / 2;
-        yes.setBounds(P, h - P - EH, bw, EH);
-        no.setBounds(P + bw + S, h - P - EH, bw, EH);
+        // SM-550: action left, Cancel right, both right-aligned
+        int bw = Math.max(60, Math.max(yes.getTextWidth(yes.getText()), no.getTextWidth(no.getText())) + 10);
+        no.setBounds(w - P - bw, h - P - EH, bw, EH);
+        yes.setBounds(w - P - 2 * bw - S, h - P - EH, bw, EH);
     }
 
     private void onYes() {

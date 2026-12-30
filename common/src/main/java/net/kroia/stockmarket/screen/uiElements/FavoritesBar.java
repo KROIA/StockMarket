@@ -116,7 +116,7 @@ public class FavoritesBar extends StockMarketGuiElement {
         addChild(priceLabel);
 
         // Search label and field for filtering the market grid
-        searchLabel = new Label(Component.translatable("gui.stockmarket.create_market_tab.search").getString());
+        searchLabel = new Label(Component.translatable("gui.stockmarket.search").getString());
         searchLabel.setTextFontScale(0.7f);
         searchLabel.setAlignment(Label.Alignment.RIGHT);
         addChild(searchLabel);

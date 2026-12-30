@@ -153,14 +153,14 @@ class InterMarketLimitExchangePanel extends StockMarketGuiElement {
         estimatedCostLabel.setAlignment(Alignment.CENTER);
 
         // Buy limit button (green)
-        buyButton = TradingPanel.tradeButton(Texts.BUY.getString(), () -> onBuyLimit.accept(quantity, rateLimit));
+        buyButton = new Button(Texts.BUY.getString(), () -> onBuyLimit.accept(quantity, rateLimit));
         buyButton.setBackgroundColor(darkerBuyColor1);
         buyButton.setHoverColor(darkerBuyColor2);
         buyButton.setPressedColor(darkerBuyColor3);
         buyButton.setOutlineColor(darkerBuyColor4);
 
         // Sell limit button (red)
-        sellButton = TradingPanel.tradeButton(Texts.SELL.getString(), () -> onSellLimit.accept(quantity, rateLimit));
+        sellButton = new Button(Texts.SELL.getString(), () -> onSellLimit.accept(quantity, rateLimit));
         sellButton.setBackgroundColor(darkerSellColor1);
         sellButton.setHoverColor(darkerSellColor2);
         sellButton.setPressedColor(darkerSellColor3);

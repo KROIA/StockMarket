@@ -104,6 +104,7 @@ public class NewsEventDetailsScreen extends StockMarketGuiScreen {
     private final NewsPluginGuiElement owner;
     private final String eventId;
     private final CloseButton closeButton;
+    private final Label titleLabel = new Label(NewsPluginGuiElement.Texts.DETAILS_SCREEN_TITLE.getString()); // SM-550
     private final VerticalListView contentList = new VerticalListView();
     private NewsAdminRequest.EventDetails details;
     private @Nullable DetailsContent content;
@@ -137,6 +138,8 @@ public class NewsEventDetailsScreen extends StockMarketGuiScreen {
         closeButton = new CloseButton(this::onClose);
         contentList.setLayout(new LayoutVertical(0, 0, true, false));
         addElement(contentList);
+        titleLabel.setAlignment(Label.Alignment.LEFT);
+        addElement(titleLabel);
         addElement(closeButton);
 
         // T-113: rebuild the content when a picture texture lands (or is evicted),
@@ -230,6 +233,7 @@ public class NewsEventDetailsScreen extends StockMarketGuiScreen {
         int h = getHeight();
 
         closeButton.setBounds(w - p - 20, p, 20, 20);
+        titleLabel.setBounds(p, p, closeButton.getLeft() - p - s, 20);
         contentList.setBounds(p, closeButton.getBottom() + s,
                 w - 2 * p, h - closeButton.getBottom() - s - p);
         // (Re-)wrap the text when the available width changed (first init / resize).
@@ -614,8 +618,6 @@ public class NewsEventDetailsScreen extends StockMarketGuiScreen {
                 weightLabel.setTextColor(NewsPluginGuiElement.COLOR_NEUTRAL_GRAY);
                 weightLabel.setHoverTooltipSupplier(
                         NewsPluginGuiElement.Texts.WEIGHT_FACTOR_TOOLTIP::getString);
-                weightLabel.setHoverTooltipFontScale(hoverToolTipFontSize);
-                weightLabel.setHoverTooltipMousePositionAlignment(Alignment.TOP_LEFT);
                 addChild(weightLabel);
 
                 marketRows.add(new MarketRow(icon, stack.getHoverName().getString(),

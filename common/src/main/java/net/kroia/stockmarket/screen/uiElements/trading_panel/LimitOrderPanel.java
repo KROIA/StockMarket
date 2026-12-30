@@ -136,12 +136,12 @@ public class LimitOrderPanel extends StockMarketGuiElement
         estimatedCostLabel.setTextFontScale(0.8f);
         estimatedCostLabel.setAlignment(Alignment.CENTER);
 
-        buyButton = TradingPanel.tradeButton(Texts.BUY.getString(), () -> onBuy.accept(quantity, price));
+        buyButton = new Button(Texts.BUY.getString(), () -> onBuy.accept(quantity, price));
         buyButton.setBackgroundColor(darkerBuyColor1);
         buyButton.setHoverColor(darkerBuyColor2);
         buyButton.setPressedColor(darkerBuyColor3);
         buyButton.setOutlineColor(darkerBuyColor4);
-        sellButton = TradingPanel.tradeButton(Texts.SELL.getString(), () -> onSell.accept(quantity, price));
+        sellButton = new Button(Texts.SELL.getString(), () -> onSell.accept(quantity, price));
         sellButton.setBackgroundColor(darkerSellColor1);
         sellButton.setHoverColor(darkerSellColor2);
         sellButton.setPressedColor(darkerSellColor3);

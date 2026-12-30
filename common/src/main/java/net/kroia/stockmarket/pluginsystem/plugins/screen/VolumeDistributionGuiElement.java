@@ -7,6 +7,7 @@ import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
 import net.kroia.stockmarket.pluginsystem.plugins.DefaultOrderbookVolumeDistributionPlugin;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.stockmarket.screen.widgets.OrderbookVolumeHistogram;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
 import net.minecraft.network.chat.Component;
@@ -111,7 +112,7 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
     private final Label openInterestValue;
     private final Label openInterestNetLabel;
     private final Label openInterestNetValue;
-    private final Button applyButton;
+    private final ApplyButton applyButton;
     private final Button applyAllButton;
     private final Button resetVolumeButton;
     /** Fills the form with the plugin defaults (null = hidden); own row below the buttons. */
@@ -205,7 +206,7 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         openInterestNetLabel = rightLabel(Texts.OPEN_INTEREST_NET);
         openInterestNetValue = new Label("-");
 
-        applyButton = new Button(Texts.APPLY.getString(), this::onApply);
+        applyButton = new ApplyButton(Texts.APPLY.getString(), this::onApply);
         resetVolumeButton = new Button(Texts.RESET_VOLUME.getString(), this::onResetVolume);
         // Apply-to-all never resets the volume (resetVolume = false)
         applyAllButton = new Button(ApplyAllTexts.APPLY_ALL.getString(), () -> confirmApplyToAllMarkets(readSettings(false)));
@@ -325,6 +326,11 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
         } else {
             volumeOverlay = null;
         }
+    }
+
+    @Override
+    protected DefaultOrderbookVolumeDistributionPlugin.Settings readForm() {
+        return readSettings(false);
     }
 
     @Override
@@ -466,7 +472,7 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
     protected void layoutChanged() {
         int w = getWidth();
         int eh = defaultElementHeight;
-        int labelW = w / 3;
+        int labelW = w / 2;
         int fieldW = w - labelW - spacing - padding * 2;
         int padding = PluginGuiElement.padding;
 
@@ -558,7 +564,9 @@ public class VolumeDistributionGuiElement extends PluginGuiElement<DefaultOrderb
     }
 
     @Override
-    protected void render() {}
+    protected void render() {
+        applyButton.setUnsaved(hasUnsavedChanges()); // SM-550
+    }
 
     private void renderVolumeOverlay(OrderbookVolumeHistogram histogram) {
         ClientMarket market = histogram.getMarket();

@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.index;
 
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.ItemView;
 import net.kroia.modutilities.gui.elements.Label;
@@ -37,19 +38,17 @@ public class IndexDeleteDialog extends IndexDialog {
             lines[i] = new Label(IndexClient.tr("delete.line" + (i + 1)));
             panel.addChild(lines[i]);
         }
-        counts.setTextColor(0xFFE8901C);
+        counts.setTextColor(GuiColors.WARNING_TEXT);
         panel.addChild(counts);
         IndexClient.onMain(IndexClient.stats(info.def().id), list -> {
             if (list != null && !list.isEmpty())
                 counts.setText(IndexClient.tr("delete.counts", list.get(0).positions(), list.get(0).orders()));
         });
-        status.setTextColor(0xFFFF6060);
+        status.setTextColor(GuiColors.ERROR_TEXT);
         panel.addChild(status);
-        yes = IndexClient.tip(new Button(IndexClient.tr("yes"), this::onYes), "delete.yes.tooltip");
-        yes.setBackgroundColor(0xFFe8711c);
-        yes.setHoverColor(0xFFe04c12);
-        yes.setPressedColor(0xFFe04c12);
-        no = IndexClient.tip(new Button(IndexClient.tr("no"), this::onClose), "delete.no.tooltip");
+        yes = IndexClient.tip(new Button(IndexClient.tr("delete.action"), this::onYes), "delete.action.tooltip");
+        GuiColors.setButtonColor(yes, GuiColors.DANGER);
+        no = new Button(IndexClient.tr("cancel"), this::onClose);
         panel.addChild(yes);
         panel.addChild(no);
     }
@@ -64,9 +63,10 @@ public class IndexDeleteDialog extends IndexDialog {
         for (Label l : lines) { l.setBounds(P + ItemView.DEFAULT_WIDTH + S, y, w - 2 * P - ItemView.DEFAULT_WIDTH - S, EH - 4); y += EH - 4; }
         counts.setBounds(P, y + S, w - 2 * P, EH);
         status.setBounds(P, counts.getBottom(), w - 2 * P, EH);
-        int bw = (w - 2 * P - S) / 2;
-        yes.setBounds(P, h - P - EH, bw, EH);
-        no.setBounds(P + bw + S, h - P - EH, bw, EH);
+        // SM-550: action left, Cancel right, both right-aligned
+        int bw = Math.max(60, Math.max(yes.getTextWidth(yes.getText()), no.getTextWidth(no.getText())) + 10);
+        no.setBounds(w - P - bw, h - P - EH, bw, EH);
+        yes.setBounds(w - P - 2 * bw - S, h - P - EH, bw, EH);
     }
 
     private void onYes() {

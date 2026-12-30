@@ -161,7 +161,6 @@ final class InvestmentTable
             if (tip != null)
             {
                 setHoverTooltipSupplier(tip);
-                setHoverTooltipFontScale(net.kroia.stockmarket.util.StockMarketGuiElement.hoverToolTipFontSize);
             }
             addChild(icon);
             addChild(name);

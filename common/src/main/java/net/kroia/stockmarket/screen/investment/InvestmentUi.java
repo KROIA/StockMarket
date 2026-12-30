@@ -1,12 +1,12 @@
 package net.kroia.stockmarket.screen.investment;
 
 import net.kroia.banksystem.util.MoneyFormat;
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.Label;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.stockmarket.marketmanager.MarketManager;
-import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
@@ -25,16 +25,16 @@ final class InvestmentUi
     /** Font scale of the small texts of the panels. */
     static final float FONT = 0.75f;
     /** Background of a selected toggle button (Long, Isolated, 5x, Market ...). */
-    static final int SELECTED = 0xFF4a6fa5;
+    static final int SELECTED = GuiColors.SELECTED;
     /** Background of an unselected toggle button. */
     static final int UNSELECTED = Button.DEFAULT_BACKGROUND_COLOR;
     /** Highlight of a button the player should press next (variant d: Add). */
     static final int HIGHLIGHT = 0xFFe8901c;
     /** Secondary text (hints, notes): light, because the GUI background is gray and mid-gray text is hard to read on it. */
-    static final int TEXT_DIM = 0xFFEDEDED;
-    static final int TEXT_WARN = 0xFFFF7060;
+    static final int TEXT_DIM = GuiColors.SECONDARY_TEXT;
+    static final int TEXT_WARN = GuiColors.ERROR_TEXT;
     /** SM-441: positive profit. */
-    static final int TEXT_GOOD = 0xFF7CFF9C;
+    static final int TEXT_GOOD = GuiColors.SUCCESS_TEXT;
     /** SM-441: unread events (orange rows of the design). */
     static final int TEXT_UNREAD = 0xFFFFA040;
     /** SM-441: colour of the Total line, BankSystem's total-wealth gold (255, 215, 0). */
@@ -130,12 +130,7 @@ final class InvestmentUi
     /** Like {@link #tip(GuiElement, String)} with a key that changes (e.g. "Long" vs "Long (add)"). */
     static <T extends GuiElement> T tip(T e, java.util.function.Supplier<String> key)
     {
-        GuiElement.HoverTooltipData data = new GuiElement.HoverTooltipData();
-        data.textSupplier = () -> tr("tip." + key.get());
-        data.fontScale = StockMarketGuiElement.hoverToolTipFontSize;
-        data.maxWidthFraction = 0.3f;
-        data.autoSide = true;
-        e.setHoverTooltipData(data);
+        e.setHoverTooltipSupplier(() -> tr("tip." + key.get()));
         return e;
     }
 

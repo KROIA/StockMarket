@@ -397,7 +397,7 @@ public class DocsScreenshotSuite extends TestSuite {
         } catch (RuntimeException e) {
             return fail(file + ": " + e);
         } finally {
-            Gui.close();
+            Gui.onClient(() -> Minecraft.getInstance().setScreen(null)); // SM-550: a changed screen would ask
             Gui.waitTicks(5);
         }
     }

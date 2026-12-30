@@ -3,12 +3,14 @@ package net.kroia.stockmarket.screen;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
 import net.kroia.modutilities.gui.InputConstants;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.elements.base.ListView;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.core.GenericPluginData;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
@@ -29,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,6 +61,9 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         public static final Component ADD_PLUGIN_TOOLTIP = Component.translatable(PREFIX + "add_plugin.tooltip");
         public static final Component DEBUG_MARKERS = Component.translatable(PREFIX + "debug_markers");
         public static final Component DEBUG_MARKERS_TOOLTIP = Component.translatable(PREFIX + "debug_markers.tooltip");
+        public static final Component DELETE_CONFIRM_TITLE = Component.translatable(PREFIX + "delete_confirm_title");
+        public static final String DELETE_CONFIRM_MESSAGE = PREFIX + "delete_confirm_message";
+        public static final Component DELETE_CONFIRM_BUTTON = Component.translatable(PREFIX + "delete_confirm_button");
         public static final Component DELETE_PLUGIN_TOOLTIP = Component.translatable(PREFIX + "delete_plugin.tooltip");
         public static final Component MOVE_UP_TOOLTIP = Component.translatable(PREFIX + "move_up.tooltip");
         public static final Component MOVE_DOWN_TOOLTIP = Component.translatable(PREFIX + "move_down.tooltip");
@@ -69,6 +75,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
     }
 
     private final Label titleLabel;
+    private final CloseButton closeButton;
     private final Button addPluginButton;
     /** Turns the T-209 virtual order book debug markers in the volume display on or off. */
     private final CheckBox debugMarkersCheckBox;
@@ -125,7 +132,8 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         super(Texts.TITLE, parent);
 
         titleLabel = new Label(Texts.TITLE.getString());
-        titleLabel.setAlignment(Label.Alignment.CENTER);
+        titleLabel.setAlignment(Label.Alignment.LEFT);
+        closeButton = new CloseButton(this::onClose); // SM-550
 
         addPluginButton = new Button(Texts.ADD_PLUGIN.getString(), this::onAddPluginClicked);
         PluginGuiElement.setSettingTooltip(Texts.ADD_PLUGIN_TOOLTIP, addPluginButton);
@@ -141,19 +149,19 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         // overflow (ModUtilities' Label widget renders a single line only).
         untrustedSlaveBanner1 = new Label(Component.translatable("gui.stockmarket.untrusted_slave.banner_line1").getString());
         untrustedSlaveBanner1.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner1.setTextColor(0xFFe8711c);
+        untrustedSlaveBanner1.setTextColor(GuiColors.WARNING_TEXT);
         untrustedSlaveBanner1.setTextFontScale(0.7f);
         untrustedSlaveBanner1.setEnabled(isUntrustedSlave());
 
         untrustedSlaveBanner2 = new Label(Component.translatable("gui.stockmarket.untrusted_slave.banner_line2").getString());
         untrustedSlaveBanner2.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner2.setTextColor(0xFFe8711c);
+        untrustedSlaveBanner2.setTextColor(GuiColors.WARNING_TEXT);
         untrustedSlaveBanner2.setTextFontScale(0.7f);
         untrustedSlaveBanner2.setEnabled(isUntrustedSlave());
 
         untrustedSlaveBanner3 = new Label(Component.translatable("gui.stockmarket.untrusted_slave.banner_line3").getString());
         untrustedSlaveBanner3.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner3.setTextColor(0xFFe8711c);
+        untrustedSlaveBanner3.setTextColor(GuiColors.WARNING_TEXT);
         untrustedSlaveBanner3.setTextFontScale(0.7f);
         untrustedSlaveBanner3.setEnabled(isUntrustedSlave());
 
@@ -167,9 +175,6 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
             orderbookVolumeHistogram.setShowArrayBorders(checked);
         });
         PluginGuiElement.setSettingTooltip(Texts.DEBUG_MARKERS_TOOLTIP, debugMarkersCheckBox);
-        // setSettingTooltip anchors the tooltip's top-right corner at the mouse (opens left, for the
-        // right-hand settings panels); this checkbox sits at the left screen edge, so open it to the right.
-        debugMarkersCheckBox.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_LEFT);
         performanceBar = new PluginPerformanceBar();
 
         managerLoggerCheckBox = new CheckBox(Texts.MANAGER_LOGGER.getString());
@@ -188,6 +193,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         listView.setLayout(layout);
 
         addElement(titleLabel);
+        addElement(closeButton);
         addElement(addPluginButton);
         addElement(debugMarkersCheckBox);
         addElement(managerLoggerCheckBox);
@@ -248,6 +254,24 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
 
     @Override
     public void onClose() {
+        PluginGuiElement.guardUnsaved(this, forms(), this::closeNow); // SM-550
+    }
+
+    /** The settings forms of the listed plugins (GUI tests read them too). */
+    public List<PluginGuiElement<?, ?>> forms() {
+        List<PluginGuiElement<?, ?>> forms = new ArrayList<>();
+        for (PluginEntryWidget entry : entryWidgets) {
+            if (entry.pluginGuiElement != null) forms.add(entry.pluginGuiElement);
+        }
+        return forms;
+    }
+
+    /** The listed plugins (GUI tests). */
+    public List<PluginEntryWidget> entries() {
+        return List.copyOf(entryWidgets);
+    }
+
+    private void closeNow() {
         for (PluginEntryWidget entry : entryWidgets) {
             entry.cleanupPluginGuiElement();
         }
@@ -278,12 +302,13 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         // Width from the label's font width in the active language: CheckBox gives its label
         // width - box (eh - 4) - 5 px, plus a few px for the label's own padding.
         int debugW = Math.min(debugMarkersCheckBox.getTextWidth(Texts.DEBUG_MARKERS.getString()) + (eh - 4) + 5 + 8, width / 2);
-        debugMarkersCheckBox.setBounds(padding, padding, debugW, eh);
-        // SM-329: plugin manager logger checkbox between the title and the Add Plugin button, same width rule
+        // SM-550: title top left, then the two checkboxes, the Add Plugin button and the close button
         int loggerW = Math.min(managerLoggerCheckBox.getTextWidth(Texts.MANAGER_LOGGER.getString()) + (eh - 4) + 5 + 8, width / 4);
-        titleLabel.setBounds(debugMarkersCheckBox.getRight() + spacing, padding, width - debugW - loggerW - addBtnWidth - 3 * spacing, eh);
-        managerLoggerCheckBox.setBounds(titleLabel.getRight() + spacing, padding, loggerW, eh);
+        titleLabel.setBounds(padding, padding, width - debugW - loggerW - addBtnWidth - eh - 4 * spacing, eh);
+        debugMarkersCheckBox.setBounds(titleLabel.getRight() + spacing, padding, debugW, eh);
+        managerLoggerCheckBox.setBounds(debugMarkersCheckBox.getRight() + spacing, padding, loggerW, eh);
         addPluginButton.setBounds(managerLoggerCheckBox.getRight() + spacing, padding, addBtnWidth, eh);
+        closeButton.setBounds(addPluginButton.getRight() + spacing, padding, eh, eh);
 
         // T-123 / T-125 banner: three stacked lines sitting under the title
         // bar, above the chart+list area. Each line is a single Label because
@@ -358,7 +383,9 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         // Save scroll position before clearing the list
         int savedScroll = listView.getScrollOffset();
 
+        Map<UUID, PluginGuiElement<?, ?>> oldForms = new HashMap<>();
         for (PluginEntryWidget entry : entryWidgets) {
+            if (entry.pluginGuiElement != null) oldForms.put(entry.pluginData.getInstanceID(), entry.pluginGuiElement);
             entry.cleanupPluginGuiElement();
             listView.removeChild(entry);
         }
@@ -375,6 +402,11 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         }
         updatePluginSelection();
         updateMarketButtonSelection();
+        // SM-550: the rebuilt forms keep what was not saved yet
+        for (PluginEntryWidget entry : entryWidgets) {
+            PluginGuiElement old = oldForms.get(entry.pluginData.getInstanceID());
+            if (old != null && entry.pluginGuiElement != null) entry.pluginGuiElement.takeEditsFrom(old);
+        }
 
         // Restore scroll position after rebuilding the list
         listView.setScrollOffset(savedScroll);
@@ -387,6 +419,11 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
      * @param marketID the market to select for chart display
      */
     void selectMarketForChart(ItemID marketID) {
+        // SM-550: the forms show the chosen market, so unsaved edits are asked about first
+        PluginGuiElement.guardUnsaved(this, forms(), () -> showMarket(marketID));
+    }
+
+    private void showMarket(ItemID marketID) {
         // Toggle off if same market clicked again
         if (marketID.equals(selectedChartMarket)) {
             if (currentChartMarket != null) {
@@ -524,8 +561,6 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
             nameLabel = new Label(data.getName());
             if (data.getPluginTypeID() != null) {
                 nameLabel.setHoverTooltipSupplier(data::getPluginTypeID);
-                nameLabel.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.BOTTOM_LEFT);
-                nameLabel.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
             }
 
             // Description labels (split on newlines for multiline support)
@@ -557,8 +592,6 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
                     String itemTooltip = stack.getHoverName().getString() + "\n"
                             + Texts.MARKET_BUTTON_TOOLTIP.getString();
                     itemBtn.setHoverTooltipSupplier(() -> itemTooltip);
-                    itemBtn.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-                    itemBtn.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
                     marketItemViews.add(itemBtn);
                 }
             }
@@ -585,6 +618,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
 
             // Delete button
             deleteButton = new Button(Texts.DELETE_PLUGIN.getString(), this::onDeleteClicked);
+            GuiColors.setButtonColor(deleteButton, GuiColors.DANGER);
 
             // Move up/down buttons
             moveUpButton = new Button("▲", this::onMoveUp);
@@ -663,7 +697,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
                 // Plugin mod not installed on client — show placeholder
                 openPluginScreenButton = null;
                 missingPluginLabel = new Label(Component.translatable("gui.stockmarket.plugin_management_screen.plugin_missing").getString());
-                missingPluginLabel.setTextColor(0xFFFF4444);
+                missingPluginLabel.setTextColor(GuiColors.ERROR_TEXT);
                 this.addChild(missingPluginLabel);
             }
 
@@ -888,12 +922,25 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
          * Called when the delete button is clicked.
          * Sends a delete request to remove this plugin instance from the server.
          */
-        private void onDeleteClicked() {
-            getPluginManager().requestDeletePlugin(pluginData.getInstanceID()).thenAccept(success -> {
-                if (success) {
-                    parentScreen.refreshPluginList();
-                }
-            });
+        public UUID getInstanceID() {
+            return pluginData.getInstanceID();
+        }
+
+        public String getPluginTypeID() {
+            return pluginData.getPluginTypeID();
+        }
+
+        /** The delete button's action; also used by GUI tests, the button may be scrolled out of view. */
+        public void onDeleteClicked() {
+            // SM-550: cannot be undone, so ask first
+            setScreen(new QuestionScreen(parentScreen, Texts.DELETE_CONFIRM_TITLE.getString(),
+                    Component.translatable(Texts.DELETE_CONFIRM_MESSAGE, pluginData.getName()).getString(),
+                    Texts.DELETE_CONFIRM_BUTTON.getString(),
+                    () -> getPluginManager().requestDeletePlugin(pluginData.getInstanceID()).thenAccept(success -> {
+                        if (success) {
+                            parentScreen.refreshPluginList();
+                        }
+                    })).danger());
         }
 
         /**
@@ -949,7 +996,7 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
         private static final Component SUBSCRIBE_TITLE = Component.translatable(PREFIX + "subscribe_market_title");
         private static final Component CLOSE_TEXT = Texts.CLOSE;
 
-        private static final int COLOR_SUBSCRIBED = 0xFF2d8a4e;
+        private static final int COLOR_SUBSCRIBED = GuiColors.SELECTED; // SM-550: selected is blue
         private static final int COLOR_UNSUBSCRIBED = Button.DEFAULT_BACKGROUND_COLOR;
 
         private final PluginManagementScreen parentScreen;
@@ -1119,8 +1166,6 @@ public class PluginManagementScreen extends StockMarketGuiScreen {
                 typeButton.setHeight(StockMarketGuiElement.defaultElementHeight);
                 if (description != null && !description.isEmpty()) {
                     typeButton.setHoverTooltipSupplier(() -> description);
-                    typeButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
-                    typeButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
                 }
                 pluginTypeListView.addChild(typeButton);
             }

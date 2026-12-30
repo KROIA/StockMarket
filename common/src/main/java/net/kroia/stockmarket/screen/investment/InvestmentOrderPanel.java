@@ -148,8 +148,6 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         // the per-leg text is long: its tooltip lists every leg
         GuiElement.HoverTooltipData fillTip = new GuiElement.HoverTooltipData();
         fillTip.textSupplier = () -> fillsText(true);
-        fillTip.fontScale = StockMarketGuiElement.hoverToolTipFontSize;
-        fillTip.autoSide = true;
         sumValues[8].setHoverTooltipData(fillTip);
         footnote.setTextFontScale(0.6f);
         footnote.setTextColor(InvestmentUi.TEXT_DIM);

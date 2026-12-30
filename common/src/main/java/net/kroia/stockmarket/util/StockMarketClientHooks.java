@@ -39,7 +39,10 @@ public class StockMarketClientHooks {
     public static void notifyScreenMarketsChanged(MarketChangedPacket.Kind kind, @Nullable ItemID marketID)
     {
         Minecraft.getInstance().execute(() -> {
-            if (!(net.kroia.modutilities.gui.client.ClientCompat.screen() instanceof StockMarketGuiScreen guiScreen))
+            net.minecraft.client.gui.screens.Screen open = net.kroia.modutilities.gui.client.ClientCompat.screen();
+            // SM-550: a question lies over the screen that needs to know, maybe over another question
+            while (open instanceof net.kroia.modutilities.gui.screens.QuestionScreen question) open = question.getParent();
+            if (!(open instanceof StockMarketGuiScreen guiScreen))
                 return;
             if (kind == MarketChangedPacket.Kind.REMOVED) {
                 if (marketID != null)

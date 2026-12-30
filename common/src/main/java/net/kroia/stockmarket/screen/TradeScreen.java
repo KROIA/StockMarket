@@ -94,7 +94,7 @@ public class TradeScreen extends StockMarketGuiScreen {
     }
 
     // Color for the active mode toggle button
-    private static final int MODE_BUTTON_SELECTED_COLOR = 0xFF4a6fa5;
+    private static final int MODE_BUTTON_SELECTED_COLOR = net.kroia.modutilities.gui.GuiColors.SELECTED;
     // Color for the inactive mode toggle button (default button color)
     private static final int MODE_BUTTON_DEFAULT_COLOR = Button.DEFAULT_BACKGROUND_COLOR;
 
@@ -275,11 +275,6 @@ public class TradeScreen extends StockMarketGuiScreen {
         newsButton = new Button(Texts.NEWS, () -> setScreen(new NewsScreen(this)));
         newsButton.setTextFontScale(0.8f);
         newsButton.setHoverTooltipSupplier(Texts.NEWS_TOOLTIP::getString);
-        newsButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        // Fix 2 (T-120 idiom): anchor the tooltip at the cursor's TOP_RIGHT corner so
-        // the tooltip body extends down-and-to-the-LEFT of the mouse (mouse cursor =
-        // tooltip's top-right corner). Matches NewsScreen / PluginManagementScreen.
-        newsButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
 
         // T-131: bank-account selector. Reuses BankSystem's AccountButton (icon +
         // account name). Clicking opens the shared BankAccountSelectionScreen popup.
@@ -312,11 +307,6 @@ public class TradeScreen extends StockMarketGuiScreen {
             }
         }
         selectAccountButton.setHoverTooltipSupplier(Texts.SELECT_ACCOUNT_TOOLTIP::getString);
-        selectAccountButton.setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
-        // Fix 2 (T-120 idiom): anchor the tooltip at the cursor's TOP_RIGHT corner so
-        // the tooltip body extends down-and-to-the-LEFT of the mouse (mouse cursor =
-        // tooltip's top-right corner). Matches NewsScreen / PluginManagementScreen.
-        selectAccountButton.setHoverTooltipMousePositionAlignment(GuiElement.Alignment.TOP_RIGHT);
         // FR-002 6-arg overload: gray-out mode with a DEPOSIT|WITHDRAW AND-filter.
         //  - permissionFilter      = DEPOSIT | WITHDRAW bit mask. Combining the two
         //                            enum bit values with OR is the idiomatic way to
@@ -379,7 +369,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         // T-158: text is switched between "Market Closed" / "Under Maintenance" by updateTradingStatusUI().
         marketClosedLabel = new Label(Texts.MAINTENANCE.getString());
         marketClosedLabel.setAlignment(Label.Alignment.CENTER);
-        marketClosedLabel.setTextColor(UI_Colors.sellColorRed);
+        marketClosedLabel.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         marketClosedLabel.setTextFontScale(1.5f);
         // SM-429: no ellipsis here. Label.setEllipsisEnabled(true) cuts the text to "..." and turns the auto-scroll off,
         // so a long banner text (maintenance reason, frozen account) would be cut instead of scrolling.
@@ -401,19 +391,19 @@ public class TradeScreen extends StockMarketGuiScreen {
         // trust-explanation would otherwise overflow the narrow trading panel.
         untrustedSlaveBanner1 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE1.getString());
         untrustedSlaveBanner1.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner1.setTextColor(UI_Colors.sellColorRed);
+        untrustedSlaveBanner1.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner1.setTextFontScale(0.7f);
         untrustedSlaveBanner1.setEnabled(isUntrustedSlave());
 
         untrustedSlaveBanner2 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE2.getString());
         untrustedSlaveBanner2.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner2.setTextColor(UI_Colors.sellColorRed);
+        untrustedSlaveBanner2.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner2.setTextFontScale(0.7f);
         untrustedSlaveBanner2.setEnabled(isUntrustedSlave());
 
         untrustedSlaveBanner3 = new Label(Texts.UNTRUSTED_SLAVE_BANNER_LINE3.getString());
         untrustedSlaveBanner3.setAlignment(Label.Alignment.CENTER);
-        untrustedSlaveBanner3.setTextColor(UI_Colors.sellColorRed);
+        untrustedSlaveBanner3.setTextColor(net.kroia.modutilities.gui.GuiColors.ERROR_TEXT);
         untrustedSlaveBanner3.setTextFontScale(0.7f);
         untrustedSlaveBanner3.setEnabled(isUntrustedSlave());
 
