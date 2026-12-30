@@ -11,10 +11,10 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.ZombieVillager; // mc<=1.21.10
 //import net.minecraft.world.entity.monster.zombie.ZombieVillager; // mc>=1.21.11
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.npc.AbstractVillager; // mc<=1.21.10
 //import net.minecraft.world.entity.npc.villager.AbstractVillager; // mc>=1.21.11
 import net.minecraft.world.entity.player.Player;

@@ -17,11 +17,11 @@ import net.kroia.testkit.TestResult;
 import net.kroia.testkit.TestSuite;
 import net.kroia.testkit.gui.Gui;
 import net.kroia.testkit.gui.GuiNode;
+import net.kroia.testkit.gui.Keys;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.UUID;
@@ -69,9 +69,9 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
             InvestmentSettingsScreen s = screen;
             String before = Gui.onClient(() -> s.getGlobalLeverageBox().getText());
             Gui.onClient(() -> s.getGlobalLeverageBox().setText("1, 7"));
-            Gui.key(GLFW.GLFW_KEY_ESCAPE);
+            Gui.key(Keys.ESCAPE);
             if (question() == null) return fail("Esc with changes did not ask");
-            Gui.key(GLFW.GLFW_KEY_ESCAPE);
+            Gui.key(Keys.ESCAPE);
             Gui.waitTicks(3);
             if (screen() != s || !"1, 7".equals(s.getGlobalLeverageBox().getText())) return fail("Esc on the question lost the screen or the edit");
 
@@ -136,9 +136,9 @@ public class InvestmentQuestionGuiTestSuite extends TestSuite {
             Gui.waitTicks(3);
             String problem = clickText(Component.translatable("gui.stockmarket.investment.admin.pay_out").getString());
             if (problem != null) return fail(problem);
-            Gui.key(GLFW.GLFW_KEY_ESCAPE);
+            Gui.key(Keys.ESCAPE);
             if (question() == null) return fail("Esc with a queued change did not ask");
-            Gui.key(GLFW.GLFW_KEY_ESCAPE);
+            Gui.key(Keys.ESCAPE);
             Gui.waitTicks(3);
             if (screen() != screen || screen.getQueuedActions().size() != 1) return fail("Esc on the question lost the queue");
 
