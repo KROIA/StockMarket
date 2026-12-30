@@ -13,6 +13,7 @@ import net.kroia.stockmarket.data.filter.UUIDFilter;
 import net.kroia.stockmarket.testing.StockMarketTestCategories;
 import net.kroia.stockmarket.testing.TestFixture;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.stockmarket.networking.request.OrderHistoryRequest;
 import net.kroia.stockmarket.networking.request.TransactionHistoryRequest;
 
 import java.util.ArrayList;
@@ -49,6 +50,7 @@ public class OrderRecordManagerTestSuite extends TestSuite {
         addTest("save_coalescesQueuedRecords", this::test_save_coalescesQueuedRecords);
         addTest("transactionHistory_namesNobody", this::test_transactionHistory_namesNobody); // SM-540
         addTest("transactionHistory_boundedNewestFirst", this::test_transactionHistory_boundedNewestFirst); // SM-540
+        addTest("orderHistory_boundedNewestFirst", this::test_orderHistory_boundedNewestFirst); // SM-540
     }
 
     @Override
@@ -276,12 +278,25 @@ public class OrderRecordManagerTestSuite extends TestSuite {
 
     /** SM-540: any maxResults answers with 1 to 100 rows, the newest ones, newest first. */
     private TestResult test_transactionHistory_boundedNewestFirst() {
+        return boundedNewestFirst(UUID.randomUUID(), this::transactionHistory);
+    }
+
+    /** SM-540: the same limit for a player's own order history. */
+    private TestResult test_orderHistory_boundedNewestFirst() {
+        UUID player = UUID.randomUUID();
+        return boundedNewestFirst(player, max -> backend.NETWORKING.ORDER_HISTORY_REQUEST.handleOnMasterServer(
+                new OrderHistoryRequest.InputData(max), "", player).get(10, TimeUnit.SECONDS).records());
+    }
+
+    private interface HistoryRead { List<OrderRecordStruct> rows(int maxResults) throws Exception; }
+
+    private TestResult boundedNewestFirst(UUID owner, HistoryRead read) {
         List<OrderRecordStruct> records = new ArrayList<>();
         for (int time = 1; time <= 150; time++)
-            records.add(new OrderRecordStruct(HISTORY_MARKET, 1, UUID.randomUUID(), 0, 1, 100, time));
+            records.add(new OrderRecordStruct(HISTORY_MARKET, 1, owner, 0, 1, 100, time));
         return withHistory(records, () -> {
             for (int max : new int[]{-1, 0, 100, Integer.MAX_VALUE}) {
-                List<OrderRecordStruct> rows = transactionHistory(max);
+                List<OrderRecordStruct> rows = read.rows(max);
                 int expected = max <= 0 ? 1 : 100;
                 if (rows.size() != expected)
                     return fail("maxResults " + max + ": " + rows.size() + " rows, expected " + expected);
