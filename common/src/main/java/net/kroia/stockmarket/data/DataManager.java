@@ -384,7 +384,7 @@ public class DataManager extends DataPersistence {
         // SM-332: no save folder yet -> skip the read (it would log a false ERROR), but still call
         // load with an empty map, because that is what creates the default plugins (loadDefaults)
         Boolean loaded = folderExists(absPath) ? loadListMap(pluginManager, absPath) : (Boolean) pluginManager.load(new HashMap<>());
-        // false = single plugins were skipped, e.g. a type whose mod was removed: no reason to stop saving the others
+        // false = single plugins could not be created: no reason to stop saving the others
         if(loaded != null)
             blocked.remove(PLUGIN_MANAGER_FOLDER);
         else

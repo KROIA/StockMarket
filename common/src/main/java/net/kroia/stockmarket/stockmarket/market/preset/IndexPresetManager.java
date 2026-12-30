@@ -85,7 +85,7 @@ public final class IndexPresetManager {
             }
             MarketPresetManager.addOnce(dir.resolve(MOD_PRESET_MARKER), modDefaults(), p -> p.name,
                     p -> ModPresence.allLoaded(p.requiredMods), p -> {
-                        Path file = dir.resolve(fileName(p.name));
+                        Path file = fileOf(dir, p.name); // SM-546: another preset may have the usual file
                         if (!Files.exists(file)) Files.writeString(file, GSON.toJson(p));
                     });
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.json")) {
@@ -169,7 +169,9 @@ public final class IndexPresetManager {
     public static boolean delete(Path presetDir, @Nullable String name) {
         if (name == null || name.isBlank()) return false;
         try {
-            return Files.deleteIfExists(fileOf(dir(presetDir), name));
+            Path file = fileOf(dir(presetDir), name);
+            if (Files.exists(file) && !isReadable(file)) return false; // may be another preset's damaged file
+            return Files.deleteIfExists(file);
         } catch (IOException e) {
             StockMarketMod.LOGGER.error("Failed to delete index preset {}", name, e);
             return false;

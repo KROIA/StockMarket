@@ -73,6 +73,7 @@ public class MarketPresetTestSuite extends TestSuite {
         // SM-523: default categories of other mods
         addTest("mod_category_added_once", this::test_modCategoryAddedOnce);
         addTest("index_presets_with_similar_names", this::test_similarIndexPresetNames); // SM-546
+        addTest("mod_index_preset_beside_a_similar_name", this::test_modIndexPresetBesideSimilarName); // SM-546
         addTest("mod_index_presets_follow_the_mod", this::test_modIndexPresets);
         // T-166 max order volume
         addTest("max_order_volume_derived_default", this::test_maxOrderVolume_derivedDefault);
@@ -528,6 +529,35 @@ public class MarketPresetTestSuite extends TestSuite {
         } catch (IOException e) {
             return fail("temp dir setup failed: " + e);
         } finally {
+            if (dir != null) deleteTree(dir.toFile());
+        }
+    }
+
+    /**
+     * SM-546: a shipped preset is still added when another preset has its usual file, and deleting a preset never
+     * deletes an unreadable file.
+     */
+    private TestResult test_modIndexPresetBesideSimilarName() {
+        var previous = ModPresence.isLoaded;
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sm_index_similar_test");
+            Path indices = Files.createDirectories(dir.resolve("indices"));
+            Files.writeString(indices.resolve("Create Metals.json"), "{\"name\":\"Create Metals \",\"legs\":[]}");
+            Path broken = Files.writeString(indices.resolve("Broken.json"), "not json");
+            ModPresence.isLoaded = "create"::equals;
+            List<IndexPreset> list = IndexPresetManager.load(dir);
+            TestResult r = assertTrue("own preset kept", find(list, "Create Metals ") != null);
+            if (!r.passed()) return r;
+            r = assertTrue("shipped preset added beside it", find(list, "Create Metals") != null);
+            if (!r.passed()) return r;
+            r = assertFalse("unreadable file not deleted", IndexPresetManager.delete(dir, "Broken"));
+            if (!r.passed()) return r;
+            return assertTrue("unreadable file still there", Files.exists(broken));
+        } catch (IOException e) {
+            return fail("temp dir setup failed: " + e);
+        } finally {
+            ModPresence.isLoaded = previous;
             if (dir != null) deleteTree(dir.toFile());
         }
     }

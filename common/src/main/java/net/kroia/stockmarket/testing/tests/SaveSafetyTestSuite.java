@@ -14,6 +14,7 @@ import net.kroia.stockmarket.investment.InvestmentManager;
 import net.kroia.stockmarket.investment.RemovedItemReport;
 import net.kroia.stockmarket.news.NewsHistory;
 import net.kroia.stockmarket.news.NewsRecord;
+import net.kroia.stockmarket.pluginsystem.pluginmanager.ServerPluginManager;
 import net.kroia.stockmarket.stockmarket.market.ServerMarket;
 import net.kroia.stockmarket.stockmarket.market.core.order.Order;
 import net.kroia.stockmarket.stockmarket.market.preset.IndexPreset;
@@ -412,10 +413,14 @@ public class SaveSafetyTestSuite extends TestSuite {
             if (!temp.saveDataCompoundListMap(folder, Map.of("plugins", plugins, "managerData", managerData)))
                 return fail("setup: not written");
             Map<String, String> before = snapshot(root, "PluginManager");
-            if (temp.loadPluginManager()) return fail("unknown type not reported");
-            if (temp.isBlocked("PluginManager")) return fail("saving blocked");
-            if (!temp.save(server)) return fail("save failed");
-            return assertTrue("plugins saved again", !before.equals(snapshot(root, "PluginManager")));
+            try {
+                if (!temp.loadPluginManager()) return fail("a missing mod counted as a failed load");
+                if (temp.isBlocked("PluginManager")) return fail("saving blocked");
+                if (!temp.save(server)) return fail("save failed");
+                return assertTrue("plugins saved again", !before.equals(snapshot(root, "PluginManager")));
+            } finally {
+                ((ServerPluginManager) backend.PLUGIN_MANAGER.getServerPluginManagerPersistenceInterface()).test_clearMissingPlugins();
+            }
         });
     }
 

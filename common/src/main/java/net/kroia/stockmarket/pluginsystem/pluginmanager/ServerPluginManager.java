@@ -502,6 +502,9 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
         return true;
     }
 
+    /** Test helper: forgets the kept entries of a test save, so they don't end up in the world's save. */
+    public void test_clearMissingPlugins() { missingPlugins.clear(); }
+
     @Override
     public boolean load(Map<String, ListTag> listTags) {
         // SM-329: first, so the load's own log lines already follow the saved switch (missing = off)
@@ -527,9 +530,9 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             String pluginTypeID = NbtCompat.getString(pluginTag, "pluginTypeID");
             PluginRegistryObject registryObject = PluginRegistry.findPlugin(pluginTypeID);
             if (registryObject == null) {
-                warn("load(): Unknown plugin type '" + pluginTypeID + "' (is its mod missing?), its settings are kept");
+                // not a failed load: this is normal while the mod is missing. Logged even with the plugin logger off.
+                StockMarketMod.LOGGER.warn("[StockMarket] Unknown market plugin type '{}' (is its mod missing?), its settings are kept", pluginTypeID);
                 missingPlugins.add(pluginTag.copy());
-                success = false;
                 continue;
             }
 
@@ -539,7 +542,7 @@ public class ServerPluginManager implements ServerSaveableChunked, IServerPlugin
             // Instantiate and register the plugin
             ServerPlugin plugin = addPluginFromSave(registryObject, savedInstanceID);
             if (plugin == null) {
-                warn("load(): Failed to instantiate plugin '" + pluginTypeID + "', its settings are kept");
+                StockMarketMod.LOGGER.warn("[StockMarket] Could not create market plugin '{}', its settings are kept", pluginTypeID);
                 missingPlugins.add(pluginTag.copy());
                 success = false;
                 continue;
