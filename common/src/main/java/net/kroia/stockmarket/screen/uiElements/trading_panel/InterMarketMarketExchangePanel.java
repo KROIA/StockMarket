@@ -7,11 +7,12 @@ import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.screen.UI_Colors;
+import net.kroia.stockmarket.screen.uiElements.Numbers;
+import net.kroia.stockmarket.screen.uiElements.UiTexts;
 import net.kroia.stockmarket.stockmarket.market.MarketSettings;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.minecraft.network.chat.Component;
 
-import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
@@ -54,17 +55,7 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
     private final Label wantItemNameLabel;
 
     // Quick-add/subtract buttons (same pattern as MarketOrderPanel)
-    private final Button zeroButton;
-    private final Button add1Button;
-    private final Button remove1Button;
-    private final Button add10Button;
-    private final Button add32Button;
-    private final Button add64Button;
-    private final Button add128Button;
-    private final Button remove10Button;
-    private final Button remove32Button;
-    private final Button remove64Button;
-    private final Button remove128Button;
+    private final StepButtons steps;
 
     private final Label estimatedCostLabel;
     private final Label currentRateLabel;
@@ -74,10 +65,13 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
 
     private double quantity = 0;
     private double currentRate = 0; // "have" items per 1 "want" item
-    private double haveBalance = 0;
+    private double haveBalance = -1; // -1 = no answer yet
+    private double wantBalance = 0;
     private String haveItemName = "";
     private String wantItemName = "";
     private boolean marketOpen = true;
+    /** SM-551: why the market blocks trading; shown on the greyed buttons while {@link #marketOpen} is false. */
+    private String closedReason = TradingPanel.reason("market_closed");
     // T-179: max order volume of the market(s) in amount-box units (real items); 0 = unlimited.
     private double maxQuantity = 0;
 
@@ -106,7 +100,7 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
             double limited = MarketSettings.clampOrderAmount(quantity, maxQuantity);
             if (limited != quantity) {
                 quantity = limited;
-                quantityTextBox.setText(String.valueOf(quantity));
+                quantityTextBox.setText(quantity, 2); // SM-552: ROOT, no exponent, no ".0"
             }
             updateButtons();
             updateEstimatedCost();
@@ -117,47 +111,13 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         quantityLabel.setTextFontScale(0.8f);
 
         // Shows the WANT item name next to the quantity label
-        wantItemNameLabel = new Label();
+        wantItemNameLabel = UiTexts.shorten(new Label());
         wantItemNameLabel.setTextFontScale(0.8f);
         wantItemNameLabel.setAlignment(Alignment.RIGHT);
 
-        // Quick-add/subtract buttons
-        zeroButton = new Button("0", () -> { quantity = 0; quantityTextBox.setText("0.0"); updateButtons(); updateEstimatedCost(); updateValidation(); });
-        zeroButton.setTextFontScale(1.3f);
-
-        add1Button = new Button("+1", () -> addQuantity(1.0));
-        add1Button.setOutlineColor(addColor);
-        add1Button.setTextFontScale(1.3f);
-
-        remove1Button = new Button("-1", () -> addQuantity(-1.0));
-        remove1Button.setOutlineColor(removeColor);
-        remove1Button.setTextFontScale(1.3f);
-
-        add10Button = new Button("+10", () -> addQuantity(10.0));
-        add32Button = new Button("+32", () -> addQuantity(32.0));
-        add64Button = new Button("+64", () -> addQuantity(64.0));
-        add128Button = new Button("+128", () -> addQuantity(128.0));
-        add10Button.setOutlineColor(addColor);
-        add32Button.setOutlineColor(addColor);
-        add64Button.setOutlineColor(addColor);
-        add128Button.setOutlineColor(addColor);
-        add10Button.setTextFontScale(1.3f);
-        add32Button.setTextFontScale(1.3f);
-        add64Button.setTextFontScale(1.3f);
-        add128Button.setTextFontScale(1.3f);
-
-        remove10Button = new Button("-10", () -> addQuantity(-10.0));
-        remove32Button = new Button("-32", () -> addQuantity(-32.0));
-        remove64Button = new Button("-64", () -> addQuantity(-64.0));
-        remove128Button = new Button("-128", () -> addQuantity(-128.0));
-        remove10Button.setOutlineColor(removeColor);
-        remove32Button.setOutlineColor(removeColor);
-        remove64Button.setOutlineColor(removeColor);
-        remove128Button.setOutlineColor(removeColor);
-        remove10Button.setTextFontScale(1.3f);
-        remove32Button.setTextFontScale(1.3f);
-        remove64Button.setTextFontScale(1.3f);
-        remove128Button.setTextFontScale(1.3f);
+        steps = new StepButtons(this, this::addQuantity,
+                () -> { quantity = 0; quantityTextBox.setText("0"); updateButtons(); updateEstimatedCost(); updateValidation(); },
+                buy -> { setQuantity(buy ? maxBuy() : maxSell()); updateEstimatedCost(); updateValidation(); });
 
         // Estimated cost and rate info
         estimatedCostLabel = new Label("");
@@ -169,14 +129,14 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         currentRateLabel.setAlignment(Alignment.CENTER);
 
         // Buy button (green)
-        buyButton = TradingPanel.tradeButton(Texts.BUY.getString(), () -> onBuy.accept(quantity));
+        buyButton = new Button(Texts.BUY.getString(), () -> onBuy.accept(quantity));
         buyButton.setBackgroundColor(darkerBuyColor1);
         buyButton.setHoverColor(darkerBuyColor2);
         buyButton.setPressedColor(darkerBuyColor3);
         buyButton.setOutlineColor(darkerBuyColor4);
 
         // Sell button (red)
-        sellButton = TradingPanel.tradeButton(Texts.SELL.getString(), () -> onSell.accept(quantity));
+        sellButton = new Button(Texts.SELL.getString(), () -> onSell.accept(quantity));
         sellButton.setBackgroundColor(darkerSellColor1);
         sellButton.setHoverColor(darkerSellColor2);
         sellButton.setPressedColor(darkerSellColor3);
@@ -186,23 +146,14 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         addChild(quantityTextBox);
         addChild(quantityLabel);
         addChild(wantItemNameLabel);
-        addChild(zeroButton);
-        addChild(add1Button);
-        addChild(remove1Button);
-        addChild(add10Button);
-        addChild(add32Button);
-        addChild(add64Button);
-        addChild(add128Button);
-        addChild(remove10Button);
-        addChild(remove32Button);
-        addChild(remove64Button);
-        addChild(remove128Button);
+        UiTexts.tip(estimatedCostLabel, "gui.stockmarket.trade_panel.estimated_market.tooltip"); // SM-550
+        UiTexts.tip(currentRateLabel, "gui.stockmarket.trade_panel.rate.tooltip"); // SM-550
         addChild(estimatedCostLabel);
         addChild(currentRateLabel);
         addChild(buyButton);
         addChild(sellButton);
 
-        quantityTextBox.setText(String.valueOf(quantity));
+        quantityTextBox.setText(quantity, 2); // SM-552: ROOT, no exponent, no ".0"
         updateButtons();
         updateEstimatedCost();
         updateValidation();
@@ -259,6 +210,18 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         TradingPanel.applyTradeCooldown(sellButton, remainingMs);
     }
 
+    /** Sets the balance of the "want" item (for the sell side of Max). */
+    public void setWantBalance(double balance) {
+        this.wantBalance = balance;
+        updateButtons();
+    }
+
+    /** @param reason why the market blocks trading (closed, maintenance, frozen account) */
+    public void setClosedReason(String reason) {
+        this.closedReason = reason;
+        updateValidation();
+    }
+
     public void setMarketOpen(boolean open) {
         this.marketOpen = open;
         updateValidation();
@@ -267,7 +230,7 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
     public void setQuantity(double quantity) {
         quantity = MarketSettings.clampOrderAmount(quantity, maxQuantity); // T-179
         this.quantity = quantity;
-        quantityTextBox.setText(String.valueOf(quantity));
+        quantityTextBox.setText(quantity, 2); // SM-552: ROOT, no exponent, no ".0"
         updateButtons();
         updateEstimatedCost();
         updateValidation();
@@ -297,30 +260,10 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         quantityTextBox.setBounds(padding, quantityLabel.getBottom(), width, StockMarketGuiElement.defaultElementHeight);
 
         // Quick-add/subtract button grid (same layout as MarketOrderPanel)
-        int rowHeight = defaultElementHeight;
-        int twoRowHeight = rowHeight * 2 + spacing;
-        int zeroWidth = (width - 5 * spacing) / 6;
-        int smallBtnWidth = zeroWidth;
-        int buttonWidth = (width - zeroWidth - smallBtnWidth - 5 * spacing) / 4;
-        int rightStart = padding + zeroWidth + spacing + smallBtnWidth + spacing;
-        int topY = quantityTextBox.getBottom() + spacing;
-
-        zeroButton.setBounds(padding, topY, zeroWidth, twoRowHeight);
-        add1Button.setBounds(zeroButton.getRight() + spacing, topY, smallBtnWidth, rowHeight);
-        remove1Button.setBounds(zeroButton.getRight() + spacing, add1Button.getBottom() + spacing, smallBtnWidth, rowHeight);
-
-        add10Button.setBounds(rightStart, topY, buttonWidth, rowHeight);
-        add32Button.setBounds(add10Button.getRight() + spacing, topY, buttonWidth, rowHeight);
-        add64Button.setBounds(add32Button.getRight() + spacing, topY, buttonWidth, rowHeight);
-        add128Button.setBounds(add64Button.getRight() + spacing, topY, buttonWidth, rowHeight);
-
-        remove10Button.setBounds(rightStart, add10Button.getBottom() + spacing, buttonWidth, rowHeight);
-        remove32Button.setBounds(remove10Button.getRight() + spacing, remove10Button.getTop(), buttonWidth, rowHeight);
-        remove64Button.setBounds(remove32Button.getRight() + spacing, remove32Button.getTop(), buttonWidth, rowHeight);
-        remove128Button.setBounds(remove64Button.getRight() + spacing, remove64Button.getTop(), buttonWidth, rowHeight);
+        int stepsBottom = steps.layout(padding, quantityTextBox.getBottom() + spacing, width);
 
         // Estimated cost and rate labels
-        estimatedCostLabel.setBounds(padding, remove10Button.getBottom() + spacing, width, StockMarketGuiElement.defaultElementHeight / 2);
+        estimatedCostLabel.setBounds(padding, stepsBottom + spacing, width, StockMarketGuiElement.defaultElementHeight / 2);
         currentRateLabel.setBounds(padding, estimatedCostLabel.getBottom() + spacing, width, StockMarketGuiElement.defaultElementHeight / 2);
 
         // Buy and sell buttons side by side at the bottom
@@ -334,18 +277,25 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         if (quantity < 0)
             quantity = 0;
         quantity = MarketSettings.clampOrderAmount(quantity, maxQuantity); // T-179
-        quantityTextBox.setText(String.valueOf(quantity));
+        quantityTextBox.setText(quantity, 2); // SM-552: ROOT, no exponent, no ".0"
         updateButtons();
         updateEstimatedCost();
         updateValidation();
     }
 
     private void updateButtons() {
-        remove1Button.setEnabled(quantity >= 1);
-        remove10Button.setEnabled(quantity >= 10);
-        remove32Button.setEnabled(quantity >= 32);
-        remove64Button.setEnabled(quantity >= 64);
-        remove128Button.setEnabled(quantity >= 128);
+        steps.update(quantity, maxBuy(), maxSell());
+    }
+
+    /** @return the most the balance can pay for, within the market's max order size */
+    private double maxBuy() {
+        if (currentRate <= 0 || haveBalance <= 0) return 0;
+        return MarketSettings.clampOrderAmount(StepButtons.floor(haveBalance / currentRate), maxQuantity);
+    }
+
+    /** @return everything that can be sold, within the market's max order size */
+    private double maxSell() {
+        return MarketSettings.clampOrderAmount(StepButtons.floor(Math.max(0, wantBalance)), maxQuantity);
     }
 
     /**
@@ -356,13 +306,13 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
     private void updateEstimatedCost() {
         if (currentRate > 0 && quantity > 0) {
             double cost = quantity * currentRate;
-            estimatedCostLabel.setText(Texts.estimatedCost(String.format(Locale.ROOT, "%.2f", cost), haveItemName));
+            estimatedCostLabel.setText(Texts.estimatedCost(Numbers.amount(cost), haveItemName));
         } else {
             estimatedCostLabel.setText(Texts.ESTIMATED_COST_UNKNOWN.getString());
         }
 
         if (currentRate > 0) {
-            currentRateLabel.setText(Texts.rate(String.format(Locale.ROOT, "%.2f", currentRate), haveItemName, wantItemName));
+            currentRateLabel.setText(Texts.rate(Numbers.money(currentRate), haveItemName, wantItemName));
         } else {
             currentRateLabel.setText(Texts.RATE_UNKNOWN.getString());
         }
@@ -382,9 +332,14 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
      * Sell requires the quantity to be valid and the market to be open.
      */
     private void updateValidation() {
-        double cost = quantity * currentRate;
-        buyButton.setEnabled(marketOpen && quantity > 0 && currentRate > 0 && cost <= haveBalance);
-        // Sell does not require have-balance (the player sells want-items, not have-items)
-        sellButton.setEnabled(marketOpen && quantity > 0 && currentRate > 0);
+        String blocked = !marketOpen ? closedReason
+                : quantity <= 0 ? TradingPanel.reason("enter_quantity")
+                : currentRate <= 0 ? TradingPanel.reason("no_rate")
+                : null;
+        // SM-551: only what the server refuses too; a hint, the server decides
+        TradingPanel.gate(buyButton, blocked != null ? blocked : haveBalance < 0 ? TradingPanel.reason("loading")
+                : quantity * currentRate > haveBalance + 1e-6 ? TradingPanel.reason("not_enough_items") : null);
+        TradingPanel.gate(sellButton, blocked);
+        updateButtons();
     }
 }

@@ -19,6 +19,9 @@ import net.kroia.stockmarket.stockmarket.market.preset.MarketPreset;
 import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory;
 import net.kroia.stockmarket.util.StockMarketGuiElement;
 import net.kroia.stockmarket.util.StockMarketGuiScreen;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.client.ClientCompat;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -76,6 +79,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Map<ItemID, int[]> hours = new HashMap<>();
     private final Set<ItemID> hoursRequested = new HashSet<>();
     private final List<ClientMarket> subscribed = new ArrayList<>();
+    private String loadedState = "";
+    private boolean released;
     private boolean bannerIsInfo;
     private long lastLive;
 
@@ -83,7 +88,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final Label templatesTitle = new Label(IndexClient.tr("create.templates"));
     private final TextBox templateSearch = IndexClient.tip(new TextBox(), "create.templates.search.tooltip");
     private final VerticalListView templateList = new VerticalListView();
-    private final Button deleteTemplate = IndexClient.tip(new Button(IndexClient.tr("create.delete_template"), this::onDeleteTemplate), "create.delete_template.tooltip");
+    private final Button deleteTemplate = IndexClient.tipText(new Button(IndexClient.tr("create.delete_template"), this::onDeleteTemplate),
+            () -> IndexClient.tr(selectedTemplate != null ? "create.delete_template.tooltip" : "create.template.none_selected"));
     // editor
     private final Label nameLabel = IndexClient.tip(new Label(IndexClient.tr("create.name")), "create.name.tooltip");
     private final TextBox nameBox = IndexClient.tip(new TextBox(), "create.name.tooltip");
@@ -107,7 +113,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
     private final int defaultButtonColor = new Button("").getBackgroundColor();
     private final int defaultButtonHover = new Button("").getHoverColor();
     private final Label banner = new Label("");
-    private final Button saveTemplate = IndexClient.tip(new Button(IndexClient.tr("create.save_template"), this::onSaveTemplate), "create.save_template.tooltip");
+    private final Button saveTemplate = IndexClient.tipText(new Button(IndexClient.tr("create.save_template"), this::onSaveTemplate),
+            () -> IndexClient.tr(canSaveTemplate() ? "create.save_template.tooltip" : "create.template.no_input"));
     private final Button createIndex = IndexClient.tip(new Button(IndexClient.tr("create.create"), this::onCreate), "create.create.tooltip");
     private final Button help = IndexClient.tip(new Button("?", () -> IndexClient.openWiki("create-index")), "help.tooltip");
 
@@ -123,19 +130,21 @@ public class CreateIndexTab extends StockMarketGuiElement {
         nameBox.setMaxChars(IndexDefinition.MAX_NAME);
         levBox.setMatchRegex("[0-9, ]*");
         levBox.setMaxChars(60);
-        levHint.setTextColor(0xFFAAAAAA);
+        levHint.setTextColor(GuiColors.SECONDARY_TEXT);
         levHint.setTextFontScale(0.8f);
         String[] hk = {"include", "item", "quantity", "market", "price"};
         for (int i = 0; i < headers.length; i++) {
             headers[i] = new Label(IndexClient.tr("create.col." + hk[i]));
-            headers[i].setTextColor(0xFFDDDDDD);
+            headers[i].setTextColor(GuiColors.SECONDARY_TEXT);
             addChild(headers[i]);
         }
+        GuiColors.setButtonColor(createIndex, GuiColors.POSITIVE);
+        GuiColors.setButtonColor(deleteTemplate, GuiColors.DANGER);
         pie.setShowTable(false);
         String[] sk = {"price", "gross", "hours", "history"};
         for (int i = 0; i < 4; i++) {
             summaryKeys[i] = IndexClient.tip(new Label(IndexClient.tr("create.summary." + sk[i])), "create.summary." + sk[i] + ".tooltip");
-            summaryKeys[i].setTextColor(0xFFDDDDDD);
+            summaryKeys[i].setTextColor(GuiColors.SECONDARY_TEXT);
             summaryValues[i] = new Label("");
             addChild(summaryKeys[i]);
             addChild(summaryValues[i]);
@@ -168,6 +177,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
 
     /** Drops the price subscriptions of the leg markets; call when the screen closes. */
     public void release() {
+        released = true; // SM-550: a late answer (preset reload after "Save") must not subscribe again
         for (ClientMarket m : subscribed) m.unsubscribeFromMarketPriceUpdate();
         subscribed.clear();
     }
@@ -231,7 +241,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
     }
 
     private Button templateButton(@Nullable IndexPreset p) {
-        Button b = new Button(p == null ? IndexClient.tr("create.template_empty") : p.name, () -> loadTemplate(p));
+        Button b = new Button(p == null ? IndexClient.tr("create.template_empty") : p.name, () -> onPickTemplate(p));
         b.setHeight(defaultElementHeight);
         templateButtons.put(p, b);
         return b;
@@ -242,10 +252,26 @@ public class CreateIndexTab extends StockMarketGuiElement {
         for (Map.Entry<IndexPreset, Button> e : templateButtons.entrySet()) {
             Button b = e.getValue();
             boolean sel = e.getKey() == selectedTemplate;
-            b.setBackgroundColor(sel ? 0xFF4E79C4 : defaultButtonColor);
-            b.setHoverColor(sel ? 0xFF6A93DC : defaultButtonHover);
+            b.setBackgroundColor(sel ? GuiColors.SELECTED : defaultButtonColor);
+            b.setHoverColor(sel ? GuiColors.SELECTED : defaultButtonHover);
         }
-        deleteTemplate.setClickable(selectedTemplate != null);
+        enable(deleteTemplate, selectedTemplate != null);
+    }
+
+    /** What the editor holds, to tell whether a template would replace something typed (SM-550). */
+    private String editorState() {
+        String lev = levBox.getText();
+        StringBuilder sb = new StringBuilder(nameBox.getText()).append('|').append(iconText).append('|')
+                .append(lev.isBlank() || lev.equals(globalLeverages) ? "" : lev);
+        for (Leg l : legs) sb.append('|').append(System.identityHashCode(l)).append(',').append(l.quantity).append(',').append(l.included);
+        return sb.toString();
+    }
+
+    /** SM-550: asks before a template replaces changes. */
+    private void onPickTemplate(@Nullable IndexPreset p) {
+        if (editorState().equals(loadedState)) { loadTemplate(p); return; }
+        ClientCompat.setScreen(new QuestionScreen(screen, IndexClient.tr("create.replace.title"), IndexClient.tr("create.replace.question"),
+                IndexClient.tr("create.replace.action"), () -> loadTemplate(p)).danger());
     }
 
     /** Loads a template into the editor (null = Empty). Unsaved edits are replaced. */
@@ -269,6 +295,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         rebuildRows();
         setBanner("", false);
         refreshLive();
+        loadedState = editorState();
     }
 
     // ---- rows ----
@@ -377,7 +404,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
             boolean estimated = false;
             if (m != null) {
                 p = m.getCurrentMarketRealPrice();
-                if (!subscribed.contains(m) && m.subscribeToMarketPriceUpdate()) subscribed.add(m);
+                if (!released && !subscribed.contains(m) && m.subscribeToMarketPriceUpdate()) subscribed.add(m);
                 if (hoursRequested.add(id)) m.getSettings().thenAccept(s -> hours.put(id, new int[]{s.tradingOpenMinute, s.tradingCloseMinute}));
                 price += l.quantity * p;
                 gross += Math.abs(l.quantity) * p;
@@ -398,19 +425,29 @@ public class CreateIndexTab extends StockMarketGuiElement {
         String problem = firstProblem();
         createIndex.setClickable(problem == null);
         createIndex.setInteractive(problem == null); // SM-504: grey out while the banner shows a problem
-        if (!bannerIsInfo) { banner.setText(problem == null ? "" : problem); banner.setTextColor(0xFFFF6060); }
+        if (!bannerIsInfo) { banner.setText(problem == null ? "" : problem); banner.setTextColor(GuiColors.ERROR_TEXT); }
         String name = nameBox.getText().trim();
         boolean taken = indexNames.contains(name.toLowerCase(Locale.ROOT));
         nameState.setText(name.isEmpty() ? "" : IndexClient.tr(taken ? "create.name_taken" : "create.name_free"));
-        nameState.setTextColor(taken ? 0xFFFF6060 : 0xFF60E060);
-        saveTemplate.setClickable(!name.isEmpty() && !legs.isEmpty());
-        deleteTemplate.setClickable(selectedTemplate != null);
+        nameState.setTextColor(taken ? GuiColors.ERROR_TEXT : GuiColors.SUCCESS_TEXT);
+        enable(saveTemplate, canSaveTemplate());
+        enable(deleteTemplate, selectedTemplate != null);
+    }
+
+    private boolean canSaveTemplate() {
+        return !nameBox.getText().trim().isEmpty() && !legs.isEmpty();
+    }
+
+    /** SM-550: a button that cannot be used is greyed (its tooltip says why). */
+    private static void enable(Button button, boolean enabled) {
+        button.setClickable(enabled);
+        button.setInteractive(enabled);
     }
 
     private void setBanner(String text, boolean info) {
         bannerIsInfo = info && !text.isEmpty();
         banner.setText(text);
-        banner.setTextColor(info ? 0xFF60E060 : 0xFFFF6060);
+        banner.setTextColor(info ? GuiColors.SUCCESS_TEXT : GuiColors.ERROR_TEXT);
     }
 
     // ---- actions ----
@@ -424,6 +461,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         IndexClient.onMain(IndexClient.admin(new IndexAdminRequest.InputData(IndexAdminRequest.Kind.CREATE, 0, nameBox.getText().trim(), iconText,
                 parseLeverages(), out, false)), res -> {
             if (res != null && res.success()) {
+                loadedState = editorState(); // created: nothing left to lose
                 setBanner(IndexClient.tr("create.created", nameBox.getText().trim()), true);
                 reloadIndexNames();
                 if (onIndicesChanged != null) onIndicesChanged.run();
@@ -451,16 +489,25 @@ public class CreateIndexTab extends StockMarketGuiElement {
                 templates = out.presets();
                 for (IndexPreset t : templates) if (t.name.equals(p.name)) selectedTemplate = t;
                 rebuildTemplates();
+                loadedState = editorState();
                 setBanner(IndexClient.tr("create.template_saved", p.name), true);
             } else setBanner(IndexClient.tr("create.template_failed"), false);
         });
     }
 
+    /** SM-550: asks first. */
     private void onDeleteTemplate() {
-        if (selectedTemplate == null) return;
-        IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.DELETE, selectedTemplate), out -> {
+        IndexPreset template = selectedTemplate;
+        if (template == null) return;
+        ClientCompat.setScreen(new QuestionScreen(screen, IndexClient.tr("create.delete_template.question.title"),
+                IndexClient.tr("create.delete_template.question", template.name), IndexClient.tr("delete.action"),
+                () -> deleteTemplate(template)).danger());
+    }
+
+    private void deleteTemplate(IndexPreset template) {
+        IndexClient.onMain(IndexClient.presets(IndexPresetRequest.Kind.DELETE, template), out -> {
             // SM-504: loadTemplate only recolours; the list itself must be rebuilt, else the deleted template stays listed
-            if (out != null && out.success()) { templates = out.presets(); loadTemplate(null); rebuildTemplates(); }
+            if (out != null && out.success()) { templates = out.presets(); if (editorState().equals(loadedState)) loadTemplate(null); else selectedTemplate = null; rebuildTemplates(); }
             else setBanner(IndexClient.tr("create.template_failed"), false);
         });
     }
@@ -499,6 +546,8 @@ public class CreateIndexTab extends StockMarketGuiElement {
         int x = p + tw + s, ew = w - tw - s;
         help.setBounds(x + ew - eh, p, eh, eh);
         int lw = ew / 8;
+        for (Label l : new Label[]{nameLabel, iconLabel, levLabel}) // SM-550: translated labels stay readable
+            lw = Math.max(lw, l.getTextWidth(l.getText()) + 2 * l.getPadding() + 2);
         nameLabel.setBounds(x, p, lw, eh);
         nameBox.setBounds(x + lw + s, p, ew / 3, eh);
         nameState.setBounds(nameBox.getRight() + s, p, ew / 6, eh);
@@ -532,9 +581,11 @@ public class CreateIndexTab extends StockMarketGuiElement {
         pie.setPieHeight(pieH);
         pie.setBounds(x, y, ew / 2 - s, pieH);
         int sx = x + ew / 2, sw = ew / 2;
+        int kw = sw / 2;
+        for (Label l : summaryKeys) kw = Math.max(kw, Math.min(sw * 3 / 5, l.getTextWidth(l.getText()) + 2 * l.getPadding() + 2));
         for (int i = 0; i < 4; i++) {
-            summaryKeys[i].setBounds(sx, y + i * (eh + s), sw / 2, eh);
-            summaryValues[i].setBounds(sx + sw / 2, y + i * (eh + s), sw / 2, eh);
+            summaryKeys[i].setBounds(sx, y + i * (eh + s), kw, eh);
+            summaryValues[i].setBounds(sx + kw, y + i * (eh + s), sw - kw, eh);
         }
         banner.setBounds(x, bottom + s, ew, eh);
         int bw = 160;
@@ -597,7 +648,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
                 try { leg.quantity = t.isEmpty() || t.equals("-") ? 0 : Integer.parseInt(t); } catch (NumberFormatException e) { leg.quantity = 0; }
                 refreshLive();
             });
-            shortTag.setTextColor(0xFFFF6060);
+            shortTag.setTextColor(GuiColors.ERROR_TEXT);
             for (GuiElement e : new GuiElement[]{include, icon, name, minus, qty, plus, shortTag, market, price, fromPreset, manual, remove}) addChild(e);
         }
 
@@ -623,14 +674,14 @@ public class CreateIndexTab extends StockMarketGuiElement {
             ItemID id = IndexClient.marketOf(leg.stack);
             boolean exists = id != null;
             market.setText(IndexClient.tr(exists ? "create.row.exists" : "create.row.missing"));
-            market.setTextColor(exists ? 0xFF60E060 : 0xFFE8901C);
+            market.setTextColor(exists ? GuiColors.SUCCESS_TEXT : GuiColors.WARNING_TEXT);
             ClientMarket m = id == null ? null : getMarket(id);
             price.setText(m == null ? "-" : String.format(Locale.ROOT, "%.2f", m.getCurrentMarketRealPrice()));
             shortTag.setText(leg.quantity < 0 ? IndexClient.tr("composition.short") : "");
             // SM-504: no preset for this item -> no "Create from preset" button, the market has to be set up manually
             fromPreset.setEnabled(!exists && presetOf(leg) != null);
             manual.setEnabled(!exists);
-            name.setTextColor(leg.included ? 0xFFFFFFFF : 0xFF777777);
+            name.setTextColor(leg.included ? 0xFFFFFFFF : GuiColors.DISABLED_TEXT);
         }
 
         @Override

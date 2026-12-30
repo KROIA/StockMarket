@@ -61,7 +61,7 @@ public class DocsPluginShotSuite extends DocsScreenshotSuite {
 
         // Add Plugin -> PriceFloorPlugin (a rerun in the same world reuses the instance it made before)
         if (entries().isEmpty()) {
-            Gui.click("Add Plugin");
+            Gui.click("Add plugin");
             GuiNode type = waitFor(n -> "Button".equals(n.type()) && NAME.equals(n.text()), "the " + NAME + " button of Add Plugin");
             scrollTo(type);
             Gui.click(waitFor(n -> "Button".equals(n.type()) && NAME.equals(n.text()), NAME));

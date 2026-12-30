@@ -1,9 +1,12 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
 import net.kroia.modutilities.gui.Gui;
+import net.kroia.modutilities.gui.GuiColors;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.modutilities.gui.elements.Button;
 import net.kroia.modutilities.gui.elements.CheckBox;
 import net.kroia.modutilities.gui.elements.CloseButton;
@@ -56,8 +59,8 @@ import java.util.Map;
 public class InvestmentSettingsScreen extends StockMarketGuiScreen
 {
     private static final int H = 16;
-    private static final int STATUS_OK = 0xFF40D040, STATUS_ERROR = 0xFFF04040, STATUS_NEUTRAL = 0xFFC0C0C0;
-    private static final int HEADING = 0xFFFFD966;
+    private static final int STATUS_OK = GuiColors.SUCCESS_TEXT, STATUS_ERROR = GuiColors.ERROR_TEXT, STATUS_NEUTRAL = 0xFFC0C0C0;
+    private static final int HEADING = GuiColors.GROUP_HEADING;
     private static final float HINT = 0.75f;
 
     // ── top ──────────────────────────────────────────────────────────────────
@@ -77,18 +80,18 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     private final TextBox search = new TextBox();
     private final VerticalListView grid = new VerticalListView();
     private final LayoutGrid gridLayout = new LayoutGrid(0, 0, false, false, 0, 1, GuiElement.Alignment.TOP);
-    private final Label legendOwn = InvestmentUi.label(InvestmentUi.tr("settings.legend.own"));
-    private final Label legendOff = InvestmentUi.label(InvestmentUi.tr("settings.legend.off"));
+    private final WrappedText legendOwn = new WrappedText(InvestmentUi.tr("settings.legend.own"));
+    private final WrappedText legendOff = new WrappedText(InvestmentUi.tr("settings.legend.off"));
     private final List<MarketButton> buttons = new ArrayList<>();
     private final Detail detail = new Detail();
 
     // ── bottom ───────────────────────────────────────────────────────────────
     private final Label statusLabel = new Label("");
-    private final Button reloadButton = new Button(InvestmentUi.tr("settings.reload"), this::load);
+    private final Button reloadButton = new Button(InvestmentUi.tr("settings.reload"), this::reload);
     /** SM-450: opens the market statistics (open interest and its history). */
     private final Button statsButton = InvestmentUi.tip(new Button(InvestmentUi.tr("stats.open"),
             () -> InvestmentMarketStatsScreen.open(this)), "stats_open");
-    private final ApplyButton saveButton = new ApplyButton(InvestmentUi.tr("settings.save"), this::save);
+    private final ApplyButton saveButton = new ApplyButton(InvestmentUi.tr("settings.save"), () -> save(false));
 
     // ── data ─────────────────────────────────────────────────────────────────
     /** The last answer of the server (null until loaded). */
@@ -120,7 +123,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         legendOff.setTextColor(InvestmentUi.TEXT_DIM);
         legendOwn.setTextFontScale(HINT);
         legendOff.setTextFontScale(HINT);
-        saveButton.setClickable(false);
+        saveUsable(false);
         for (GuiElement e : new GuiElement[]{titleLabel, closeButton, globalHeading, leverageRow, marginRow, liquidationRow,
                 factorRow, marketsHeading, search, grid, legendOwn, legendOff, detail, statusLabel, reloadButton, statsButton, saveButton})
             addElement(e);
@@ -148,7 +151,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     /** Fetches the settings (GET) and refills every editor. Unsaved edits are dropped. */
     private void load()
     {
-        saveButton.setClickable(false);
+        saveUsable(false);
         setStatus(InvestmentUi.tr("settings.loading"), STATUS_NEUTRAL);
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_SETTINGS_REQUEST,
                 InvestmentSettingsRequest.InputData.get()).whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
@@ -160,6 +163,28 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             accept(out);
             setStatus(InvestmentUi.tr("settings.loaded"), STATUS_OK);
         }));
+    }
+
+    /** SM-550: "Reload" asks before it drops edits. */
+    private void reload()
+    {
+        detail.sync();
+        if (!hasUnsavedChanges()) load();
+        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::load, () -> save(false)));
+    }
+
+    /** SM-550: X, Esc and the close key ask while something is unsaved. */
+    @Override
+    public void onClose()
+    {
+        detail.sync();
+        if (!hasUnsavedChanges()) leave();
+        else net.kroia.modutilities.gui.client.ClientCompat.setScreen(QuestionScreen.unsavedChanges(this, this::leave, () -> save(true)));
+    }
+
+    private void leave()
+    {
+        super.onClose();
     }
 
     /** Takes a server answer as the new baseline and shows it. */
@@ -183,11 +208,12 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         if (selected != null && !rows.containsKey(selected)) selected = null;
         rebuildGrid();
         select(selected);
-        saveButton.setClickable(!busy);
+        saveUsable(!busy);
     }
 
     /** Validates and sends the global values and every changed market (SET). */
-    private void save()
+    /** @param closeAfter leave the screen once the master confirmed; a refused or failed save stays with its message */
+    private void save(boolean closeAfter)
     {
         detail.sync(); // the drafts are polled once per tick: take what the editors hold right now
         String error = validate();
@@ -200,19 +226,20 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         Global g = new Global(loaded.global().enabled(), leverageRow.box.getText().trim(),
                 (float) marginRow.box.getDouble(), (float) liquidationRow.box.getDouble(), factorRow.box.getLong());
         busy = true;
-        saveButton.setClickable(false);
+        saveUsable(false);
         setStatus(InvestmentUi.tr("settings.loading"), STATUS_NEUTRAL);
         AsynchronousRequestResponseSystem.sendRequestToServer(BACKEND_INSTANCES.NETWORKING.INVESTMENT_SETTINGS_REQUEST,
                 new InvestmentSettingsRequest.InputData(true, g, changed)).whenComplete((out, err) -> Minecraft.getInstance().execute(() -> {
             busy = false;
             if (err != null || out == null)
             {
-                saveButton.setClickable(true); // the master may have applied it; saving again gives the same result
+                saveUsable(true); // the master may have applied it; saving again gives the same result
                 setStatus(InvestmentUi.tr("settings.outcome_unknown"), STATUS_ERROR);
                 return;
             }
             accept(out);
             setStatus(out.success() ? InvestmentUi.tr("settings.saved") : out.message(), out.success() ? STATUS_OK : STATUS_ERROR);
+            if (closeAfter && out.success() && net.kroia.modutilities.gui.client.ClientCompat.screen() == this) leave();
         }));
     }
 
@@ -345,7 +372,6 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
             setHoverTooltipSupplier(() -> getItemStack().getHoverName().getString()
                     + (unavailable(id) ? "\n" + InvestmentUi.tr("settings.tip.unavailable") : "")
                     + (hasOwnValues(id) ? "\n" + InvestmentUi.tr("settings.tip.own") : ""));
-            setHoverTooltipFontScale(StockMarketGuiElement.hoverToolTipFontSize);
         }
 
         @Override
@@ -382,24 +408,24 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         private final Label colValue = InvestmentUi.label(InvestmentUi.tr("settings.col.value"));
 
         private final Label allowedLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("settings.allowed")), "set_allowed");
-        private final CheckBox allowedDefault = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("settings.use_default")), "set_use_default");
+        private final CheckBox allowedDefault = InvestmentUi.tip(new CheckBox(""), "set_use_default"); // the column header names it
         private final CheckBox allowedBox = InvestmentUi.tip(new CheckBox(""), "set_allowed");
         private final Label allowedHint = InvestmentUi.label("");
 
         private final Label leverageLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("settings.leverage_list")), "set_leverage_list");
-        private final CheckBox leverageDefault = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("settings.use_default")), "set_use_default");
+        private final CheckBox leverageDefault = InvestmentUi.tip(new CheckBox(""), "set_use_default"); // the column header names it
         private final TextBox leverageBox = InvestmentUi.tip(new TextBox(), "set_leverage_list");
         private final Label leverageHint = InvestmentUi.label("");
 
         private final Label oiLabel = InvestmentUi.tip(InvestmentUi.label(InvestmentUi.tr("settings.max_oi_items")), "set_max_oi_items");
-        private final CheckBox oiDefault = InvestmentUi.tip(new CheckBox(InvestmentUi.tr("settings.use_default")), "set_use_default");
+        private final CheckBox oiDefault = InvestmentUi.tip(new CheckBox(""), "set_use_default"); // the column header names it
         private final TextBox oiBox = InvestmentUi.tip(new TextBox(), "set_max_oi_items");
         private final Label oiHint = InvestmentUi.label("");
 
         private final Label rightNow = heading(InvestmentUi.tr("settings.right_now"));
         private final Label[] statKeys = new Label[6];
         private final Label[] statValues = new Label[6];
-        private final Label pluginHint = InvestmentUi.label(InvestmentUi.tr("settings.cascade_hint"));
+        private final WrappedText pluginHint = new WrappedText(InvestmentUi.tr("settings.cascade_hint"));
         private final Button pluginButton = InvestmentUi.tip(InvestmentUi.button(InvestmentUi.tr("settings.plugin_button"),
                 () -> net.kroia.modutilities.gui.client.ClientCompat.setScreen(new PluginManagementScreen(InvestmentSettingsScreen.this))), "set_plugin");
 
@@ -432,7 +458,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
                 addChild(statKeys[i]);
                 addChild(statValues[i]);
             }
-            pluginHint.setTextColor(InvestmentUi.TEXT_DIM);
+            pluginHint.setTextColor(InvestmentUi.TEXT_DIM); pluginHint.setTextFontScale(InvestmentUi.FONT);
             for (Label l : new Label[]{allowedLabel, leverageLabel, oiLabel}) tableCell(l);
             for (GuiElement e : new GuiElement[]{icon, name, bookInfo, colSetting, colUseDefault, colValue,
                     allowedLabel, allowedDefault, allowedBox, allowedHint, leverageLabel, leverageDefault, leverageBox, leverageHint,
@@ -568,7 +594,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         @Override
         protected void layoutChanged()
         {
-            int p = 3, w = getWidth() - 2 * p, rowH = H;
+            int p = StockMarketGuiElement.padding, w = getWidth() - 2 * p, rowH = H;
             int y = p;
             icon.setBounds(p, y, 16, 16);
             name.setBounds(p + 20, y, w - 20, 16);
@@ -597,8 +623,8 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
                 y += 12;
             }
             y += 6;
-            pluginHint.setBounds(p, y, w, 10);
-            pluginButton.setBounds(p, y + 12, Math.min(w, 120), 14);
+            int hintH = pluginHint.place(p, y, w);
+            pluginButton.setBounds(p, y + hintH + 2, Math.min(w, 120), 14);
         }
 
         private void place(GuiElement label, GuiElement useDefault, GuiElement value, GuiElement hint, int y,
@@ -667,6 +693,13 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
 
     // ── screen ───────────────────────────────────────────────────────────────
 
+    /** SM-551: Save stays in place, greyed out while the settings are not loaded; the tooltip shows the status line. */
+    private void saveUsable(boolean usable)
+    {
+        saveButton.setInteractive(usable);
+        saveButton.setHoverTooltipSupplier(usable ? null : statusLabel::getText);
+    }
+
     private void setStatus(String text, int color)
     {
         statusLabel.setText(text);
@@ -680,7 +713,7 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         detail.sync();
         boolean unsaved = hasUnsavedChanges();
         saveButton.setUnsaved(unsaved);
-        if (loaded != null && !busy) saveButton.setClickable(true);
+        if (loaded != null && !busy) saveUsable(true);
     }
 
     @Override
@@ -707,8 +740,9 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         int bottomY = getHeight() - p - 20;
         int leftW = Math.max(120, w * 28 / 100);
         search.setBounds(p, y, leftW, 14);
-        legendOff.setBounds(p, bottomY - s - 10, leftW, 10);
-        legendOwn.setBounds(p, legendOff.getTop() - 10, leftW, 10);
+        int offH = legendOff.place(p, 0, leftW), ownH = legendOwn.place(p, 0, leftW); // wrapped, so measure first
+        legendOff.setBounds(p, bottomY - s - offH, leftW, offH);
+        legendOwn.setBounds(p, legendOff.getTop() - ownH, leftW, ownH);
         grid.setBounds(p, search.getBottom() + 2, leftW, Math.max(0, legendOwn.getTop() - 2 - search.getBottom() - 2));
         int cw = grid.getContainerWidth();
         if (cw > 0) gridLayout.columns = Math.max(1, cw / ItemView.DEFAULT_WIDTH);

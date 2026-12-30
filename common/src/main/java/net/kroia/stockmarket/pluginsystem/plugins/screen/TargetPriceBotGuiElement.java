@@ -3,6 +3,7 @@ package net.kroia.stockmarket.pluginsystem.plugins.screen;
 import io.netty.buffer.ByteBuf;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
+import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.elements.*;
 import net.kroia.modutilities.gui.elements.base.ListView;
 import net.kroia.modutilities.gui.geometry.Rectangle;
@@ -11,6 +12,7 @@ import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.pluginsystem.plugin.core.PluginSyncData;
 import net.kroia.stockmarket.pluginsystem.plugins.TargetPriceBot;
 import net.kroia.stockmarket.pluginsystem.screen.PluginGuiElement;
+import net.kroia.stockmarket.screen.uiElements.ApplyButton;
 import net.kroia.stockmarket.screen.widgets.CandlestickChart;
 import net.kroia.stockmarket.screen.widgets.OrderbookVolumeHistogram;
 import net.kroia.stockmarket.stockmarket.market.ClientMarket;
@@ -110,7 +112,7 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
     /** SM-334: max share of the available volume per order in % (TargetPriceBot.Settings#maxRampFraction x 100). */
     private final Label maxRampLabel;
     private final TextBox maxRampTextBox;
-    private final Button applyButton;
+    private final ApplyButton applyButton;
     private final Button applyAllButton;
     /** Fills the form with the plugin defaults (null = hidden). */
     private final @Nullable Button defaultsButton;
@@ -196,7 +198,7 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
         maxRampTextBox = new TextBox();
         maxRampTextBox.setMatchRegex(TextBox.createRegex_onlyNumerical(true, false, 6, 1));
 
-        applyButton = new Button(Texts.APPLY_BUTTON.getString(), this::onApplySettings);
+        applyButton = new ApplyButton(Texts.APPLY_BUTTON.getString(), this::onApplySettings);
         applyAllButton = new Button(ApplyAllTexts.APPLY_ALL.getString(), () -> confirmApplyToAllMarkets(readSettings()));
         setSettingTooltip(ApplyAllTexts.APPLY_ALL_TOOLTIP, applyAllButton);
         defaultsButton = createDefaultsButton();
@@ -234,36 +236,45 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
         setSettingTooltip(Texts.AVAILABLE_VOLUME_LEVELS_TOOLTIP, availableVolumeLevelsLabel, availableVolumeLevelsTextBox);
         setSettingTooltip(Texts.MAX_RAMP_TOOLTIP, maxRampLabel, maxRampTextBox);
 
-        settingsListView.addChild(pGainLabel);
-        settingsListView.addChild(pGainTextBox);
-        settingsListView.addChild(iGainLabel);
-        settingsListView.addChild(iGainTextBox);
-        settingsListView.addChild(dGainLabel);
-        settingsListView.addChild(dGainTextBox);
-        settingsListView.addChild(rateLabel);
-        settingsListView.addChild(rateTextBox);
-        settingsListView.addChild(maxOrderFactorLabel);
-        settingsListView.addChild(maxOrderFactorTextBox);
-        settingsListView.addChild(maxTargetMoveLabel);
-        settingsListView.addChild(maxTargetMoveTextBox);
-        settingsListView.addChild(reversionTimeLabel);
-        settingsListView.addChild(reversionTimeTextBox);
-        settingsListView.addChild(oscillationPeriodLabel);
-        settingsListView.addChild(oscillationPeriodTextBox);
-        settingsListView.addChild(oscillationDampingLabel);
-        settingsListView.addChild(oscillationDampingTextBox);
-        settingsListView.addChild(oscillationAmplitudeLabel);
-        settingsListView.addChild(oscillationAmplitudeTextBox);
-        settingsListView.addChild(availableVolumeLevelsLabel);
-        settingsListView.addChild(availableVolumeLevelsTextBox);
-        settingsListView.addChild(maxRampLabel);
-        settingsListView.addChild(maxRampTextBox);
+        addSettingRow(pGainLabel, pGainTextBox);
+        addSettingRow(iGainLabel, iGainTextBox);
+        addSettingRow(dGainLabel, dGainTextBox);
+        addSettingRow(rateLabel, rateTextBox);
+        addSettingRow(maxOrderFactorLabel, maxOrderFactorTextBox);
+        addSettingRow(maxTargetMoveLabel, maxTargetMoveTextBox);
+        addSettingRow(reversionTimeLabel, reversionTimeTextBox);
+        addSettingRow(oscillationPeriodLabel, oscillationPeriodTextBox);
+        addSettingRow(oscillationDampingLabel, oscillationDampingTextBox);
+        addSettingRow(oscillationAmplitudeLabel, oscillationAmplitudeTextBox);
+        addSettingRow(availableVolumeLevelsLabel, availableVolumeLevelsTextBox);
+        addSettingRow(maxRampLabel, maxRampTextBox);
         settingsListView.addChild(applyButtonRow);
 
         addChild(candlestickChart);
         addChild(orderbookVolumeHistogram);
         addChild(marketSelectionView);
         addChild(settingsListView);
+    }
+
+    /** SM-551: one row per setting, the label left of its box as in the other plugin forms. */
+    private void addSettingRow(Label label, TextBox box) {
+        label.setAlignment(Label.Alignment.RIGHT);
+        StockMarketGuiElement row = new StockMarketGuiElement() {
+            @Override
+            protected void render() {}
+
+            @Override
+            protected void layoutChanged() {
+                label.setBounds(0, 0, getWidth() / 2, getHeight());
+                box.setBounds(getWidth() / 2 + spacing, 0, getWidth() - getWidth() / 2 - spacing, getHeight());
+            }
+        };
+        row.setEnableBackground(false);
+        row.setEnableOutline(false);
+        row.addChild(label);
+        row.addChild(box);
+        row.setHeight(defaultElementHeight);
+        settingsListView.addChild(row);
     }
 
     @Override
@@ -281,6 +292,11 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
     @Override
     public boolean needsCustomScreen() {
         return true;
+    }
+
+    @Override
+    protected TargetPriceBot.Settings readForm() {
+        return readSettings();
     }
 
     @Override
@@ -337,6 +353,11 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
      * @param item the selected item stack
      */
     private void onMarketSelected(ItemStack item) {
+        // SM-550: another market drops the edits, so ask first
+        guardUnsaved(ClientCompat.screen(), List.of(this), () -> selectMarket(item));
+    }
+
+    private void selectMarket(ItemStack item) {
         // Unsubscribe from previous market
         if (currentMarket != null) {
             currentMarket.unsubscribeFromMarketPriceUpdate();
@@ -346,6 +367,7 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
         ItemID.getOrRegisterFromItemStackClientSide(item).thenAccept(itemID -> {
             this.selectedMarketID = itemID;
             populateSettingsFromMarket(itemID);
+            markFormSaved();
             ClientMarket market = getMarket(itemID);
             if (market != null) {
                 market.subscribeToMarketPriceUpdate();
@@ -360,6 +382,11 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
      *
      * @param data the decoded runtime data containing target prices per market
      */
+    @Override
+    protected @Nullable ItemID formMarket() {
+        return selectedMarketID;
+    }
+
     @Override
     protected void onRuntimeDataReceived(TargetPriceBot.RuntimeStreamData data) {
         marketTargetPrices.clear();
@@ -469,5 +496,6 @@ public class TargetPriceBotGuiElement extends PluginGuiElement<TargetPriceBot.Se
     @Override
     protected void render() {
         // Overlays are now rendered via CandlestickChart.Overlay callbacks
+        applyButton.setUnsaved(hasUnsavedChanges());
     }
 }
