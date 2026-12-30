@@ -303,7 +303,7 @@ public class LangTextInGameTestSuite extends TestSuite {
      * @param check the code that resolves the texts
      * @return what {@code check} returned
      */
-    private static <T> T withLanguage(String lang, Supplier<T> check) {
+    static <T> T withLanguage(String lang, Supplier<T> check) {
         Map<String, String> texts = langTexts(lang);
         Language previous = Language.getInstance();
         Language.inject(new Language() {

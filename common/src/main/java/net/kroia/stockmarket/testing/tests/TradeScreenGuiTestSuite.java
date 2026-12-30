@@ -114,6 +114,7 @@ public class TradeScreenGuiTestSuite extends TestSuite {
     @Override
     public void registerTests() {
         addTest("layout_full_hd_scale_2_and_3", this::test_layout);
+        addTest("german_button_texts_fit", this::test_germanButtonTexts); // SM-550
         addTest("removed_market_answers_maintenance", this::test_removedMarketAnswersMaintenance); // SM-533
         addTest("layout_market_closed", this::test_layoutMarketClosed); // SM-367
         addTest("chart_texts_do_not_overlap", this::test_chartTexts); // SM-367
@@ -614,6 +615,28 @@ public class TradeScreenGuiTestSuite extends TestSuite {
         } finally {
             Gui.close();
         }
+    }
+
+    /**
+     * SM-550: a screen opened after a switch to German reads German texts, and each button showing one of them is
+     * wide enough for it.
+     */
+    private TestResult test_germanButtonTexts() {
+        return LangTextInGameTestSuite.withLanguage("de_de", () -> {
+            try {
+                String skip = open();
+                if (skip != null) return skip(skip);
+                String news = Gui.onClient(() -> Component.translatable("gui.stockmarket.trade_screen.news").getString());
+                List<GuiNode> buttons = Gui.findAll(n -> n.visible() && n.handle() instanceof Button && news.equals(n.text()));
+                TestResult r = assertEquals("visible '" + news + "' buttons", 1, buttons.size());
+                if (!r.passed()) return r;
+                Button b = (Button) buttons.get(0).handle();
+                int[] size = Gui.onClient(() -> new int[]{b.getTextWidth(news), b.getWidth()});
+                return assertTrue("'" + news + "' is " + size[0] + " wide in a button of " + size[1], size[0] <= size[1] - 2);
+            } finally {
+                Gui.close();
+            }
+        });
     }
 
     /**

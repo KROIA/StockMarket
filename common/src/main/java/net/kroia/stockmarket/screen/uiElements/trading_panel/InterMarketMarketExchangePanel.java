@@ -111,7 +111,7 @@ class InterMarketMarketExchangePanel extends StockMarketGuiElement {
         quantityLabel.setTextFontScale(0.8f);
 
         // Shows the WANT item name next to the quantity label
-        wantItemNameLabel = new Label();
+        wantItemNameLabel = UiTexts.shorten(new Label());
         wantItemNameLabel.setTextFontScale(0.8f);
         wantItemNameLabel.setAlignment(Alignment.RIGHT);
 

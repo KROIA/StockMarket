@@ -86,7 +86,7 @@ class MarketOrderPanel extends StockMarketGuiElement
         quantityLabel =  new Label(Texts.QUANTITY.getString());
         quantityLabel.setTextFontScale(0.8f);
 
-        itemNameLabel = new Label();
+        itemNameLabel = UiTexts.shorten(new Label()); // long names: "..." and the full name on hover
         itemNameLabel.setTextFontScale(0.8f);
         itemNameLabel.setAlignment(Alignment.RIGHT);
 

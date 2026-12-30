@@ -278,7 +278,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
 
             itemIcon.setBounds(x, (h - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
             x += ICON_SIZE + s;
-            typeLabel.setBounds(x, 0, 30, h);
+            typeLabel.setBounds(x, 0, UiTexts.widthFor(typeLabel, 30, "order_row.buy", "order_row.sell"), h);
             x += 30 + s;
             int remaining = w - x - btnSize - s * 2;
             int amountWidth = remaining / 2;
@@ -440,7 +440,7 @@ public class PendingOrdersPanel extends StockMarketGuiElement {
             int btnSize = 16;
             int s = 2;
             int arrowWidth = 10;
-            int typeLabelWidth = 35;
+            int typeLabelWidth = UiTexts.widthFor(typeLabel, 35, "order_row.limit", "order_row.market");
             int x = s;
 
             // [haveIcon] [→] [wantIcon]

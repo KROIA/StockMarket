@@ -66,20 +66,20 @@ public class TradeScreen extends StockMarketGuiScreen {
         private static final String TRADING_HOURS_ALWAYS = PREFIX + "trading_hours_always";
         private static final String CLOCK_INGAME = PREFIX + "clock_ingame";
         private static final String CLOCK_SERVER = PREFIX + "clock_server";
-        private static final String MONEY_MODE = Component.translatable(PREFIX + "mode_money").getString();
-        private static final String PAIR_MODE = Component.translatable(PREFIX + "mode_pair").getString();
-        private static final String NEWS = Component.translatable(PREFIX + "news").getString();
+        private static final Component MONEY_MODE = Component.translatable(PREFIX + "mode_money");
+        private static final Component PAIR_MODE = Component.translatable(PREFIX + "mode_pair");
+        private static final Component NEWS = Component.translatable(PREFIX + "news");
         // SM-439: root tabs
-        private static final String ROOT_TAB_TRADING = Component.translatable(PREFIX + "root_tab_trading").getString();
-        private static final String ROOT_TAB_INVESTMENTS = Component.translatable(PREFIX + "root_tab_investments").getString();
+        private static final Component ROOT_TAB_TRADING = Component.translatable(PREFIX + "root_tab_trading");
+        private static final Component ROOT_TAB_INVESTMENTS = Component.translatable(PREFIX + "root_tab_investments");
         // T-159: titles of the order tabs below the chart
-        private static final String TAB_PENDING_ORDERS = Component.translatable(PREFIX + "tab_pending_orders").getString();
-        private static final String TAB_MY_HISTORY = Component.translatable(PREFIX + "tab_my_history").getString();
-        private static final String TAB_MARKET_TRADES = Component.translatable(PREFIX + "tab_market_trades").getString();
+        private static final Component TAB_PENDING_ORDERS = Component.translatable(PREFIX + "tab_pending_orders");
+        private static final Component TAB_MY_HISTORY = Component.translatable(PREFIX + "tab_my_history");
+        private static final Component TAB_MARKET_TRADES = Component.translatable(PREFIX + "tab_market_trades");
         // T-155: labels for the shared Commodities/Companies market-group segmented
         // control. Reuse the existing pair_selector tab lang keys (same wording).
-        static final String GROUP_COMMODITIES = Component.translatable("gui.stockmarket.pair_selector.tab.commodities").getString();
-        static final String GROUP_COMPANIES = Component.translatable("gui.stockmarket.pair_selector.tab.companies").getString();
+        static final Component GROUP_COMMODITIES = Component.translatable("gui.stockmarket.pair_selector.tab.commodities");
+        static final Component GROUP_COMPANIES = Component.translatable("gui.stockmarket.pair_selector.tab.companies");
         private static final Component NEWS_TOOLTIP = Component.translatable(PREFIX + "news.tooltip");
         // T-131: tooltip for the bank-account selector button in the top row.
         private static final Component SELECT_ACCOUNT_TOOLTIP = Component.translatable(PREFIX + "select_account.tooltip");
@@ -263,16 +263,16 @@ public class TradeScreen extends StockMarketGuiScreen {
         screenOpen = true;
 
         // Mode toggle buttons
-        moneyModeButton = new Button(Texts.MONEY_MODE, () -> setMode(false));
+        moneyModeButton = new Button(Texts.MONEY_MODE.getString(), () -> setMode(false));
         moneyModeButton.setTextFontScale(0.8f);
         moneyModeButton.setBackgroundColor(MODE_BUTTON_SELECTED_COLOR);
 
-        pairModeButton = new Button(Texts.PAIR_MODE, () -> setMode(true));
+        pairModeButton = new Button(Texts.PAIR_MODE.getString(), () -> setMode(true));
         pairModeButton.setTextFontScale(0.8f);
         pairModeButton.setBackgroundColor(MODE_BUTTON_DEFAULT_COLOR);
 
         // News button: opens the newspaper screen (returns here on close)
-        newsButton = new Button(Texts.NEWS, () -> setScreen(new NewsScreen(this)));
+        newsButton = new Button(Texts.NEWS.getString(), () -> setScreen(new NewsScreen(this)));
         newsButton.setTextFontScale(0.8f);
         newsButton.setHoverTooltipSupplier(Texts.NEWS_TOOLTIP::getString);
 
@@ -338,10 +338,10 @@ public class TradeScreen extends StockMarketGuiScreen {
         // the shared session state and re-filters both the FavoritesBar (money mode)
         // and the PairSelectorWidget dropdown (pair mode). Labels are set (with counts)
         // by refreshMarketGroupButtons().
-        groupCommoditiesButton = new Button(Texts.GROUP_COMMODITIES,
+        groupCommoditiesButton = new Button(Texts.GROUP_COMMODITIES.getString(),
                 () -> setMarketGroup(PairSelectorWidget.Tab.COMMODITIES));
         groupCommoditiesButton.setTextFontScale(0.8f);
-        groupCompaniesButton = new Button(Texts.GROUP_COMPANIES,
+        groupCompaniesButton = new Button(Texts.GROUP_COMPANIES.getString(),
                 () -> setMarketGroup(PairSelectorWidget.Tab.COMPANIES));
         groupCompaniesButton.setTextFontScale(0.8f);
 
@@ -413,9 +413,9 @@ public class TradeScreen extends StockMarketGuiScreen {
         orderHistoryPanel = new OrderHistoryPanel();
         transactionHistoryPanel = new TransactionHistoryPanel();
         ordersTabElement = new TabElement();
-        ordersTabElement.addTab(Texts.TAB_PENDING_ORDERS, pendingOrdersPanel);
-        ordersTabElement.addTab(Texts.TAB_MY_HISTORY, orderHistoryPanel);
-        ordersTabElement.addTab(Texts.TAB_MARKET_TRADES, transactionHistoryPanel);
+        ordersTabElement.addTab(Texts.TAB_PENDING_ORDERS.getString(), pendingOrdersPanel);
+        ordersTabElement.addTab(Texts.TAB_MY_HISTORY.getString(), orderHistoryPanel);
+        ordersTabElement.addTab(Texts.TAB_MARKET_TRADES.getString(), transactionHistoryPanel);
 
         tradingTab.addChild(moneyModeButton);
         tradingTab.addChild(pairModeButton);
@@ -441,7 +441,7 @@ public class TradeScreen extends StockMarketGuiScreen {
         rootTabs.setTitleHeight(ROOT_TAB_TITLE_HEIGHT);
         rootTabs.setSelectedTitleHeight(ROOT_TAB_TITLE_HEIGHT);
         rootTabs.setUnselectedTitleHeight(ROOT_TAB_TITLE_HEIGHT - 3);
-        rootTabs.addTab(Texts.ROOT_TAB_TRADING, tradingTab);
+        rootTabs.addTab(Texts.ROOT_TAB_TRADING.getString(), tradingTab);
         addElement(rootTabs);
 
         // T-123 (untrusted slave gate): fully lock down every mutating input
@@ -691,9 +691,9 @@ public class TradeScreen extends StockMarketGuiScreen {
 
     /** SM-551: appends the row count to the titles of the order tabs, once a list has its first answer. */
     private void updateOrderTabTitles() {
-        setTabTitle(0, Texts.TAB_PENDING_ORDERS, pendingOrdersPanel.getRowCount());
-        setTabTitle(1, Texts.TAB_MY_HISTORY, orderHistoryPanel.getRowCount());
-        setTabTitle(2, Texts.TAB_MARKET_TRADES, transactionHistoryPanel.getRowCount());
+        setTabTitle(0, Texts.TAB_PENDING_ORDERS.getString(), pendingOrdersPanel.getRowCount());
+        setTabTitle(1, Texts.TAB_MY_HISTORY.getString(), orderHistoryPanel.getRowCount());
+        setTabTitle(2, Texts.TAB_MARKET_TRADES.getString(), transactionHistoryPanel.getRowCount());
     }
 
     private void setTabTitle(int tab, String title, int rows) {
@@ -718,7 +718,7 @@ public class TradeScreen extends StockMarketGuiScreen {
             lastInvestmentCheckMs = now;
             boolean enabled = StockMarketClientIntegration.isInvestmentEnabled();
             if (enabled && !investmentsTabShown) {
-                rootTabs.addTab(Texts.ROOT_TAB_INVESTMENTS, investmentsTab);
+                rootTabs.addTab(Texts.ROOT_TAB_INVESTMENTS.getString(), investmentsTab);
                 investmentsTabShown = true;
                 if (rememberedRootTab == 1 && rootTabs.getSelectedTab() == 0) rootTabs.selectTab(1);
             } else if (!enabled && investmentsTabShown) {
@@ -1399,7 +1399,9 @@ public class TradeScreen extends StockMarketGuiScreen {
         moneyModeButton.setBounds(rightPanelX, modeRowY, modeButtonWidth, modeButtonHeight);
         pairModeButton.setBounds(rightPanelX + modeButtonWidth + spacing, modeRowY, modeButtonWidth, modeButtonHeight);
         // News button right-aligned in the same (mode-button) row
-        int newsButtonWidth = 40;
+        // as wide as the translated word, but never into the mode buttons
+        int newsButtonWidth = Math.min(rightPanelWidth - 2 * (modeButtonWidth + spacing),
+                Math.max(40, newsButton.getTextWidth(newsButton.getText()) + 8));
         newsButton.setBounds(rightPanelX + rightPanelWidth - newsButtonWidth, modeRowY, newsButtonWidth, modeButtonHeight);
 
         // T-155: shared Commodities/Companies group row, directly below the mode
@@ -1499,8 +1501,8 @@ public class TradeScreen extends StockMarketGuiScreen {
             if (ShareVisualHelpers.isCompanyShare(id)) companyCount++;
             else commodityCount++;
         }
-        groupCommoditiesButton.setText(Texts.GROUP_COMMODITIES + " (" + commodityCount + ")");
-        groupCompaniesButton.setText(Texts.GROUP_COMPANIES + " (" + companyCount + ")");
+        groupCommoditiesButton.setText(Texts.GROUP_COMMODITIES.getString() + " (" + commodityCount + ")");
+        groupCompaniesButton.setText(Texts.GROUP_COMPANIES.getString() + " (" + companyCount + ")");
         boolean companies = activeMarketGroup == PairSelectorWidget.Tab.COMPANIES;
         groupCommoditiesButton.setBackgroundColor(companies ? MODE_BUTTON_DEFAULT_COLOR : MODE_BUTTON_SELECTED_COLOR);
         groupCompaniesButton.setBackgroundColor(companies ? MODE_BUTTON_SELECTED_COLOR : MODE_BUTTON_DEFAULT_COLOR);

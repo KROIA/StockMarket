@@ -1,5 +1,6 @@
 package net.kroia.stockmarket.screen.investment;
 
+import net.kroia.stockmarket.screen.uiElements.WrappedText;
 import net.kroia.stockmarket.stockmarket.marketmanager.ClientMarketManager;
 import net.kroia.banksystem.util.ItemID;
 import net.kroia.modutilities.ClientPlayerUtilities;
@@ -79,8 +80,8 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
     private final TextBox search = new TextBox();
     private final VerticalListView grid = new VerticalListView();
     private final LayoutGrid gridLayout = new LayoutGrid(0, 0, false, false, 0, 1, GuiElement.Alignment.TOP);
-    private final Label legendOwn = InvestmentUi.label(InvestmentUi.tr("settings.legend.own"));
-    private final Label legendOff = InvestmentUi.label(InvestmentUi.tr("settings.legend.off"));
+    private final WrappedText legendOwn = new WrappedText(InvestmentUi.tr("settings.legend.own"));
+    private final WrappedText legendOff = new WrappedText(InvestmentUi.tr("settings.legend.off"));
     private final List<MarketButton> buttons = new ArrayList<>();
     private final Detail detail = new Detail();
 
@@ -739,8 +740,9 @@ public class InvestmentSettingsScreen extends StockMarketGuiScreen
         int bottomY = getHeight() - p - 20;
         int leftW = Math.max(120, w * 28 / 100);
         search.setBounds(p, y, leftW, 14);
-        legendOff.setBounds(p, bottomY - s - 10, leftW, 10);
-        legendOwn.setBounds(p, legendOff.getTop() - 10, leftW, 10);
+        int offH = legendOff.place(p, 0, leftW), ownH = legendOwn.place(p, 0, leftW); // wrapped, so measure first
+        legendOff.setBounds(p, bottomY - s - offH, leftW, offH);
+        legendOwn.setBounds(p, legendOff.getTop() - ownH, leftW, ownH);
         grid.setBounds(p, search.getBottom() + 2, leftW, Math.max(0, legendOwn.getTop() - 2 - search.getBottom() - 2));
         int cw = grid.getContainerWidth();
         if (cw > 0) gridLayout.columns = Math.max(1, cw / ItemView.DEFAULT_WIDTH);

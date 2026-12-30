@@ -720,7 +720,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
                     InvestmentTable.num(InvestmentUi.money(r.price()), 0, false),
                     InvestmentTable.num(InvestmentUi.profit(r.pl(), r.base()), r.pl(), true),
                     InvestmentTable.num(r.liquidation() == 0 || (r.liquidation() < 0 && !InvestmentIndices.isIndex(r.item())) ? "--" : InvestmentUi.money(r.liquidation()) + (r.isolated() ? "" : " *"), 0, false),
-                    new Pair(lock, close));
+                    new Pair(lock, close, InvestmentUi.tr("admin.lock_item"), InvestmentUi.tr("admin.unlock_item")));
         });
     }
 
@@ -910,8 +910,12 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
     {
         private final Button a, b;
 
-        Pair(Button a, Button b)
+        private final String[] aTexts;
+
+        /** @param aTexts every text {@code a} can show; it is sized for the longest, so rows stay aligned */
+        Pair(Button a, Button b, String... aTexts)
         {
+            this.aTexts = aTexts;
             this.a = a;
             this.b = b;
             addChild(a);
@@ -925,6 +929,7 @@ public class InvestmentAdminScreen extends StockMarketGuiScreen
         protected void layoutChanged()
         {
             int ta = a.getTextWidth(a.getText()), tb = b.getTextWidth(b.getText());
+            for (String t : aTexts) ta = Math.max(ta, a.getTextWidth(t));
             int wa = (getWidth() - 2) * ta / Math.max(1, ta + tb); // SM-550: by text width
             a.setBounds(0, 0, wa, getHeight());
             b.setBounds(wa + 2, 0, getWidth() - wa - 2, getHeight());

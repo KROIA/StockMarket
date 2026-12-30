@@ -27,6 +27,33 @@ public final class UiTexts {
     }
 
     /**
+     * Shortens a too long label with "..." and shows the full text on hover.
+     *
+     * @param label the label
+     * @return the label
+     */
+    public static Label shorten(Label label) {
+        label.setEllipsisEnabled(true);
+        label.setHoverTooltipSupplier(() -> label.getDisplayedText().equals(label.getText()) ? "" : label.getText());
+        return label;
+    }
+
+    /**
+     * The width a label needs for the longest of the given words, so a fixed column does not cut a translation.
+     *
+     * @param label the label the word is shown in
+     * @param min   the narrowest width
+     * @param keys  the words it can show, below {@code gui.stockmarket.}
+     * @return the width
+     */
+    public static int widthFor(Label label, int min, String... keys) {
+        for (String key : keys)
+            min = Math.max(min, label.getTextWidth(Component.translatable("gui." + StockMarketMod.MOD_ID + "." + key).getString())
+                    + 2 * label.getPadding() + 2);
+        return min;
+    }
+
+    /**
      * SM-550: gives {@code element} a short tooltip.
      *
      * @param element the element

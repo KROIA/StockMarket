@@ -703,7 +703,7 @@ public class InvestmentOrderPanel extends StockMarketGuiElement
         fixedHint.setBounds(p, y, w, 9);
         y += 9 + GAP;
         balLabel.setBounds(p, y, keyW, ROW);
-        int btnW = w / 6;
+        int btnW = Math.max(w / 6, Math.max(addBtn.getTextWidth(addBtn.getText()), removeBtn.getTextWidth(removeBtn.getText())) + 8);
         balValue.setBounds(p + keyW, y, isolated ? w - keyW - 2 * btnW - 2 * GAP : w - keyW, ROW);
         addBtn.setBounds(balValue.getRight() + GAP, y, btnW, ROW);
         removeBtn.setBounds(addBtn.getRight() + GAP, y, btnW, ROW);
