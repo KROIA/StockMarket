@@ -164,6 +164,7 @@ public class SaveSafetyTestSuite extends TestSuite {
 
             if (temp.loadTradingData()) return fail("damaged chunk not reported (needs the fixed ModUtilities)");
             if (!temp.isMarketsBlocked() || !investments.isLoadBlocked()) return fail("not blocked");
+            if (net.kroia.stockmarket.StockMarketMod.getAPI().getIntegration().isAccountDataReadable()) return fail("BankSystem is told the data is readable"); // BS-382
             if (temp.loadFailureNotice() == null) return fail("no admin notice");
             if (markets.getServerMarket(id) != null) return fail("a market is still loaded");
             if (markets.createMarket(id) != null) return fail("a market was created");
@@ -220,6 +221,7 @@ public class SaveSafetyTestSuite extends TestSuite {
             Map<String, String> before = snapshot(root, "Investments");
             if (temp.loadTradingData()) return fail("load not reported as failed");
             if (temp.isMarketsBlocked() || !backend.INVESTMENT_MANAGER.isLoadBlocked()) return fail("wrong part blocked");
+            if (net.kroia.stockmarket.StockMarketMod.getAPI().getIntegration().isAccountDataReadable()) return fail("BankSystem is told the data is readable"); // BS-382
             backend.INVESTMENT_MANAGER.markDirty();
             backend.INVESTMENT_MANAGER.tick();
             if (!temp.save(server)) return fail("save failed");
@@ -267,7 +269,7 @@ public class SaveSafetyTestSuite extends TestSuite {
     private TestResult test_missingFolder() throws Exception {
         return onTempSave(false, (temp, root, server) -> {
             if (!temp.loadTradingData()) return fail("fresh world not loaded");
-            if (temp.isTradingDataBlocked()) return fail("fresh world blocked");
+            if (temp.isTradingDataBlocked() || !net.kroia.stockmarket.StockMarketMod.getAPI().getIntegration().isAccountDataReadable()) return fail("fresh world blocked");
             if (!temp.save(server)) return fail("save failed");
             return assertTrue("saved", Files.isDirectory(root.resolve("MarketManager/markets")));
         });
