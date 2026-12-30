@@ -767,7 +767,11 @@ public class StockMarketCommands {
         category.getPresets().add(newPreset);
         // Same add/save path as the GUI's SaveCategory request handler: updates the
         // in-memory category list and writes the category's JSON file.
-        presetManager.addOrReplaceCategory(category, DataManager.getPresetPath());
+        if (!presetManager.addOrReplaceCategory(category, DataManager.getPresetPath())) {
+            category.getPresets().remove(newPreset);
+            source.sendFailure(Component.translatable("message.stockmarket.preset_category_refused", categoryName));
+            return;
+        }
 
         if (createdCategory) {
             source.sendSuccess(() -> Component.translatable(

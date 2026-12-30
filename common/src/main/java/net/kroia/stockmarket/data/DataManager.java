@@ -184,13 +184,13 @@ public class DataManager extends DataPersistence {
         createSaveFolder();
 
         boolean success = true;
-        success &= saveSettings();
-        success &= saveMarketManager();
-        success &= savePluginManager();
-        success &= savePresets();
-        success &= saveNews();
-        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.INVESTMENT_MANAGER != null)
-            success &= BACKEND_INSTANCES.INVESTMENT_MANAGER.save(); // SM-433: own file group, also saved on its own timer
+        success &= savePart("settings", this::saveSettings);
+        success &= savePart("markets", this::saveMarketManager);
+        success &= savePart("plugins", this::savePluginManager);
+        success &= savePart("presets", this::savePresets);
+        success &= savePart("news", this::saveNews);
+        if(BACKEND_INSTANCES != null && BACKEND_INSTANCES.INVESTMENT_MANAGER != null) // SM-433: own file group, also saved on its own timer
+            success &= savePart("investments", BACKEND_INSTANCES.INVESTMENT_MANAGER::save);
 
         if(!success)
         {
@@ -198,6 +198,17 @@ public class DataManager extends DataPersistence {
         }
         return success;
     }
+    /** SM-541: one part that throws must not stop the other parts. */
+    private boolean savePart(String name, BooleanSupplier part)
+    {
+        try {
+            return part.getAsBoolean();
+        } catch (RuntimeException e) {
+            error("Failed to save " + name, e);
+            return false;
+        }
+    }
+
     public boolean load(MinecraftServer server)
     {
         setLevelSavePath(server.getWorldPath(LevelResource.ROOT));

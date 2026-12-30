@@ -7,6 +7,7 @@ import net.kroia.modutilities.gui.elements.ItemSelectionView;
 import net.kroia.modutilities.gui.elements.base.ListView;
 import net.kroia.modutilities.gui.layout.LayoutVertical;
 import net.kroia.stockmarket.StockMarketMod;
+import net.kroia.stockmarket.stockmarket.market.preset.MarketPresetManager;
 import net.kroia.stockmarket.api.preset.IAsyncPresetManager;
 import net.kroia.modutilities.gui.layout.LayoutGrid;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
@@ -100,6 +101,7 @@ public class PresetEditorTab extends StockMarketGuiElement {
 
     // Inline text input for new/rename category (shown/hidden dynamically)
     private final TextBox categoryNameInput;
+    private final Label nameRefusedLabel = new Label("");
     private final Button categoryNameConfirmButton;
     private boolean showCategoryNameInput = false;
     private boolean isCategoryRename = false; // true = rename mode, false = new category mode
@@ -224,6 +226,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
         addChild(renameCategoryButton);
         addChild(deleteCategoryButton);
         addChild(categoryNameInput);
+        nameRefusedLabel.setEnabled(false);
+        addChild(nameRefusedLabel);
         addChild(categoryNameConfirmButton);
         addChild(itemSelectionView);
         addChild(addItemButton);
@@ -396,6 +400,13 @@ public class PresetEditorTab extends StockMarketGuiElement {
         IAsyncPresetManager pm = getPresetManager();
         if (pm == null) return;
 
+        // SM-541: a taken name too, because saving a "new" category would replace the existing one with an empty one
+        boolean unchanged = isCategoryRename && name.equals(selectedCategory);
+        if (!unchanged && (!MarketPresetManager.isValidName(name) || findCategory(name) != null)) {
+            showNameRefused(name);
+            return;
+        }
+
         if (isCategoryRename) {
             if (selectedCategory == null) return;
             String oldName = selectedCategory;
@@ -408,7 +419,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
                         presetsChanged();
                         buildCategoryButtons();
                     } else {
-                        warn("Failed to rename category");
+                        showNameRefused(name);
+                        return;
                     }
                     showCategoryNameInput(false);
                 });
@@ -426,7 +438,8 @@ public class PresetEditorTab extends StockMarketGuiElement {
                         buildCategoryButtons();
                         rebuildItemGrid();
                     } else {
-                        warn("Failed to create category");
+                        showNameRefused(name);
+                        return;
                     }
                     showCategoryNameInput(false);
                 });
@@ -434,7 +447,15 @@ public class PresetEditorTab extends StockMarketGuiElement {
         }
     }
 
+    /** The name input stays open, with the reason above the item grid. */
+    private void showNameRefused(String name) {
+        nameRefusedLabel.setText(Component.translatable("message.stockmarket.preset_category_refused", name).getString());
+        nameRefusedLabel.setEnabled(true);
+        layoutChanged();
+    }
+
     private void showCategoryNameInput(boolean show) {
+        nameRefusedLabel.setEnabled(false);
         showCategoryNameInput = show;
         categoryNameInput.setEnabled(show);
         categoryNameConfirmButton.setEnabled(show);
@@ -888,6 +909,10 @@ public class PresetEditorTab extends StockMarketGuiElement {
                     rightWidth - halfWidth - spacing, btnHeight);
 
             int gridTop = searchLabel.getBottom() + spacing;
+            if (nameRefusedLabel.isEnabled()) {
+                nameRefusedLabel.setBounds(rightX, gridTop, rightWidth, 15);
+                gridTop = nameRefusedLabel.getBottom() + spacing;
+            }
             int gridHeight = addRowY - spacing - gridTop;
             itemGridView.setBounds(rightX, gridTop, rightWidth, gridHeight);
         }

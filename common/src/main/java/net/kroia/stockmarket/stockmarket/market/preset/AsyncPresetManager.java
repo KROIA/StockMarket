@@ -187,9 +187,9 @@ public class AsyncPresetManager implements IAsyncPresetManager {
                         yield OutputData.of(input.function, false);
                     }
                     MarketPresetCategory category = input.decodeParams();
-                    presetManager.addOrReplaceCategory(category, DataManager.getPresetPath());
-                    info("Saved category: " + category.getCategory());
-                    yield OutputData.of(input.function, true);
+                    boolean saved = presetManager.addOrReplaceCategory(category, DataManager.getPresetPath());
+                    if (saved) info("Saved category: " + category.getCategory());
+                    yield OutputData.of(input.function, saved);
                 }
                 case FunctionType.DeleteCategory -> {
                     if (playerSender == null || !isStockmarketAdmin(playerSender)) {
