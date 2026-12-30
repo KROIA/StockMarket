@@ -170,6 +170,7 @@ public class SaveSafetyTestSuite extends TestSuite {
 
             markets.cancelOrdersOfBankAccount(nr);
             markets.cancelAllPlayerOrders();
+            markets.test_resetCurrencyChangePending(); // the call above also pauses trading until a restart
             markets.cancelBufferedPlayerOrders();
             if (bank.getLockedBalance() != 200) return fail("lock released: " + bank.getLockedBalance());
 
