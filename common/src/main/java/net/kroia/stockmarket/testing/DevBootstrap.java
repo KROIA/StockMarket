@@ -36,6 +36,7 @@ public final class DevBootstrap {
             TestRegistry.register(new ScreenTradeClientScenarioSuite()); // SM-352: client part of the two-client trade scenario
             TestRegistry.register(new net.kroia.stockmarket.testing.tests.WrongItemMarketGuiTestSuite()); // SM-256
             TestRegistry.register(new net.kroia.stockmarket.testing.tests.SettingsScreensGuiTestSuite()); // SM-550/551
+            TestRegistry.register(new SmallWindowGuiTestSuite()); // SM-559
             // documentation pictures (opt-in, --only); 1.21.1 only, see registerIfPresent
             registerIfPresent("DocsScreenshotSuite"); // SM-358: documentation screenshots
             registerIfPresent("DocsWorldShotsSuite"); // SM-361: in-world documentation shots
