@@ -158,7 +158,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     }
 
     /** Everything the test sets up on the integrated server, and what it restores. */
-    private static final class Setup {
+    static final class Setup {
         TestFixture fixture;
         ItemID market;
         int account;
@@ -260,7 +260,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
      * @param portfolio true to switch the tab to the Portfolio view
      * @return the tab content, or null if the screen or the tab never appeared
      */
-    private static InvestmentTab openInvestmentsTab(ItemID id, boolean portfolio) {
+    static InvestmentTab openInvestmentsTab(ItemID id, boolean portfolio) {
         Gui.onClient(() -> TradeScreen.openScreen(id));
         TradeScreen trade = Gui.waitForScreen(TradeScreen.class, OPEN_TICKS);
         if (trade == null) return null;
@@ -952,7 +952,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     }
 
     /** Fixture market with depth at {@link #PRICE}, investments on, {@link #MAIN} in the player's main balance. */
-    private static Setup setUp(UUID player) {
+    static Setup setUp(UUID player) {
         var backend = backend();
         Setup s = new Setup();
         s.enabledBefore = backend.SERVER_SETTINGS.INVESTMENT.ENABLED.get();
@@ -978,7 +978,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     }
 
     /** Closes the investment account, puts the bank balance back, deletes the market and restores the setting. */
-    private static Void tearDown(Setup s) {
+    static Void tearDown(Setup s) {
         var backend = backend();
         try {
             manager().closeAccount(s.account, "SM-440 GUI test cleanup");
@@ -1114,7 +1114,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
     /** Raw money the players lost on the fixture market, i.e. what the virtual bank gained. */
     private static final long LOSS = 12_345;
     /** Two small symbols on the white index card. */
-    private static final String LAYERED_ICON = "[{\"symbol\":\"stockmarket:bars\",\"tint\":-14659376},"
+    static final String LAYERED_ICON = "[{\"symbol\":\"stockmarket:bars\",\"tint\":-14659376},"
             + "{\"symbol\":\"stockmarket:pickaxe\",\"tint\":-2084816,\"small\":true,\"slot\":8}]";
 
     /** The three screens with a bank result show a player loss as a positive bank result. */
@@ -2126,7 +2126,7 @@ public class InvestmentScreenGuiTestSuite extends TestSuite {
         }
     }
 
-    private static NewsAdminRequest.EventDetails newsEvent(String id, String headline, ItemID market, String item) {
+    static NewsAdminRequest.EventDetails newsEvent(String id, String headline, ItemID market, String item) {
         return new NewsAdminRequest.EventDetails(id, true, false, false, 0, 1f,
                 new LinkedHashMap<>(Map.of("en_us", headline)), new LinkedHashMap<>(), 0, 0, 1.2, 10, 10, "ramp", 5,
                 List.of(new NewsAdminRequest.EventDetails.MarketImpact(market.getShort(), item, 1f)));
