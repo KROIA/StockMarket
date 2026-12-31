@@ -5,11 +5,16 @@ import net.kroia.modutilities.PermissionCompat;
 import net.kroia.modutilities.gui.client.ClientCompat;
 import net.kroia.modutilities.gui.client.ClientGuiSettings;
 import net.kroia.modutilities.gui.client.GuiScreen;
+import net.kroia.modutilities.gui.elements.Button;
+import net.kroia.modutilities.gui.elements.Frame;
+import net.kroia.modutilities.gui.elements.Label;
+import net.kroia.modutilities.gui.elements.QuestionWindow;
 import net.kroia.modutilities.gui.elements.ExpandablePanel;
 import net.kroia.modutilities.gui.elements.TabElement;
 import net.kroia.modutilities.gui.elements.TextBox;
 import net.kroia.modutilities.gui.elements.base.GuiElement;
 import net.kroia.modutilities.gui.elements.base.ListView;
+import net.kroia.modutilities.gui.screens.QuestionScreen;
 import net.kroia.stockmarket.StockMarketMod;
 import net.kroia.stockmarket.StockMarketModBackend;
 import net.kroia.stockmarket.api.market.IServerMarket;
@@ -78,11 +83,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
  * SM-559: every screen at Minecraft's default window (854x480 = 427x240 GUI units) in all four languages: nothing
  * clickable may be cut off by a parent or the window, or lie over another clickable element ({@link InsideWindow}).
+ * A test also fails when it looked at fewer states than it has to.
  * All finds are collected and also logged as "SM559 ..." lines. Client side, needs the integrated master server (sp).
  */
 public class SmallWindowGuiTestSuite extends TestSuite {
@@ -108,6 +115,8 @@ public class SmallWindowGuiTestSuite extends TestSuite {
     private final Map<String, Seen> finds = new LinkedHashMap<>();
     private String language;
     private World world;
+    private int looked; // states really checked in the current language
+    private Predicate<GuiElement> hidden = e -> false;
 
     @Override
     public TestCategory getCategory() {
@@ -121,21 +130,28 @@ public class SmallWindowGuiTestSuite extends TestSuite {
 
     @Override
     public void registerTests() {
-        addTest("small_window_trade_screen", () -> run(this::tradeScreen));
-        addTest("small_window_investment_tab", () -> run(this::investmentTab));
-        addTest("small_window_management", () -> run(this::management));
-        addTest("small_window_market_dialogs", () -> run(this::marketDialogs));
-        addTest("small_window_index_dialogs", () -> run(this::indexDialogs));
-        addTest("small_window_settings", () -> run(this::settings));
-        addTest("small_window_investment_admin", () -> run(this::investmentAdmin));
-        addTest("small_window_news_and_plugins", () -> run(this::newsAndPlugins));
-        addTest("small_window_displays", () -> run(this::displays));
+        addTest("small_window_trade_screen", () -> run(14, this::tradeScreen));
+        addTest("small_window_investment_tab",
+                () -> run(16 + InvestmentTransferDialog.Mode.values().length, this::investmentTab));
+        addTest("small_window_management", () -> run(9, this::management));
+        addTest("small_window_market_dialogs", () -> run(3, this::marketDialogs));
+        addTest("small_window_index_dialogs", () -> run(6, this::indexDialogs));
+        addTest("small_window_settings", () -> run(5, this::settings));
+        addTest("small_window_investment_admin", () -> run(4, this::investmentAdmin));
+        addTest("small_window_news_and_plugins", () -> run(10, this::newsAndPlugins));
+        addTest("small_window_displays", () -> run(5, this::displays));
+        addTest("small_window_questions", () -> run(16, this::questions));
+        addTest("small_window_check_can_fail", this::counterCheck);
     }
 
     // ── frame ────────────────────────────────────────────────────────────────
 
-    /** Sets up the world, runs {@code screens} once per language and reports what was found. */
-    private TestResult run(Runnable screens) {
+    /**
+     * Sets up the world, runs {@code screens} once per language and reports what was found.
+     *
+     * @param states how many states have to be checked per language
+     */
+    private TestResult run(int states, Runnable screens) {
         MinecraftServer server = Gui.onClient(() -> Minecraft.getInstance().getSingleplayerServer());
         if (server == null) return skip("needs the integrated server (singleplayer)");
         var srv = StockMarketModBackend.getServerInstances();
@@ -168,9 +184,11 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             for (String lang : LANGUAGES) {
                 language = lang;
                 LangTextInGameTestSuite.withLanguage(lang, () -> {
+                    looked = 0;
                     screens.run();
                     return null;
                 });
+                if (looked < states) problem("run", "only " + looked + " of " + states + " states were checked");
             }
         } catch (RuntimeException e) {
             StockMarketMod.LOGGER.error("SM559 aborted", e);
@@ -234,7 +252,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         if (positions != null) problem("setup", "positions refused: " + positions);
         ItemID id = setup.market;
         Gui.onClient(() -> client.MARKET_MANAGER.requestMarkets());
-        loaded("setup", () -> client.MARKET_MANAGER.getMarket(id) != null && client.MARKET_MANAGER.getMarket(second) != null);
+        loaded("setup", "markets", () -> client.MARKET_MANAGER.getMarket(id) != null && client.MARKET_MANAGER.getMarket(second) != null);
         await(Gui.onClient(() -> client.MARKET_MANAGER.getMarket(id)
                 .createLimitBuyOrder(setup.account, 1, MarketManager.convertToRealAmountStatic(9_000))), WAIT_MS);
         return new World(server, setup, second, index[0], info);
@@ -276,7 +294,12 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             }
             if (shown instanceof StockMarketGuiScreen && shown.getGui().getGuiScale() != 0.5f)
                 problem(screen, "GUI scale is " + shown.getGui().getGuiScale() + " instead of 0.5");
-            InsideWindow.check(shown).forEach(f -> add(screen, state, f));
+            var result = InsideWindow.check(shown, hidden);
+            result.finds().forEach(f -> add(screen, state, f));
+            // a chart display is view only; everything else has something to click, or it was not really there
+            if (result.controls().isEmpty() && !screen.equals("DisplayChartScreen"))
+                problem(screen, state + ": nothing clickable found");
+            else looked++;
         });
     }
 
@@ -292,8 +315,13 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         }
     }
 
-    private void loaded(String screen, BooleanSupplier onClient) {
-        if (!Gui.waitUntil(onClient, LOAD_TICKS)) problem(screen, "data did not arrive");
+    private void loaded(String screen, String what, BooleanSupplier onClient) {
+        if (!Gui.waitUntil(onClient, LOAD_TICKS)) problem(screen, what + " did not arrive");
+    }
+
+    /** The state a check is about has to be there, else the check says nothing. */
+    private void require(String screen, String what, BooleanSupplier onClient) {
+        if (!Gui.onClient(onClient::getAsBoolean)) problem(screen, what + " was not reached");
     }
 
     private static <T extends Screen> T open(Supplier<T> screen) {
@@ -383,7 +411,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
                 TradeScreen.openScreen(world.second()); // the long item name
             });
             TradeScreen trade = Gui.waitForScreen(TradeScreen.class, LOAD_TICKS);
-            loaded("TradeScreen", trade::isInvestmentsTabShown);
+            loaded("TradeScreen", "the Investments tab", trade::isInvestmentsTabShown);
             for (ItemID market : List.of(world.second(), world.market())) { // the second one has the pending order
                 if (market.equals(world.market())) call(trade, "switchMarket", market);
                 Gui.waitTicks(10);
@@ -401,10 +429,16 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             call(trade, "setMarketGroup", PairSelectorWidget.Tab.COMMODITIES);
             call(trade, "setMode", true);
             Gui.waitTicks(10);
+            require("TradeScreen", "pair mode", () -> ((GuiElement) field(trade, "interMarketTradingPanel")).isEnabled());
             for (int tab = 0; tab < 2; tab++) {
                 selectTab(field(trade, "interMarketTradingPanel"), tab);
                 look("TradeScreen", "pair, exchange tab " + tab);
             }
+            Object selector = field(trade, "pairSelectorWidget");
+            call(selector, "openDropdown", pairSide());
+            Gui.waitTicks(10);
+            require("TradeScreen", "the open pair selector", () -> ((GuiElement) field(selector, "dropdownFrame")).isEnabled());
+            look("TradeScreen", "pair selector open");
             call(trade, "setMode", false);
             close();
             Gui.onClient(() -> { // the player's own last markets back
@@ -424,15 +458,18 @@ public class SmallWindowGuiTestSuite extends TestSuite {
                 return;
             }
             InvestmentTradeView view = tab.getView();
-            loaded("Investments", () -> view.getSnapshot() != null && world.second().equals(view.getShownMarket()));
+            // the view prefers the market last looked at over the one the tab was opened with
+            Gui.onClient(() -> view.showMarket(world.second()));
+            loaded("Investments", "the item with a position",
+                    () -> view.getSnapshot() != null && world.second().equals(view.getShownMarket()));
             InvestmentOrderPanel panel = view.getOrderPanel();
             orderStates(panel, "item with position");
             Gui.onClient(() -> view.showMarket(world.market()));
-            loaded("Investments", () -> world.market().equals(view.getShownMarket()));
+            loaded("Investments", "the item without a position", () -> world.market().equals(view.getShownMarket()));
             orderStates(panel, "item without position");
             call(view.getMarketList(), "setIndices", true);
             Gui.onClient(() -> view.showIndex(world.index()));
-            loaded("Investments", () -> IndexTrading.key(world.index()).equals(view.getShownMarket()));
+            loaded("Investments", "the index", () -> IndexTrading.key(world.index()).equals(view.getShownMarket()));
             Gui.waitTicks(20);
             orderStates(panel, "index selected");
             call(view.getMarketList(), "setIndices", false);
@@ -446,7 +483,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             }
 
             Gui.onClient(() -> tab.showPortfolio(true));
-            loaded("Portfolio", () -> tab.getPortfolio().getStatistics() != null);
+            loaded("Portfolio", "the statistics", () -> tab.getPortfolio().getStatistics() != null);
             for (int list = 0; list < 4; list++) {
                 selectTab(tab.getPortfolio().getTabs(), list);
                 look("Portfolio", "list tab " + list);
@@ -474,9 +511,15 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             ManagementScreen screen = open(ManagementScreen::new);
             Object tabs = field(screen, "tabElement");
             Gui.waitTicks(20);
+            // on purpose: without a selection these three are moved off screen with size 0 (CurrentMarketManagerWidget),
+            // only "Selected market" and the buttons for all markets show
+            hidden = e -> e.getParent() != null && e.getParent().getClass().getSimpleName().equals("CurrentMarketManagerWidget")
+                    && e.getWidth() == 0 && e.getHeight() == 0 && e.getPosition().x == -1000;
             look("ManagementScreen", "overview, nothing selected");
+            hidden = e -> false;
             call(screen, "onMarketSelected", world.second());
             Gui.waitTicks(20);
+            require("ManagementScreen", "the selected market", () -> world.second().equals(screen.getSelectedMarketID()));
             look("ManagementScreen", "overview, market selected");
             call(screen, "onIndexSelected", world.info());
             Gui.waitTicks(20);
@@ -493,7 +536,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             selectTab(tabs, 2);
             Object index = field(screen, "createIndexTab");
             look("ManagementScreen", "create index, empty");
-            loaded("ManagementScreen", () -> !((List<?>) field(index, "templates")).isEmpty());
+            loaded("ManagementScreen", "the templates", () -> !((List<?>) field(index, "templates")).isEmpty());
             Object template = Gui.onClient(() -> ((List<?>) field(index, "templates")).stream()
                     .max(Comparator.comparingInt(t -> ((List<?>) field(t, "legs")).size())).orElse(null));
             if (template != null) call(index, "loadTemplate", template);
@@ -512,7 +555,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
 
     /** Selects the category with the most presets in the Create Markets or Presets tab. */
     private boolean selectLargestCategory(String screen, Object tab) {
-        loaded(screen, () -> !((List<?>) field(tab, "visibleCategories")).isEmpty());
+        loaded(screen, "the categories", () -> !((List<?>) field(tab, "visibleCategories")).isEmpty());
         String name = Gui.onClient(() -> ((List<?>) field(tab, "visibleCategories")).stream()
                 .map(c -> (net.kroia.stockmarket.stockmarket.market.preset.MarketPresetCategory) c)
                 .max(Comparator.comparingInt(c -> c.getPresets().size())).map(c -> c.getCategory()).orElse(null));
@@ -546,7 +589,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
     private void indexDialogs() {
         dialog("IndexSettingsScreen", parent -> {
             var settings = open(() -> new IndexSettingsScreen(parent, world.index()));
-            loaded("IndexSettingsScreen", () -> field(settings, "info") != null);
+            loaded("IndexSettingsScreen", "the index", () -> field(settings, "info") != null);
         });
         dialog("IndexDeleteDialog", parent -> open(() -> new IndexDeleteDialog(parent, world.info(), () -> {})));
         dialog("MarketDeleteWarningDialog", parent ->
@@ -564,7 +607,8 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         screen(name, () -> {
             show.accept(open(ManagementScreen::new));
             Gui.waitTicks(10);
-            look(name, "opened");
+            if (current() instanceof ManagementScreen) problem(name, "the dialog did not open");
+            else look(name, "opened");
         });
     }
 
@@ -572,14 +616,14 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         screen("ModSettingsScreen", () -> {
             Gui.onClient(() -> ModSettingsScreen.open(null));
             ModSettingsScreen mod = Gui.waitForScreen(ModSettingsScreen.class, LOAD_TICKS);
-            loaded("ModSettingsScreen", mod::isLoaded);
+            loaded("ModSettingsScreen", "the settings", mod::isLoaded);
             look("ModSettingsScreen", "as opened");
             Gui.onClient(() -> expand(mod.getGui().getElements()));
             look("ModSettingsScreen", "all sections open");
         });
         screen("InvestmentSettingsScreen", () -> {
             var screen = open(() -> new InvestmentSettingsScreen(null));
-            loaded("InvestmentSettingsScreen", screen::isLoaded);
+            loaded("InvestmentSettingsScreen", "the settings", screen::isLoaded);
             look("InvestmentSettingsScreen", "as opened");
             Gui.onClient(() -> screen.select(world.second()));
             Gui.waitTicks(10);
@@ -611,7 +655,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         screen("InvestmentMarketStatsScreen", () -> {
             Gui.onClient(() -> InvestmentMarketStatsScreen.open(null));
             var stats = Gui.waitForScreen(InvestmentMarketStatsScreen.class, LOAD_TICKS);
-            loaded("InvestmentMarketStatsScreen", () -> stats.getSelected() != null);
+            loaded("InvestmentMarketStatsScreen", "the statistics", () -> stats.getSelected() != null);
             Gui.onClient(() -> stats.select(world.second()));
             Gui.waitTicks(20);
             look("InvestmentMarketStatsScreen", "market selected");
@@ -619,10 +663,11 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         screen("InvestmentAdminScreen", () -> {
             ManagementScreen parent = open(ManagementScreen::new);
             var admin = open(() -> new InvestmentAdminScreen(world.setup().account, parent));
-            loaded("InvestmentAdminScreen", admin::isLoaded);
+            loaded("InvestmentAdminScreen", "the account", admin::isLoaded);
             look("InvestmentAdminScreen", "account");
             call(admin, "queue", InvestmentAdminAction.of(InvestmentAdminAction.Kind.CLOSE_POSITION, world.second(), 0, 0, false));
             call(admin, "queue", InvestmentAdminAction.of(InvestmentAdminAction.Kind.LOCK_ITEM, world.market(), 0, 0, true));
+            require("InvestmentAdminScreen", "two queued changes", () -> ((List<?>) field(admin, "queue")).size() == 2);
             look("InvestmentAdminScreen", "queued changes");
             open(() -> InvestmentAdminDialog.amount(admin, Component.translatable("gui.stockmarket.investment.admin.amount_title",
                     "Polished Blackstone Brick Stairs").getString(), 100_000_000_00L, v -> {}));
@@ -638,7 +683,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         });
         screen("PluginManagementScreen", () -> {
             PluginManagementScreen plugins = open(() -> new PluginManagementScreen(null));
-            loaded("PluginManagementScreen", () -> !plugins.entries().isEmpty());
+            loaded("PluginManagementScreen", "the plugins", () -> !plugins.entries().isEmpty());
             look("PluginManagementScreen", "list");
             var entry = Gui.onClient(() -> plugins.entries().get(0));
             popup("PluginCreatePopup", plugins);
@@ -675,7 +720,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
     /** The own screen of plugin entry {@code at}, if it has one; the news plugin's tabs and dialogs with it. */
     private void pluginDetail(int at, int[] count) {
         PluginManagementScreen plugins = open(() -> new PluginManagementScreen(null));
-        loaded("PluginManagementScreen", () -> !plugins.entries().isEmpty());
+        loaded("PluginManagementScreen", "the plugins", () -> !plugins.entries().isEmpty());
         count[0] = Gui.onClient(() -> plugins.entries().size());
         if (at >= count[0]) return;
         var entry = Gui.onClient(() -> plugins.entries().get(at));
@@ -728,5 +773,138 @@ public class SmallWindowGuiTestSuite extends TestSuite {
                 look(name[0], name[1]);
             });
         });
+    }
+
+    /** @return the constant of the pair selector's private side enum for the "have" slot */
+    private static Object pairSide() {
+        try {
+            return Class.forName(PairSelectorWidget.class.getName() + "$Side").getEnumConstants()[0];
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // ── question windows ─────────────────────────────────────────────────────
+
+    /** @return a text of this mod in the current language */
+    private static String text(String key, Object... args) {
+        return Component.translatable("gui.stockmarket." + key, args).getString();
+    }
+
+    /**
+     * The question windows with this mod's texts and long arguments, built from the same keys as their call sites, over a
+     * screen of this mod (whose GUI scale they take over). ModUtilities' own words stay in the client's language.
+     */
+    private void questions() {
+        String name = INDEX_NAME, headline = "Record harvest sends polished blackstone brick stairs to an all time high";
+        question("unsaved", p -> QuestionScreen.unsavedChanges(p, () -> {}, () -> {})
+                .disableAction(text("mod_settings_screen.apply.unavailable")));
+        ask("delete market", "management_screen.ask_remove_title", "management_screen.ask_remove_message",
+                "management_screen.remove_market");
+        ask("maintenance all", "management_screen.general.maintenance_all_markets",
+                "management_screen.maintenance_all.question", "management_screen.general.maintenance_all_markets");
+        ask("end maintenance all", "management_screen.general.end_maintenance_all_markets",
+                "management_screen.end_maintenance_all.question", "management_screen.general.end_maintenance_all_markets");
+        ask("max order size", "mod_settings_screen.apply_all_max_order.confirm_title",
+                "mod_settings_screen.apply_all_max_order.confirm_message", "mod_settings_screen.apply_all_max_order",
+                "1000", "100000000");
+        ask("trading hours", "market_settings_widget.apply_all_hours_confirm.title",
+                "market_settings_widget.apply_all_hours_confirm.message", "market_settings_widget.apply_all_hours",
+                "23:59", "23:59");
+        ask("plugin apply all", "plugin_gui.apply_all_confirm_title", "plugin_gui.apply_all_confirm_message",
+                "plugin_gui.apply_all", name, "1000");
+        ask("delete plugin", "plugin_management_screen.delete_confirm_title",
+                "plugin_management_screen.delete_confirm_message", "plugin_management_screen.delete_confirm_button", name);
+        ask("delete category", "preset_editor_tab.delete_question.title", "preset_editor_tab.delete_question",
+                "preset_editor_tab.delete", name);
+        ask("delete template", "index_admin.create.delete_template.question.title",
+                "index_admin.create.delete_template.question", "index_admin.delete.action", name);
+        ask("replace template", "index_admin.create.replace.title", "index_admin.create.replace.question",
+                "index_admin.create.replace.action");
+        ask("clear news", "news_screen.clear.title", "news_screen.clear.question", "news_screen.clear_button");
+        ask("clear order history", "order_history_panel.clear.question_title", "order_history_panel.clear.question",
+                "order_history_panel.clear");
+        ask("stop all events", "news_plugin.stop_all_confirm_title", "news_plugin.stop_all_confirm_message",
+                "news_plugin.stop_all");
+        question("trigger event", p -> new QuestionScreen(p, text("news_plugin.confirm_trigger_requirements_title"),
+                String.join("\n", text("news_plugin.confirm_trigger_message", "23h 59m", headline),
+                        text("news_plugin.confirm_trigger_requirements"), headline, headline, headline, "sm559"),
+                text("news_plugin.confirm_trigger_yes"), () -> {}));
+        question("admin save", p -> {
+            StringBuilder lines = new StringBuilder();
+            for (int i = 1; i <= 12; i++)
+                lines.append(i).append(" - ").append(text("investment.admin.eff_pays", "100,000,000.00")).append('\n');
+            return new QuestionScreen(p, text("investment.admin.confirm_title", 12, 100_000),
+                    lines + "\n" + text("investment.admin.confirm_warn"), QuestionWindow.word("save"), () -> {})
+                    .width(440).danger();
+        });
+    }
+
+    private void ask(String name, String title, String message, String action, Object... args) {
+        question(name, p -> new QuestionScreen(p, text(title), text(message, args), text(action), () -> {}).danger());
+    }
+
+    private void question(String name, java.util.function.Function<Screen, QuestionScreen> build) {
+        String screenName = "Question '" + name + "'"; // part of the find's key: all windows have the same elements
+        screen(screenName, () -> {
+            Screen parent = open(ManagementScreen::new);
+            QuestionScreen question = open(() -> build.apply(parent));
+            look(screenName, "open");
+            // geometry alone cannot see a title or button word that is wider than its box
+            Gui.onClient(() -> {
+                for (GuiElement e : question.getWindow().getRenderedChilds()) {
+                    String words = e instanceof Button b ? b.getText() : e instanceof Label l ? l.getText() : null;
+                    if (words != null && e.getTextWidth(words) > e.getWidth())
+                        add(screenName, "open", new InsideWindow.Find(false, "TEXT" + words, "TEXT CUT '" + words + "' needs "
+                                + e.getTextWidth(words) + ", has " + e.getWidth()));
+                }
+            });
+        });
+    }
+
+    // ── the check itself ─────────────────────────────────────────────────────
+
+    /** One fault of each kind, built on purpose. */
+    private static final class Broken extends GuiScreen {
+        private final TabElement tabs = new TabElement();
+        private final Button outsideTab = new Button("outside tab"), outsideWindow = new Button("outside window"),
+                first = new Button("first"), second = new Button("second"), over = new Button("over");
+        private final Label covered = new Label("covered text");
+
+        Broken() {
+            super(Component.literal("SM-559 counter-check"));
+            Frame page = new Frame();
+            page.addChild(outsideTab);
+            tabs.addTab("tab", page);
+            for (GuiElement e : new GuiElement[]{tabs, outsideWindow, first, second, covered, over}) addElement(e);
+        }
+
+        @Override
+        protected void updateLayout(net.kroia.modutilities.gui.Gui gui) {
+            tabs.setBounds(0, 0, 150, 60);
+            outsideTab.setBounds(5, 80, 60, 16); // inside the window, but below the tab's page
+            outsideWindow.setBounds(getWidth() + 10, 5, 60, 16);
+            first.setBounds(5, 100, 60, 16);
+            second.setBounds(35, 100, 60, 16);
+            covered.setBounds(5, 130, 80, 12);
+            over.setBounds(20, 130, 40, 16);
+        }
+    }
+
+    /** Proves that {@link InsideWindow} reports these faults and nothing else. */
+    private TestResult counterCheck() {
+        try {
+            open(Broken::new);
+            List<String> found = Gui.onClient(() -> InsideWindow.check(ClientCompat.screen()).stream()
+                    .map(InsideWindow.Find::text).toList());
+            List<String> expected = List.of("CUT Button 'outside tab'", "CUT Button 'outside window'",
+                    "OVERLAP Button 'first'", "TEXT UNDER Label 'covered text'");
+            boolean all = found.size() == expected.size()
+                    && expected.stream().allMatch(e -> found.stream().anyMatch(f -> f.startsWith(e)));
+            return all ? pass("exactly the built faults were reported")
+                    : fail("expected " + expected + ", reported " + found);
+        } finally {
+            close();
+        }
     }
 }
