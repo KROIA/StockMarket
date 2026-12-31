@@ -1488,6 +1488,7 @@ public class MatchingEngineTestSuite extends TestSuite {
     /**
      * T-210: a market buy into empty default depth (diamond shape scaled to nothing) at price 160 walks to
      * the ceiling (100 x price, ~1.6M levels) in under 50 ms with the skip, at least 10x faster than without.
+     * Compares the best of 5 runs per mode, taken in turns, so a single pause or the cold first run doesn't count.
      */
     private TestResult test_zeroSlotSkip_emptyBuyToCeiling_isFast() {
         StockMarketModSettings.Market mset = backend.SERVER_SETTINGS.MARKET;
@@ -1495,21 +1496,24 @@ public class MatchingEngineTestSuite extends TestSuite {
         try {
             mset.VIRTUAL_DEPTH_RECOVERY_HALF_LIFE_MINUTES.set(30f);   // the skip works on the memory
             IVolumeDistributionCalculator empty = new DefaultOrderbookVolumeDistributionPlugin.DistributionCalculator(160.0, 1e-9f);
-            long[] ms = new long[2];
-            for (int run = 0; run < 2; run++) {
-                VirtualOrderbook.test_setZeroSlotSkip(run == 0);
+            long[] best = { Long.MAX_VALUE, Long.MAX_VALUE };   // ns; 0: skip on, 1: skip off
+            for (int run = 0; run < 10; run++) {
+                int mode = run % 2;
+                VirtualOrderbook.test_setZeroSlotSkip(mode == 0);
                 useCalculators(List.of(empty), 160L * scaleFactor);
                 Order o = new Order(serverMarket.getItemID(), Order.Type.MARKET, 1_000_000L * scaleFactor, 0, 0, UUID.randomUUID(), bankAccountNr1);
                 serverMarket.putOrder(o);
                 long t0 = System.nanoTime();
                 serverMarket.update();
-                ms[run] = (System.nanoTime() - t0) / 1_000_000;
+                best[mode] = Math.min(best[mode], System.nanoTime() - t0);
                 if (o.getFilledVolume() != 0) return fail("Empty book filled " + o.getFilledVolume());
                 if (serverMarket.getCurrentMarketPrice() != 160L * scaleFactor) return fail("Price moved");
             }
-            if (ms[0] >= 50) return fail("Skip on took " + ms[0] + " ms (off " + ms[1] + " ms)");
-            if (ms[1] < 10 * Math.max(1, ms[0])) return fail("Skip on " + ms[0] + " ms is not 10x faster than off " + ms[1] + " ms");
-            return pass("Empty buy to the ceiling: skip on " + ms[0] + " ms, off " + ms[1] + " ms");
+            String times = String.format(Locale.ROOT, "best of 5: skip on %.3f ms, off %.3f ms (%.0fx)",
+                    best[0] / 1e6, best[1] / 1e6, best[1] / (double) best[0]);
+            if (best[0] >= 50_000_000L) return fail("Skip on is too slow, " + times);
+            if (best[1] < 10 * best[0]) return fail("Skip on is not 10x faster than off, " + times);
+            return pass("Empty buy to the ceiling, " + times);
         } catch (Exception e) {
             StockMarketMod.LOGGER.error("test_zeroSlotSkip_emptyBuyToCeiling_isFast failed", e);
             return fail("Exception: " + e);
