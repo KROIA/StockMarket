@@ -24,6 +24,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -1000,7 +1001,20 @@ public class VillagerTradeRewriteTestSuite extends TestSuite {
     /** SM-554: the real hooks: zombification and cure move the entry, an unload keeps it, death removes it. */
     private TestResult test_conversion_and_death() {
         MinecraftServer server = getServer();
-        if (server == null || backend == null || backend.VILLAGER_TRADE_MANAGER == null) return skip("no server instances");
+        if (server == null) return skip("no server instances");
+        // The test worlds are peaceful, and since 26.2 no zombie villager can be created there. No tick runs in between.
+        Difficulty before = server.overworld().getDifficulty();
+        server.setDifficulty(Difficulty.EASY, true);
+        try {
+            return checkConversionAndDeath(server);
+        } finally {
+            server.setDifficulty(before, true);
+        }
+    }
+
+    /** The checks of {@link #test_conversion_and_death()}; needs a difficulty other than peaceful. */
+    private TestResult checkConversionAndDeath(MinecraftServer server) {
+        if (backend == null || backend.VILLAGER_TRADE_MANAGER == null) return skip("no server instances");
         if (server.getPlayerList().getPlayers().isEmpty()) return skip("no player online");
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
         VillagerTradeData data = backend.VILLAGER_TRADE_MANAGER.getSavedData(server);
