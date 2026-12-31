@@ -578,7 +578,7 @@ public class CreateIndexTab extends StockMarketGuiElement {
         // pie left, summary right
         int bottom = p + h - 2 * eh - 2 * s;
         int pieH = Math.max(60, bottom - y);
-        pie.setPieHeight(pieH);
+        pie.setPieHeight(pieH - 2 * padding); // SM-559: the chart sits inside the view's padding, else its bottom is cut
         pie.setBounds(x, y, ew / 2 - s, pieH);
         int sx = x + ew / 2, sw = ew / 2;
         int kw = sw / 2;
