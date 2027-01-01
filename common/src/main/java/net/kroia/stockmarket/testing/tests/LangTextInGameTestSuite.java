@@ -78,6 +78,7 @@ public class LangTextInGameTestSuite extends TestSuite {
         addTest("sm374_german_frozen_order_message", this::test_frozenOrderMessage);
         addTest("sm553_lang_files_have_same_keys_and_placeholders", this::test_langParity);
         addTest("sm553_lang_keys_used_in_code_exist", this::test_usedKeysExist);
+        addTest("mu218_german_texts_use_ss", this::test_germanUsesSs);
     }
 
     /**
@@ -209,6 +210,13 @@ public class LangTextInGameTestSuite extends TestSuite {
             if (!r.passed()) return r;
         }
         return pass(english.size() + " keys alike in " + LANGUAGES.size() + " languages");
+    }
+
+    /** MU-218: German texts are written with "ss", never with a sharp s. */
+    private TestResult test_germanUsesSs() {
+        List<String> wrong = langFile("de_de").entrySet().stream()
+                .filter(e -> e.getValue().contains("\u00df")).map(Map.Entry::getKey).sorted().toList();
+        return assertTrue(wrong.size() + " de_de texts with a sharp s instead of ss: " + wrong, wrong.isEmpty());
     }
 
     /**
