@@ -138,7 +138,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
         addTest("small_window_index_dialogs", () -> run(6, this::indexDialogs));
         addTest("small_window_settings", () -> run(5, this::settings));
         addTest("small_window_investment_admin", () -> run(4, this::investmentAdmin));
-        addTest("small_window_news_and_plugins", () -> run(10, this::newsAndPlugins));
+        addTest("small_window_news_and_plugins", () -> run(11, this::newsAndPlugins));
         addTest("small_window_displays", () -> run(5, this::displays));
         addTest("small_window_questions", () -> run(16, this::questions));
         addTest("small_window_check_can_fail", this::counterCheck);
@@ -488,6 +488,11 @@ public class SmallWindowGuiTestSuite extends TestSuite {
                 selectTab(tab.getPortfolio().getTabs(), list);
                 look("Portfolio", "list tab " + list);
             }
+            Gui.onClient(() -> { // the names of the account values end in "..." when they don't fit
+                for (Label name : (Label[]) field(tab.getPortfolio(), "accountKeys"))
+                    if (!name.getDisplayedText().equals(name.getText()))
+                        problem("Portfolio", "'" + name.getText() + "' is cut to '" + name.getDisplayedText() + "'");
+            });
         });
     }
 
@@ -738,6 +743,7 @@ public class SmallWindowGuiTestSuite extends TestSuite {
             selectTab(field(news, "tabElement"), tab);
             Gui.waitTicks(10);
             look("PluginDetailScreen", type + " tab " + tab);
+            if (tab == 1) cooldownRows(news, type);
         }
         Screen detail = (Screen) current();
         String headline = "Record harvest sends polished blackstone brick stairs to an all time high";
@@ -752,6 +758,22 @@ public class SmallWindowGuiTestSuite extends TestSuite {
                 false, b -> {}));
         look("NewsDialogScreen", "20 lines with option");
         Gui.onClient(() -> ClientCompat.setScreen(detail));
+    }
+
+    /** The All Events rows with the Reset cooldown button, which only shows while a cooldown runs. */
+    private void cooldownRows(NewsPluginGuiElement news, String type) {
+        List<?> rows = (List<?>) field(field(news, "allEventsTab"), "rows");
+        loaded("PluginDetailScreen", "the event rows", () -> !rows.isEmpty());
+        Gui.onClient(() -> rows.forEach(row -> ((Button) field(row, "resetCooldownButton")).setEnabled(true)));
+        look("PluginDetailScreen", type + " cooldown running");
+        Gui.onClient(() -> {
+            if (rows.isEmpty()) return;
+            Button reset = (Button) field(rows.get(0), "resetCooldownButton");
+            int room = reset.getLeft() - ((GuiElement) field(rows.get(0), "enabledBox")).getRight();
+            StockMarketMod.LOGGER.info("SM559 room for the event name beside '{}': {} of {}", reset.getText(), room,
+                    ((GuiElement) rows.get(0)).getWidth());
+            if (room < 120) problem("PluginDetailScreen", "only " + room + " left for the event name beside '" + reset.getText() + "'");
+        });
     }
 
     private void displays() {
