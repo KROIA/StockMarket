@@ -76,6 +76,7 @@ public class NewsSystemTestSuite extends TestSuite {
         addTest("required_mods_present_loads", this::test_requiredMods_presentLoads);
         addTest("required_mods_malformed_skips_event", this::test_requiredMods_malformed);
         addTest("create_events_only_with_create", this::test_requiredMods_shippedCreateEvents);
+        addTest("default_events_use_ss", this::test_defaultEvents_useSs);
         // Envelope math
         addTest("envelope_negative_time_is_zero", this::test_envelope_negativeTime_isZero);
         addTest("envelope_ramp_is_linear", this::test_envelope_ramp_isLinear);
@@ -828,6 +829,16 @@ public class NewsSystemTestSuite extends TestSuite {
             }
         }
         return pass(ids.size() + " default event resources consistent");
+    }
+
+    /** MU-218: the German texts of the shipped events are written with "ss", never with a sharp s. */
+    private TestResult test_defaultEvents_useSs() {
+        Map<String, JsonObject> shipped = DefaultNewsEvents.getDefaultEventObjectsById();
+        if (shipped.isEmpty()) return fail("no shipped events");
+        List<String> wrong = shipped.entrySet().stream()
+                .filter(e -> e.getValue().toString().contains("\u00df")).map(Map.Entry::getKey).toList();
+        return assertTrue(wrong.size() + " of " + shipped.size() + " default events with a sharp s instead of ss: "
+                + wrong, wrong.isEmpty());
     }
 
     /** The shipped defaults must be exemplary: zero errors AND zero warnings. */
